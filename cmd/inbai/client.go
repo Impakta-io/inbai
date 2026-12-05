@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Impakta-io/inbai/internal/mailbackend"
 )
 
 // apiClient is the operator CLI's handwritten client for the inbaid HTTP API.
@@ -32,12 +34,21 @@ type apiInbox struct {
 }
 
 type apiMessage struct {
-	ID            string `json:"id"`
-	Subject       string `json:"subject"`
-	Preview       string `json:"preview"`
-	Text          string `json:"text,omitempty"`
-	TextTruncated bool   `json:"textTruncated,omitempty"`
-	Attachments   []struct {
+	ID            string    `json:"id"`
+	Subject       string    `json:"subject"`
+	Preview       string    `json:"preview"`
+	Text          string    `json:"text,omitempty"`
+	TextTruncated bool      `json:"textTruncated,omitempty"`
+	MessageID     []string  `json:"messageId,omitempty"`
+	InReplyTo     []string  `json:"inReplyTo,omitempty"`
+	References    []string  `json:"references,omitempty"`
+	ReceivedAt    time.Time `json:"receivedAt,omitempty"`
+	From          string    `json:"from,omitempty"`
+	ReplyTo       string    `json:"replyTo,omitempty"`
+	// Authentication and SenderAllowed are how an agent judges untrusted mail. Dropping them hides that signal.
+	Authentication mailbackend.Authentication `json:"authentication,omitempty"`
+	SenderAllowed  *bool                      `json:"senderAllowed,omitempty"`
+	Attachments    []struct {
 		Name   string `json:"name"`
 		Type   string `json:"type"`
 		Size   int    `json:"size"`

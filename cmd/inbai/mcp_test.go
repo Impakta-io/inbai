@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/Impakta-io/inbai/internal/api"
 	"github.com/Impakta-io/inbai/internal/events"
+	"github.com/Impakta-io/inbai/internal/mailbackend"
 	"github.com/Impakta-io/inbai/internal/mcp"
 	"github.com/Impakta-io/inbai/internal/service"
 	"github.com/Impakta-io/inbai/internal/store"
@@ -157,5 +159,43 @@ func TestMCPStdioListMessagesPassesTheCursorAndReturnsNext(t *testing.T) {
 	}
 	if strings.Join(cursors, "|") != "|m2" {
 		t.Fatalf("cursors %q", cursors)
+	}
+}
+
+// directBox answers Get from memory, as the HTTP /mcp transport does with the service layer's message.
+type directBox struct {
+	apiBox
+	msg mailbackend.Message
+}
+
+func (d directBox) Get(context.Context, string, string) (mailbackend.Message, error) {
+	return d.msg, nil
+}
+
+func TestMCPStdioGetMessageMatchesTheHTTPShape(t *testing.T) {
+	denied := false
+	want := mailbackend.Message{
+		ID: "m1", Subject: "hi", Preview: "p", Text: "body", From: "ada@example.com", ReplyTo: "r@example.com",
+		ReceivedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
+		MessageID:  []string{"<a@x>"}, InReplyTo: []string{"<b@x>"}, References: []string{"<b@x>"},
+		SenderAllowed:  &denied,
+		Authentication: mailbackend.Authentication{SPF: "pass", DKIM: "fail", DMARC: "none", Spam: "spam"},
+		Attachments:    []mailbackend.Attachment{{Name: "a.txt", Type: "text/plain", Size: 3, BlobID: "blob1"}},
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(want)
+	}))
+	defer srv.Close()
+	box := apiBox{client: apiClient{base: srv.URL, token: "t"}}
+	raw := []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_message","arguments":{"inbox":"inbox-a","messageId":"m1"}}}`)
+	got, _ := mcp.Dispatch(context.Background(), raw, box)
+	direct, _ := mcp.Dispatch(context.Background(), raw, directBox{apiBox: box, msg: want})
+	if string(got) != string(direct) {
+		t.Fatalf("stdio %s\nhttp   %s", got, direct)
+	}
+	for _, field := range []string{`senderAllowed\":false`, `spf\":\"pass`, `spam\":\"spam`} {
+		if !strings.Contains(string(got), field) {
+			t.Errorf("missing %s in %s", field, got)
+		}
 	}
 }
