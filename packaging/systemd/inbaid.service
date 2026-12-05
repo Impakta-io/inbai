@@ -1,0 +1,50 @@
+# Copyright 2026 Impakta-io
+# SPDX-License-Identifier: Apache-2.0
+#
+# Runs `inbaid serve`. Install it as /etc/systemd/system/inbaid.service.
+#
+# Set two things for your host with `systemctl edit inbaid`:
+#   User=            the account that ran `inbai init` (it owns config.json).
+#   INBAI_CONFIG     the absolute path of that user's config.json.
+# By default `inbai init` writes ~/.config/inbai/config.json on Linux.
+#
+# Do not enable this unit until `inbai init` has written config.json.
+# See docs/guides/install.md.
+
+[Unit]
+Description=inbAI server (inbaid)
+Documentation=https://github.com/Impakta-io/inbai
+After=network-online.target docker.service
+Wants=network-online.target docker.service
+
+[Service]
+Type=simple
+User=inbai
+Environment=INBAI_CONFIG=/home/inbai/.config/inbai/config.json
+ExecStart=/usr/local/bin/inbaid serve --config ${INBAI_CONFIG}
+Restart=on-failure
+RestartSec=5
+
+# Hardening. The config file is read from under /home, so ProtectHome is
+# read-only, not tmpfs or true.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectControlGroups=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectKernelLogs=true
+ProtectClock=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target
