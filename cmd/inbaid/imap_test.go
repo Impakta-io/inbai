@@ -153,6 +153,11 @@ func TestIMAPPlaintextLoginToARemoteHostStopsStartup(t *testing.T) {
 // keeps running until the test binary exits, because serve has no shutdown.
 func startIMAPServe(t *testing.T, imapAddr, retention string) string {
 	t.Helper()
+	return startIMAPServeEnv(t, imapAddr, map[string]string{"INBAI_RETENTION_DAYS": retention})
+}
+
+func startIMAPServeEnv(t *testing.T, imapAddr string, extra map[string]string) string {
+	t.Helper()
 	accounts := filepath.Join(t.TempDir(), "accounts.json")
 	if err := os.WriteFile(accounts, []byte(`{"ada":{"user":"ada@example.com","password":"secret"}}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -172,7 +177,9 @@ func startIMAPServe(t *testing.T, imapAddr, retention string) string {
 		"INBAI_IMAP_ACCOUNTS":  accounts,
 		"INBAI_IMAP_SECURITY":  "none",
 		"INBAI_SMTP_SECURITY":  "none",
-		"INBAI_RETENTION_DAYS": retention,
+	}
+	for k, v := range extra {
+		env[k] = v
 	}
 	go run([]string{"serve", "--addr", addr}, io.Discard, io.Discard, func(key string) string { return env[key] })
 	base := "http://" + addr

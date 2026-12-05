@@ -48,7 +48,7 @@ In the repository Compose file, the `inbaid` container reaches Stalwart at `http
 - One Linux host with Docker Engine and the Compose plugin (`docker compose`).
 - A public IPv4 address with reverse DNS (`PTR`) matching your mail hostname.
 - Inbound TCP port `25` (SMTP) and port `443` (HTTPS) reachable from the internet. Outbound TCP port `25` is required for direct delivery, or outbound TCP port `587`/`465` when using an SMTP relay (`inbai domain relay`).
-- Keep port `8080` (Stalwart recovery management) and port `8787` (`inbaid`) bound to `127.0.0.1` as in `deploy/compose/compose.yaml`, and place a TLS reverse proxy in front of `inbaid` if remote clients call it. A CLI on another machine then runs `inbai login --url` with the proxy's URL, as described in [CLI](cli.md#login).
+- Keep port `8080` (Stalwart recovery management) and port `8787` (`inbaid`) bound to `127.0.0.1` as in `deploy/compose/compose.yaml`, and place a TLS reverse proxy in front of `inbaid` if remote clients call it. Set `INBAI_PUBLIC_URL` (or `publicUrl` in `config.json`; the variable wins) to the proxy's HTTPS URL, such as `https://inbai.example.com`. `inbaid` puts that URL in `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource`, and the `WWW-Authenticate` header, and remote MCP clients require it to match the URL they reached. It must be `https`, or `http` on a loopback host, with no path, query, fragment, or credentials, or `inbaid serve` exits with code 2. Unset, it is `http://` and the listen address. A CLI on another machine then runs `inbai login --url` with the proxy's URL, as described in [CLI](cli.md#login).
 
 After DNS records are published, run `inbai doctor` to verify MX, TXT, PTR, port 25, TLS on port 443, and blocklists.
 
