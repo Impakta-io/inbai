@@ -27,6 +27,7 @@ type File struct {
 	ClientSecret      string            `json:"clientSecret,omitempty"`
 	OperatorToken     string            `json:"operatorToken,omitempty"`
 	DatabaseURL       string            `json:"databaseUrl,omitempty"`
+	PublicURL         string            `json:"publicUrl,omitempty"`
 	StackDir          string            `json:"stackDir,omitempty"`
 	RetentionDays     int               `json:"retentionDays"`
 	Inboxes           map[string]string `json:"inboxes,omitempty"`

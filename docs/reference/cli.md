@@ -1089,7 +1089,9 @@ inbaid serve [--addr host:port] [--config path]
 
 In Stalwart mode, the default, serve reads the config file inbai init wrote. With INBAI_MAIL=imap it reads only the environment, needs INBAI_OPERATOR_TOKEN, and uses an existing IMAP and SMTP server.
 
-Without a database, jobs, quota counters, and the signing key live in this process only. Environment variables override the config file. A bad value stops startup with exit code 2.
+Without a database, jobs, quota counters, and the signing key live in this process only. Behind a TLS reverse proxy, set INBAI_PUBLIC_URL (or publicUrl in the config file) to the proxy's https URL. It is the issuer in the OAuth metadata. IMAP mode reads only the variable.
+
+Environment variables override the config file. A bad value stops startup with exit code 2.
 
 Flags:
 
@@ -1108,6 +1110,7 @@ Environment:
 | `INBAI_SIGNING_KEY` | Core: signing key, 32+ bytes | stored, or random |
 | `INBAI_INGEST_SECRET` | Core: secret Stalwart sends to /v1/hooks/ingest |  |
 | `INBAI_STALWART_URL` | Core: Stalwart URL | stalwartUrl in config |
+| `INBAI_PUBLIC_URL` | Core: public base URL in OAuth metadata: https, or http on loopback, no path | publicUrl in config, else http://&lt;addr&gt; |
 | `INBAI_TLS_INSECURE` | Core: 1 skips Stalwart certificate checks |  |
 | `INBAI_DATABASE_URL` | Database: PostgreSQL URL | databaseUrl in config |
 | `INBAI_MAIL` | Mail mode: imap uses IMAP and SMTP instead of Stalwart |  |

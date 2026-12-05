@@ -26,6 +26,11 @@ func serveIMAP(addr string, stdout, stderr io.Writer, getenv func(string) string
 		writef(stderr, "INBAI_DOMAIN is required\n")
 		return 2
 	}
+	issuer, err := issuerURL("", getenv, addr)
+	if err != nil {
+		writef(stderr, "%s\n", err)
+		return 2
+	}
 	retentionDays, err := imapRetentionDays(getenv)
 	if err != nil {
 		writef(stderr, "retention: %s\n", err)
@@ -71,7 +76,7 @@ func serveIMAP(addr string, stdout, stderr io.Writer, getenv func(string) string
 		writef(stderr, "send limits: %s\n", err)
 		return 2
 	}
-	directory := auth.NewDirectory(signingKey, "http://"+addr)
+	directory := auth.NewDirectory(signingKey, issuer)
 	svc.SetSuspensions(directory)
 	if log != nil {
 		svc.SetDB(log)
@@ -96,7 +101,7 @@ func serveIMAP(addr string, stdout, stderr io.Writer, getenv func(string) string
 		Service:       svc,
 		Directory:     directory,
 		Token:         getenv("INBAI_OPERATOR_TOKEN"),
-		Issuer:        "http://" + addr,
+		Issuer:        issuer,
 		Domain:        domain,
 		IngestSecret:  getenv("INBAI_INGEST_SECRET"),
 		RetentionDays: retentionDays,

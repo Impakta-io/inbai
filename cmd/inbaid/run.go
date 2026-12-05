@@ -79,6 +79,11 @@ func serve(args []string, stdout, stderr io.Writer, getenv func(string) string) 
 		writef(stderr, "config is missing a service API key. Run inbai init first.\n")
 		return 2
 	}
+	issuer, err := issuerURL(cfg.PublicURL, getenv, *addr)
+	if err != nil {
+		writef(stderr, "%s\n", err)
+		return 2
+	}
 	cfg, insecure := serverMail(cfg, getenv)
 	client := &stalwart.Client{BaseURL: cfg.StalwartURL, APIKey: cfg.APIKey}
 	if insecure {
@@ -125,7 +130,6 @@ func serve(args []string, stdout, stderr io.Writer, getenv func(string) string) 
 		writef(stderr, "send limits: %s\n", err)
 		return 2
 	}
-	issuer := "http://" + *addr
 	directory := auth.NewDirectory(signingKey, issuer)
 	svc.SetSuspensions(directory)
 	if log != nil {
