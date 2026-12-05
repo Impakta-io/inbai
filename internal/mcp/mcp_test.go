@@ -31,7 +31,7 @@ func TestToolsListAndAMissingGrantDoesNotRead(t *testing.T) {
 		t.Fatalf("denied %s listed %v", denied, mail.listed)
 	}
 	initResp, _ := Dispatch(context.Background(), []byte(`{"jsonrpc":"2.0","id":3,"method":"initialize"}`), box)
-	if !strings.Contains(string(initResp), ProtocolVersion) {
+	if !strings.Contains(string(initResp), `"protocolVersion":"`+ProtocolVersions[0]+`"`) {
 		t.Fatalf("initialize %s", initResp)
 	}
 	var initialized struct {
