@@ -11,7 +11,7 @@ Records are accepted, proposed, or replaced. The process is in [proposals.md](..
 - [0003 Go, one module, two binaries](0003-go-one-module-two-binaries.md)
 - [0004 Stalwart as a separate process over JMAP](0004-stalwart-over-jmap.md)
 - [0005 PostgreSQL for inbAI state and jobs](0005-postgresql-for-state-and-jobs.md)
-- [0006 OAuth 2.1 client credentials](0006-oauth-client-credentials.md)
+- [0006 OAuth 2.1 client credentials](0006-oauth-client-credentials.md), replaced in part by [0011](0011-static-operator-token.md)
 - [0007 One standard for work with and without AI](0007-ai-contribution-policy.md)
 - [0008 Stalwart data store on PostgreSQL](0008-stalwart-postgresql-store.md)
 - [0009 One impersonating service account](0009-impersonating-service-account.md)
