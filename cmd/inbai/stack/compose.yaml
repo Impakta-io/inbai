@@ -39,7 +39,28 @@ services:
     # unless told otherwise, so the mount names that owner.
     tmpfs:
       - /etc/stalwart:uid=2000,gid=2000
+  # Only with inbai init --public, which sets COMPOSE_PROFILES=public in .env.
+  # Caddy obtains a certificate for the API host name in ./Caddyfile and
+  # proxies it to inbaid, which runs on the host at 127.0.0.1:8787. Host
+  # networking lets Caddy reach that loopback address without publishing 8787,
+  # and binds ports 80 and 443 on the host. It needs a Linux host.
+  caddy:
+    image: caddy:2
+    profiles: ["public"]
+    network_mode: host
+    # Starts after Stalwart, so a stack from an older inbai has released the
+    # host's port 443 before Caddy binds it.
+    depends_on:
+      - stalwart
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    # Caddy autosaves its running config under /config. ./Caddyfile is the
+    # source, so the copy is kept in memory and not in the container layer.
+    tmpfs:
+      - /config
 
 volumes:
   postgres:
   stalwart:
+  caddy:

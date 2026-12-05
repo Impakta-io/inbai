@@ -16,7 +16,7 @@ func TestRunReportsAReachableHost(t *testing.T) {
 		{Name: "example.com", Type: "TXT", Value: "v=spf1 mx -all"},
 		{Name: "selector._domainkey.example.com", Type: "TXT", Value: "v=DKIM1; k=ed25519; p=abc"},
 		{Name: "_dmarc.example.com", Type: "TXT", Value: "v=DMARC1; p=reject"},
-	}, "mail.example.com", healthyProbe())
+	}, "mail.example.com", "", healthyProbe())
 	text := join(lines)
 	for _, want := range []string{
 		"DNS example.com MX: ok",
@@ -49,7 +49,7 @@ func TestRunTellsTheOperatorWhatToFix(t *testing.T) {
 	lines := Run(context.Background(), []Record{
 		{Name: "example.com", Type: "MX", Value: "10 mail.example.com"},
 		{Name: "example.com", Type: "TXT", Value: "v=spf1 mx -all"},
-	}, "mail.example.com", probe)
+	}, "mail.example.com", "", probe)
 	text := join(lines)
 	for _, want := range []string{
 		`DNS example.com TXT: fix: publish "v=spf1 mx -all"`,
@@ -158,12 +158,94 @@ func TestIPv6AddressIsNotCheckedAndDoesNotFail(t *testing.T) {
 	probe := healthyProbe()
 	probe.ip["mail.example.com"] = append(probe.ip["mail.example.com"], net.ParseIP("2001:db8::10"))
 	probe.ptr["2001:db8::10"] = []string{"mail.example.com."}
-	lines := Run(context.Background(), []Record{{Name: "example.com", Type: "MX", Value: "10 mail.example.com"}}, "", probe)
+	lines := Run(context.Background(), []Record{{Name: "example.com", Type: "MX", Value: "10 mail.example.com"}}, "", "", probe)
 	text := join(lines)
 	if !strings.Contains(text, "Blocklist 2001:db8::10: not checked") {
 		t.Fatalf("missing IPv6 line in\n%s", text)
 	}
 	if !Healthy(lines) {
 		t.Fatalf("a dual-stack host was reported unhealthy:\n%s", text)
+	}
+}
+
+func TestRunChecksThePublicURLInsteadOfTheMailHostOn443(t *testing.T) {
+	records := []Record{{Name: "example.com", Type: "MX", Value: "10 mail.example.com"}}
+	probe := healthyProbe()
+	// Stalwart's own certificate on the mail host is not checked any more.
+	probe.tlsErr = map[string]error{"mail.example.com:443": errTLS}
+	probe.ip["api.example.com"] = []net.IP{net.ParseIP("203.0.113.10")}
+
+	lines := Run(context.Background(), records, "", "https://api.example.com", probe)
+	text := join(lines)
+	for _, want := range []string{"Port 25 mail.example.com: ok", "API address api.example.com: ok", "TLS api.example.com:443: ok"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "mail.example.com:443") {
+		t.Errorf("checked TLS on the mail host:\n%s", text)
+	}
+	if !Healthy(lines) {
+		t.Fatalf("expected a healthy report:\n%s", text)
+	}
+}
+
+func TestRunTellsTheOperatorHowToFixThePublicURL(t *testing.T) {
+	records := []Record{{Name: "example.com", Type: "MX", Value: "10 mail.example.com"}}
+	for _, tc := range []struct {
+		name    string
+		url     string
+		ips     []net.IP
+		tlsAddr string
+		want    []string
+	}{
+		{
+			name:    "no record",
+			url:     "https://api.example.com/",
+			tlsAddr: "api.example.com:443",
+			want: []string{
+				"API address api.example.com: fix: publish an A record with this server's public IPv4 address",
+				"TLS api.example.com:443: fix: present a certificate that public clients trust; with inbai init --public, publish the A record and allow inbound TCP 80 and 443 so Caddy can obtain one",
+			},
+		},
+		{
+			name:    "IPv6 only, other port",
+			url:     "https://API.example.com:8443",
+			ips:     []net.IP{net.ParseIP("2001:db8::10")},
+			tlsAddr: "api.example.com:8443",
+			want: []string{
+				"API address api.example.com: fix: add an A record; remote clients need an IPv4 address",
+				"TLS api.example.com:8443: fix:",
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			probe := healthyProbe()
+			if tc.ips != nil {
+				probe.ip["api.example.com"] = tc.ips
+			}
+			probe.tlsErr = map[string]error{tc.tlsAddr: errTLS}
+			lines := Run(context.Background(), records, "", tc.url, probe)
+			text := join(lines)
+			for _, want := range tc.want {
+				if !strings.Contains(text, want) {
+					t.Errorf("missing %q in\n%s", want, text)
+				}
+			}
+			if Healthy(lines) {
+				t.Fatalf("reported healthy:\n%s", text)
+			}
+		})
+	}
+}
+
+func TestRunKeepsTheMailHostTLSCheckWithoutAnHTTPSPublicURL(t *testing.T) {
+	records := []Record{{Name: "example.com", Type: "MX", Value: "10 mail.example.com"}}
+	for _, publicURL := range []string{"", "http://127.0.0.1:8787"} {
+		lines := Run(context.Background(), records, "", publicURL, healthyProbe())
+		text := join(lines)
+		if !strings.Contains(text, "TLS mail.example.com:443: ok") || strings.Contains(text, "API address") {
+			t.Fatalf("%q:\n%s", publicURL, text)
+		}
 	}
 }

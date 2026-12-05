@@ -42,7 +42,7 @@ inbAI does not set up addresses on `example.com` itself while another provider r
 
 ## Ports
 
-inbAI publishes SMTP on port 25 for inbound mail and HTTPS on port 443. Agents send mail through the inbAI API, not SMTP submission, so no submission port is published. Stalwart also listens on port 465 (submission with implicit TLS) inside its container, but the stack does not publish it.
+With `inbai init --public`, Stalwart publishes SMTP on port 25 for inbound mail, and Caddy serves the inbAI API over HTTPS on port 443, with port 80 for its certificate, at the API host name. Publish an `A` record for that name; init prints it. Stalwart's own HTTPS listener stays on `127.0.0.1`, so the client and certificate records in the zone file, such as an MTA-STS policy host, name a host that does not serve them: port 443 there is Caddy, which has no certificate for that name. A sending server that cannot fetch an MTA-STS policy delivers with opportunistic TLS. With the certificate Stalwart generates, which public clients do not trust, the policy could not be fetched before this change either. If you gave Stalwart a trusted certificate, a sender keeps a policy it cached until the policy's `max_age` runs out. Agents send mail through the inbAI API, not SMTP submission, so no submission port is published. Stalwart also listens on port 465 (submission with implicit TLS) inside its container, but the stack does not publish it.
 
 ## Outbound mail
 

@@ -262,7 +262,11 @@ func TestInitDockerPublicBindsStandardPorts(t *testing.T) {
 	runCompose = func(_ context.Context, _ string, _ []string, _ io.Writer, _ ...string) ([]byte, error) {
 		return []byte("ok"), nil
 	}
-	waitForURL = func(_ context.Context, _ string, _ bool) error { return nil }
+	var waited []string
+	waitForURL = func(_ context.Context, rawURL string, _ bool) error {
+		waited = append(waited, rawURL)
+		return nil
+	}
 
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
@@ -277,20 +281,51 @@ func TestInitDockerPublicBindsStandardPorts(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d stderr %s", code, stderr.String())
 	}
-	envPath := filepath.Join(dir, "stack", ".env")
+	stack := filepath.Join(dir, "stack")
+	envPath := filepath.Join(stack, ".env")
 	if got := readEnvValue(envPath, "SMTP_BIND"); got != "25" {
 		t.Fatalf("SMTP_BIND=%q", got)
 	}
-	assertNoSubmissionPort(t, filepath.Join(dir, "stack"))
-	if got := readEnvValue(envPath, "HTTPS_BIND"); got != "443" {
+	assertNoSubmissionPort(t, stack)
+	// Caddy holds port 443, so Stalwart's HTTPS stays on loopback.
+	if got := readEnvValue(envPath, "HTTPS_BIND"); got != "127.0.0.1:8443" {
 		t.Fatalf("HTTPS_BIND=%q", got)
+	}
+	if got := readEnvValue(envPath, "COMPOSE_PROFILES"); got != "public" {
+		t.Fatalf("COMPOSE_PROFILES=%q", got)
+	}
+	caddy, err := os.ReadFile(filepath.Join(stack, "Caddyfile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(caddy), "\napi.mail.example.com {\n") {
+		t.Fatalf("Caddyfile does not serve the default API host:\n%s", caddy)
 	}
 	cfg, err := readConfig(cfgPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.StalwartURL != "https://127.0.0.1" {
+	if cfg.StalwartURL != "https://127.0.0.1:8443" {
 		t.Fatalf("StalwartURL=%q", cfg.StalwartURL)
+	}
+	if cfg.PublicURL != "https://api.mail.example.com" {
+		t.Fatalf("PublicURL=%q", cfg.PublicURL)
+	}
+	if len(waited) == 0 || waited[len(waited)-1] != "https://127.0.0.1:8443/jmap/" {
+		t.Fatalf("init waited for %v", waited)
+	}
+	for _, want := range []string{
+		"Public URL is https://api.mail.example.com.",
+		"  api.mail.example.com. A <this server's public IPv4 address>\n",
+		"Inbound TCP ports 25, 80, and 443 must be open.",
+		"MCP connector URL: https://api.mail.example.com/mcp\n",
+	} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("stdout lacks %q:\n%s", want, stdout.String())
+		}
+	}
+	if !strings.Contains(stderr.String(), "Pulling the PostgreSQL, Stalwart, and Caddy images") {
+		t.Errorf("progress does not mention Caddy: %s", stderr.String())
 	}
 }
 

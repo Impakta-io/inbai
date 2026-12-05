@@ -333,6 +333,105 @@ func TestInitDockerRerunSetsOperatorPasswordOnOlderInstall(t *testing.T) {
 	}
 }
 
+// An older inbai published Stalwart's HTTPS on port 443 of every interface and
+// stored https://127.0.0.1 as the Stalwart URL. A rerun with --public moves
+// Stalwart to loopback, adds Caddy, and keeps the database password, the API
+// key, and the volumes.
+func TestInitDockerRerunMovesAnOlderPublicInstallToCaddy(t *testing.T) {
+	st := &recoveryState{accountsExist: true}
+	recovery := fakeRecovery(t, st)
+	https := fakeHTTPS(t, func(key string) int {
+		if key != "kept-key" {
+			t.Errorf("checked key %q", key)
+		}
+		return http.StatusOK
+	}, nil)
+	calls := fakeCompose(t, "")
+	dir := t.TempDir()
+	stack := filepath.Join(dir, "stack")
+	if err := os.MkdirAll(stack, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	oldEnv := "COMPOSE_PROJECT_NAME=inbai\nPG_PASSWORD=old-pg\nPG_PORT=5433\nSMTP_BIND=25\nHTTPS_BIND=443\nRECOVERY_PORT=8080\nSTALWART_RECOVERY_MODE=0\n"
+	if err := os.WriteFile(filepath.Join(stack, ".env"), []byte(oldEnv), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(dir, "config.json")
+	writeStored(t, cfgPath, storedConfig{File: config.File{
+		Domain:        "example.com",
+		Hostname:      "mail.example.com",
+		StalwartURL:   "https://127.0.0.1",
+		APIKey:        "kept-key",
+		OperatorToken: "inb_" + strings.Repeat("a", 64),
+		DatabaseURL:   "postgres://stalwart:old-pg@127.0.0.1:5433/inbai?sslmode=disable",
+		StackDir:      stack,
+		RetentionDays: 7,
+	}, OperatorPassword: "op-secret"})
+
+	var stdout, stderr bytes.Buffer
+	if code := run(dockerInitArgs(cfgPath, recovery, https, "--public"), &stdout, &stderr, noEnv); code != 0 {
+		t.Fatalf("exit %d stderr %s", code, stderr.String())
+	}
+	env := filepath.Join(stack, ".env")
+	for key, want := range map[string]string{
+		"PG_PASSWORD":      "old-pg",
+		"SMTP_BIND":        "25",
+		"HTTPS_BIND":       "127.0.0.1:" + portOf(https.URL),
+		"COMPOSE_PROFILES": "public",
+	} {
+		if got := readEnvValue(env, key); got != want {
+			t.Errorf("%s=%q, want %q", key, got, want)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(stack, "Caddyfile")); err != nil {
+		t.Fatalf("no Caddyfile: %v", err)
+	}
+	stored, err := readStoredConfig(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.StalwartURL != "https://127.0.0.1:"+portOf(https.URL) {
+		t.Errorf("stalwartUrl %q", stored.StalwartURL)
+	}
+	if stored.PublicURL != "https://api.example.com" {
+		t.Errorf("publicUrl %q", stored.PublicURL)
+	}
+	if stored.APIKey != "kept-key" || st.apiKeys != 0 || stored.OperatorPassword != "op-secret" || stored.RetentionDays != 7 {
+		t.Errorf("rerun changed kept values: %+v", stored)
+	}
+	if stored.DatabaseURL != "postgres://stalwart:old-pg@127.0.0.1:5433/inbai?sslmode=disable" {
+		t.Errorf("databaseUrl %q", stored.DatabaseURL)
+	}
+	for _, call := range *calls {
+		joined := strings.Join(call.args, " ")
+		if strings.Contains(joined, "down") || strings.Contains(joined, " -v") || strings.Contains(joined, "volume") {
+			t.Errorf("rerun ran %q", joined)
+		}
+	}
+}
+
+func TestInitDockerRerunKeepsAPublicURLItDidNotSet(t *testing.T) {
+	recovery := fakeRecovery(t, &recoveryState{accountsExist: true})
+	https := fakeHTTPS(t, func(string) int { return http.StatusOK }, nil)
+	fakeCompose(t, "")
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	writeStored(t, cfgPath, storedConfig{File: config.File{
+		Domain:    "example.com",
+		APIKey:    "key",
+		StackDir:  filepath.Join(dir, "stack"),
+		PublicURL: "https://own-proxy.example.com",
+	}, OperatorPassword: "op-secret"})
+	var stdout, stderr bytes.Buffer
+	if code := run(dockerInitArgs(cfgPath, recovery, https), &stdout, &stderr, noEnv); code != 0 {
+		t.Fatalf("exit %d stderr %s", code, stderr.String())
+	}
+	cfg, _ := readConfig(cfgPath)
+	if cfg.PublicURL != "https://own-proxy.example.com" {
+		t.Fatalf("publicUrl %q", cfg.PublicURL)
+	}
+}
+
 func TestInitDockerReplacesAPIKeyStalwartRejects(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

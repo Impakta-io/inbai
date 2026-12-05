@@ -25,7 +25,13 @@ inbai init --domain example.com
 inbaid serve
 ```
 
-`inbai init` writes the PostgreSQL and Stalwart Compose files into `<config-dir>/stack`, starts Stalwart in recovery mode, bootstraps the domain and service account, generates an operator token, writes `config.json`, and switches Stalwart out of recovery mode. Pass `--public` on a public mail host to bind ports `25` and `443` on all interfaces instead of loopback-only local ports. Port 25 receives inbound mail, and agents send through the inbAI API, so the stack publishes no SMTP submission port. Stalwart also listens on port 465 inside its container, but that port is not published.
+`inbai init` writes the PostgreSQL and Stalwart Compose files into `<config-dir>/stack`, starts Stalwart in recovery mode, bootstraps the domain and service account, generates an operator token, writes `config.json`, and switches Stalwart out of recovery mode. Without `--public`, every port binds to loopback.
+
+Pass `--public` on a public mail host. Stalwart then publishes port `25` on all interfaces for inbound mail, and its HTTPS listener stays on `127.0.0.1:8443`, as in local mode. The stack adds a [Caddy](https://caddyserver.com/) container on ports `80` and `443` that obtains a publicly trusted certificate for the API host name and proxies it to `inbaid serve` on `127.0.0.1:8787`. The API host name is `api.<domain>` unless `--api-host` names another. Init writes `publicUrl` as `https://<api-host>` into `config.json`, so `inbaid serve` advertises that URL as its OAuth issuer, and prints the `A` record to publish for the API host name and the MCP connector URL, `https://<api-host>/mcp`. Caddy gets its certificate once that record points at the server and ports 80 and 443 are open, and keeps it in the `caddy` volume.
+
+Caddy runs with host networking, so it reaches `inbaid` on the host's loopback address and port 8787 stays private. Host networking works on a Linux host only, which is why public mode needs one. The proxy passes `/mcp`, `/v1/*`, `/oauth/*`, `/.well-known/*`, and `/healthz`, and answers `404` for every other path, including `/metrics`, `/readyz`, and `/v1/hooks/ingest`. Those are for callers on the host: `/metrics` has no authentication, `/readyz` queries the database on each call, and Stalwart posts the ingest hook locally. `/healthz` stays public so an outside monitor can check the whole path; it returns a fixed answer. Caddy's admin API is off, so restart the `caddy` container after you edit `<config-dir>/stack/Caddyfile`. A rerun of init replaces that file.
+
+Agents send through the inbAI API, so the stack publishes no SMTP submission port. Stalwart also listens on port 465 inside its container, but that port is not published.
 
 If you prefer to manage Stalwart yourself or run `inbaid` inside Docker Compose as well, follow [deploy/compose](../../deploy/compose/README.md) and pass `--url` with `INBAI_RECOVERY_PASSWORD`.
 
@@ -41,16 +47,26 @@ If you prefer to manage Stalwart yourself or run `inbaid` inside Docker Compose 
 
 When using an external Stalwart instance, `INBAI_RECOVERY_PASSWORD` is the recovery administrator password. Init uses it once, stores an API key, and sets the same value as the password for `operator@<domain>`. `inbai domain relay` asks for that password again as `INBAI_OPERATOR_PASSWORD`.
 
-In the repository Compose file, the `inbaid` container reaches Stalwart at `https://stalwart` and does not verify Stalwart's generated certificate. The config file keeps the host URL (`https://127.0.0.1` or `https://127.0.0.1:8443`) for `inbai domain add`, `inbai doctor`, and host-run `inbaid serve`.
+In the repository Compose file, the `inbaid` container reaches Stalwart at `https://stalwart` and does not verify Stalwart's generated certificate. The config file keeps the host URL (`https://127.0.0.1:8443` by default) for `inbai domain add`, `inbai doctor`, and host-run `inbaid serve`.
 
 ## Host requirements
 
 - One Linux host with Docker Engine and the Compose plugin (`docker compose`).
-- A public IPv4 address with reverse DNS (`PTR`) matching your mail hostname.
-- Inbound TCP port `25` (SMTP) and port `443` (HTTPS) reachable from the internet. Outbound TCP port `25` is required for direct delivery, or outbound TCP port `587`/`465` when using an SMTP relay (`inbai domain relay`).
-- Keep port `8080` (Stalwart recovery management) and port `8787` (`inbaid`) bound to `127.0.0.1` as in `deploy/compose/compose.yaml`, and place a TLS reverse proxy in front of `inbaid` if remote clients call it. Set `INBAI_PUBLIC_URL` (or `publicUrl` in `config.json`; the variable wins) to the proxy's HTTPS URL, such as `https://inbai.example.com`. `inbaid` puts that URL in `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource`, and the `WWW-Authenticate` header, and remote MCP clients require it to match the URL they reached. It must be `https`, or `http` on a loopback host, with no path, query, fragment, or credentials, or `inbaid serve` exits with code 2. Unset, it is `http://` and the listen address. A CLI on another machine then runs `inbai login --url` with the proxy's URL, as described in [CLI](cli.md#login).
+- A public IPv4 address with reverse DNS (`PTR`) matching your mail hostname, and an `A` record for the API host name with the same address.
+- Inbound TCP port `25` (Stalwart, SMTP) and ports `80` and `443` (Caddy, HTTP and HTTPS) reachable from the internet. Caddy uses port 80 to obtain its certificate and to redirect to HTTPS. Stalwart's HTTPS listener stays on `127.0.0.1`. Outbound TCP port `25` is required for direct delivery, or outbound TCP port `587`/`465` when using an SMTP relay (`inbai domain relay`).
+- Keep port `8080` (Stalwart recovery management) and port `8787` (`inbaid`) bound to `127.0.0.1`. `inbai init --public` puts Caddy in front of `inbaid`. With the repository Compose file, which runs `inbaid` in a container and still publishes Stalwart's port 443, place your own TLS reverse proxy in front of `inbaid` if remote clients call it. Set `INBAI_PUBLIC_URL` (or `publicUrl` in `config.json`; the variable wins) to the proxy's HTTPS URL, such as `https://inbai.example.com`. `inbaid` puts that URL in `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource`, and the `WWW-Authenticate` header, and remote MCP clients require it to match the URL they reached. It must be `https`, or `http` on a loopback host, with no path, query, fragment, or credentials, or `inbaid serve` exits with code 2. Unset, it is `http://` and the listen address. A CLI on another machine then runs `inbai login --url` with the proxy's URL, as described in [CLI](cli.md#login).
 
-After DNS records are published, run `inbai doctor` to verify MX, TXT, PTR, port 25, TLS on port 443, and blocklists.
+After DNS records are published, run `inbai doctor` to verify MX, TXT, PTR, port 25, TLS on port 443, and blocklists. With `publicUrl` in the config, the TLS check is on the API host name, which must also resolve to an IPv4 address, instead of on the mail host.
+
+## Upgrade a public install
+
+A public install from an earlier `inbai` published Stalwart's HTTPS on port 443 of every interface and stored `https://127.0.0.1` as `stalwartUrl`. Run init again with `--public` and the same domain:
+
+```sh
+inbai init --public --domain example.com
+```
+
+The rerun rewrites `<config-dir>/stack`, moves Stalwart's HTTPS to `127.0.0.1:8443`, starts Caddy on ports 80 and 443, and writes `stalwartUrl` as `https://127.0.0.1:8443` and `publicUrl` as `https://api.<domain>`. It keeps the domain, accounts, PostgreSQL password, API key, operator token, retention, and the `postgres` and `stalwart` volumes. Then publish the printed `A` record, open port 80, restart `inbaid serve` so it reads the new URLs, and run `inbai doctor`. Without `--public`, the rerun moves every port to loopback instead. Anything Stalwart served on port 443, such as an MTA-STS policy, is no longer reachable from outside; see [domain setup](domain-setup.md#ports).
 
 ## Upgrade Stalwart
 

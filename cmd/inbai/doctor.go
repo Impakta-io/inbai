@@ -82,7 +82,7 @@ func doctorCmd(args []string, stdout, stderr io.Writer) int {
 	for i, record := range parsed {
 		records[i] = doctor.Record{Name: record.Name, Type: record.Type, Value: record.Value}
 	}
-	lines := doctor.Run(ctx, records, cfg.Hostname, doctorProbe)
+	lines := doctor.Run(ctx, records, cfg.Hostname, cfg.PublicURL, doctorProbe)
 	printDoctor(stdout, *asJSON, lines)
 	if !doctor.Healthy(lines) {
 		return 1

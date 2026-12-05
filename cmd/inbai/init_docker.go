@@ -57,6 +57,7 @@ type dockerInitOptions struct {
 	StackDir     string
 	Project      string
 	Public       bool
+	APIHost      string // the host name Caddy serves for inbaid in public mode
 	PGPort       int
 	HTTPSPort    int
 	SMTPPort     int
@@ -85,29 +86,34 @@ func (o *dockerInitOptions) applyDefaults() error {
 	if o.RecoveryPort == 0 {
 		o.RecoveryPort = 8080
 	}
-	if o.Public {
-		if o.HTTPSPort == 0 {
-			o.HTTPSPort = 443
-		}
-		if o.SMTPPort == 0 {
+	// Stalwart's HTTPS stays on loopback in both modes. In public mode Caddy
+	// holds the host's port 443, so Stalwart cannot use it there either.
+	if o.HTTPSPort == 0 {
+		o.HTTPSPort = 8443
+	}
+	if o.SMTPPort == 0 {
+		o.SMTPPort = 2525
+		if o.Public {
 			o.SMTPPort = 25
 		}
-	} else {
-		if o.HTTPSPort == 0 {
-			o.HTTPSPort = 8443
-		}
-		if o.SMTPPort == 0 {
-			o.SMTPPort = 2525
-		}
 	}
-	for name, port := range map[string]int{
-		"pg-port":       o.PGPort,
-		"https-port":    o.HTTPSPort,
-		"smtp-port":     o.SMTPPort,
-		"recovery-port": o.RecoveryPort,
+	if o.Public && o.APIHost == "" {
+		return fmt.Errorf("public mode needs an API host name")
+	}
+	for _, p := range []struct {
+		name string
+		port int
+	}{
+		{"pg-port", o.PGPort},
+		{"https-port", o.HTTPSPort},
+		{"smtp-port", o.SMTPPort},
+		{"recovery-port", o.RecoveryPort},
 	} {
-		if port < 1 || port > 65535 {
-			return fmt.Errorf("--%s must be between 1 and 65535", name)
+		if p.port < 1 || p.port > 65535 {
+			return fmt.Errorf("--%s must be between 1 and 65535", p.name)
+		}
+		if o.Public && (p.port == 80 || p.port == 443) {
+			return fmt.Errorf("--%s %d is taken by Caddy with --public; choose another port", p.name, p.port)
 		}
 	}
 	if o.StalwartURL == "" {
@@ -143,13 +149,19 @@ func initDockerStack(ctx context.Context, opts dockerInitOptions) (dockerInitRes
 		project = "inbai"
 	}
 
-	if err := writeStackFiles(opts.StackDir, stackEnv(project, pgPassword, opts)); err != nil {
+	caddy := ""
+	services := "PostgreSQL and Stalwart"
+	if opts.Public {
+		caddy = caddyfile(opts.APIHost)
+		services = "PostgreSQL, Stalwart, and Caddy"
+	}
+	if err := writeStackFiles(opts.StackDir, stackEnv(project, pgPassword, opts), caddy); err != nil {
 		return dockerInitResult{}, fmt.Errorf("write stack files: %w", err)
 	}
 
 	// Pull first, with its own timeout, so a slow download is visible and
 	// does not use up the time Stalwart has to start.
-	progress(opts.Progress, "Pulling the PostgreSQL and Stalwart images...\n")
+	progress(opts.Progress, "Pulling the %s images...\n", services)
 	pullCtx, cancelPull := context.WithTimeout(ctx, pullTimeout)
 	out, err := runCompose(pullCtx, opts.StackDir, nil, opts.Progress, "-f", "compose.yaml", "pull", "--policy", "missing")
 	cancelPull()
@@ -174,7 +186,7 @@ func initDockerStack(ctx context.Context, opts dockerInitOptions) (dockerInitRes
 	defer cancel()
 
 	var boot stalwart.Result
-	progress(opts.Progress, "Starting PostgreSQL and Stalwart with Docker Compose...\n")
+	progress(opts.Progress, "Starting %s with Docker Compose...\n", services)
 	err = stack.inRecovery(ctx, []string{"up", "-d"}, func() error {
 		progress(opts.Progress, "Bootstrapping domain %s...\n", opts.Domain)
 		var err error
@@ -382,25 +394,88 @@ func (s dockerStack) stalwartState(ctx context.Context) serviceState {
 	}
 }
 
+// stackEnv is the stack's .env file. Public mode publishes SMTP on all
+// interfaces and turns on the caddy service. Stalwart's HTTPS listener stays
+// on loopback in both modes: only inbai and inbaid on this host call it.
 func stackEnv(project, pgPassword string, opts dockerInitOptions) string {
-	bind := func(port int) string {
-		if opts.Public {
-			return fmt.Sprintf("%d", port)
-		}
-		return fmt.Sprintf("127.0.0.1:%d", port)
+	smtpBind := fmt.Sprintf("127.0.0.1:%d", opts.SMTPPort)
+	if opts.Public {
+		smtpBind = fmt.Sprintf("%d", opts.SMTPPort)
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "COMPOSE_PROJECT_NAME=%s\n", project)
+	if opts.Public {
+		b.WriteString("COMPOSE_PROFILES=public\n")
+	}
 	fmt.Fprintf(&b, "PG_PASSWORD=%s\n", pgPassword)
 	fmt.Fprintf(&b, "PG_PORT=%d\n", opts.PGPort)
-	fmt.Fprintf(&b, "SMTP_BIND=%s\n", bind(opts.SMTPPort))
-	fmt.Fprintf(&b, "HTTPS_BIND=%s\n", bind(opts.HTTPSPort))
+	fmt.Fprintf(&b, "SMTP_BIND=%s\n", smtpBind)
+	fmt.Fprintf(&b, "HTTPS_BIND=127.0.0.1:%d\n", opts.HTTPSPort)
 	fmt.Fprintf(&b, "RECOVERY_PORT=%d\n", opts.RecoveryPort)
 	b.WriteString("STALWART_RECOVERY_MODE=0\n")
 	return b.String()
 }
 
-func writeStackFiles(dir, envContent string) error {
+// inbaidUpstream is the address Caddy proxies to: inbaid serve's default
+// listen address on the host.
+var inbaidUpstream = strings.TrimPrefix(config.DefaultAPIURL, "http://")
+
+// caddyfile is the Caddy config for public mode. Caddy obtains a certificate
+// for apiHost and proxies the routes remote clients use to inbaid. Every other
+// path answers 404, so /metrics, /readyz, and the Stalwart ingest hook stay
+// local. Caddy's path matcher decodes the path, merges repeated slashes, and
+// ignores case before it compares, so an encoded path does not slip past.
+// apiHost must have passed validHostName.
+func caddyfile(apiHost string) string {
+	return `# Written by inbai init --public. A rerun of inbai init replaces this file.
+{
+	# Caddy runs on the host network, so its admin API would listen on the
+	# host's loopback address. Nothing uses it; restart the container to
+	# apply a change.
+	admin off
+}
+
+` + apiHost + ` {
+	@remote {
+		path /mcp /v1/* /oauth/* /.well-known/* /healthz
+		not path /v1/hooks /v1/hooks/*
+	}
+	handle @remote {
+		reverse_proxy ` + inbaidUpstream + `
+	}
+	handle {
+		respond 404
+	}
+}
+`
+}
+
+// validHostName reports whether name is a DNS host name with at least two
+// labels, of letters, digits, and hyphens. An IP address is not one.
+func validHostName(name string) bool {
+	if len(name) > 253 || !strings.Contains(name, ".") {
+		return false
+	}
+	labels := strings.Split(name, ".")
+	for _, label := range labels {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, c := range label {
+			if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
+				return false
+			}
+		}
+	}
+	// A top-level label of digits only would make 192.0.2.1 a host name.
+	tld := labels[len(labels)-1]
+	return strings.Trim(tld, "0123456789") != ""
+}
+
+// writeStackFiles writes the stack directory. caddy is the Caddyfile in
+// public mode and empty otherwise; an existing Caddyfile is then left alone,
+// because the caddy service does not run without the public profile.
+func writeStackFiles(dir, envContent, caddy string) error {
 	initdbDir := filepath.Join(dir, "initdb")
 	if err := os.MkdirAll(initdbDir, 0o755); err != nil {
 		return err
@@ -417,6 +492,11 @@ func writeStackFiles(dir, envContent string) error {
 	}
 	if err := os.WriteFile(filepath.Join(initdbDir, "01-inbai.sql"), stackInitSQL, 0o644); err != nil {
 		return err
+	}
+	if caddy != "" {
+		if err := os.WriteFile(filepath.Join(dir, "Caddyfile"), []byte(caddy), 0o644); err != nil {
+			return err
+		}
 	}
 	envPath := filepath.Join(dir, ".env")
 	if err := os.WriteFile(envPath, []byte(envContent), 0o600); err != nil {
