@@ -58,16 +58,20 @@ Operator CLI for inbAI, self-hosted email for AI agents.
 Set up Stalwart, PostgreSQL, the domain, and config.json.
 
 ```text
-inbai init --domain name [--public] [--no-docker] [--url url] [--api-url url] [--hostname name] [--stalwart-url url] [--stack-dir dir] [--config path] [--json]
+inbai init --domain name [--public [--api-host name]] [--no-docker] [--url url] [--api-url url] [--hostname name] [--stalwart-url url] [--stack-dir dir] [--config path] [--json]
 ```
 
 With Docker Compose, init writes a stack into &lt;config-dir&gt;/stack, starts PostgreSQL and Stalwart, bootstraps the domain, and writes config.json with mode 0600. Ports bind to loopback unless --public is given.
+
+--public publishes SMTP on port 25 and adds a Caddy container on ports 80 and 443 that obtains a certificate for --api-host (default api.&lt;domain&gt;) and proxies it to inbaid on 127.0.0.1:8787. Stalwart's HTTPS stays on loopback. init writes publicUrl https://&lt;api-host&gt; and prints the A record to publish. Public mode needs a Linux host.
 
 With --url or --no-docker, init bootstraps a Stalwart that is already running, using INBAI_RECOVERY_PASSWORD. Running init again keeps the domain, accounts, passwords, tokens, and retention already saved.
 
 Flags:
 
 ```text
+  -api-host string
+    	host name Caddy serves the API on with --public (default api.<domain>)
   -api-url string
     	inbaid API URL to store for later commands (default: keep the stored one, else http://127.0.0.1:8787)
   -config string
@@ -77,7 +81,7 @@ Flags:
   -hostname string
     	mail hostname (default mail.<domain>)
   -https-port int
-    	Stalwart HTTPS port in Docker mode (default 8443, or 443 with --public)
+    	Stalwart HTTPS port on 127.0.0.1 in Docker mode (default 8443)
   -json
     	print JSON
   -no-docker
@@ -85,7 +89,7 @@ Flags:
   -pg-port int
     	local PostgreSQL port in Docker mode (default 5433)
   -public
-    	bind SMTP (25) and HTTPS (443) on all interfaces in Docker mode
+    	in Docker mode, publish SMTP (25) on all interfaces and serve the API with Caddy on 80 and 443 (Linux host)
   -recovery-port int
     	Stalwart recovery port in Docker mode (default 8080)
   -smtp-port int
@@ -113,6 +117,7 @@ Examples:
 ```sh
 inbai init --domain example.com
 inbai init --domain example.com --public
+inbai init --domain example.com --public --api-host mcp.example.com
 INBAI_RECOVERY_PASSWORD=... inbai init --url http://127.0.0.1:8080 --domain example.com
 ```
 
@@ -124,7 +129,7 @@ Check DNS, reverse DNS, port 25, TLS, and blocklists.
 inbai doctor [--domain name] [--config path] [--tls-insecure] [--json]
 ```
 
-doctor checks the MX and TXT records Stalwart publishes, reverse DNS, port 25, TLS on port 443, and the Spamhaus ZEN and SpamCop blocklists. It exits 0 when every check passes and 1 when one needs a fix.
+doctor checks the MX and TXT records Stalwart publishes, reverse DNS, port 25, TLS on port 443, and the Spamhaus ZEN and SpamCop blocklists. With publicUrl in the config, the TLS check is on the public URL's host, which must also resolve to an IPv4 address, instead of on the mail host. It exits 0 when every check passes and 1 when one needs a fix.
 
 Flags:
 

@@ -38,7 +38,7 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
-		writef(stderr, "usage: inbai init --domain name [--public] [--no-docker] [--url url] [--api-url url] [--hostname name] [--stalwart-url url] [--stack-dir dir] [--config path] [--json]\n")
+		writef(stderr, "usage: inbai init --domain name [--public [--api-host name]] [--no-docker] [--url url] [--api-url url] [--hostname name] [--stalwart-url url] [--stack-dir dir] [--config path] [--json]\n")
 		fs.PrintDefaults()
 	}
 	url := fs.String("url", "http://127.0.0.1:8080", "Stalwart recovery API, reachable on the host (skips local Docker setup)")
@@ -48,9 +48,10 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 	stalwartURL := fs.String("stalwart-url", "", "Stalwart URL to store for later commands")
 	configPath := fs.String("config", "", "config file to write (default inbai/config.json in the user config directory)")
 	stackDir := fs.String("stack-dir", "", "directory for local Docker Compose files (default <config-dir>/stack)")
-	public := fs.Bool("public", false, "bind SMTP (25) and HTTPS (443) on all interfaces in Docker mode")
+	public := fs.Bool("public", false, "in Docker mode, publish SMTP (25) on all interfaces and serve the API with Caddy on 80 and 443 (Linux host)")
+	apiHostFlag := fs.String("api-host", "", "host name Caddy serves the API on with --public (default api.<domain>)")
 	pgPort := fs.Int("pg-port", 5433, "local PostgreSQL port in Docker mode")
-	httpsPort := fs.Int("https-port", 0, "Stalwart HTTPS port in Docker mode (default 8443, or 443 with --public)")
+	httpsPort := fs.Int("https-port", 0, "Stalwart HTTPS port on 127.0.0.1 in Docker mode (default 8443)")
 	smtpPort := fs.Int("smtp-port", 0, "Stalwart SMTP port in Docker mode (default 2525, or 25 with --public)")
 	// --submission-port is kept so existing scripts still parse. It does nothing.
 	fs.Int("submission-port", 0, "deprecated and ignored: inbAI does not publish SMTP submission")
@@ -89,6 +90,21 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 	if useExternal && password == "" {
 		writef(stderr, "init needs %s\n", recoveryPasswordEnv)
 		return 2
+	}
+	// apiHost is set only when this run serves the API publicly with Caddy.
+	apiHost := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(*apiHostFlag), "."))
+	if visited["api-host"] && (!*public || useExternal) {
+		writef(stderr, "init: --api-host needs --public in Docker mode\n")
+		return 2
+	}
+	if *public && !useExternal {
+		if apiHost == "" {
+			apiHost = "api." + strings.ToLower(strings.TrimSuffix(*domain, "."))
+		}
+		if !validHostName(apiHost) {
+			writef(stderr, "init: --api-host must be a DNS host name such as api.example.com, got %q\n", apiHost)
+			return 2
+		}
 	}
 
 	path := *configPath
@@ -186,6 +202,7 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 			StackDir:     dir,
 			Project:      project,
 			Public:       *public,
+			APIHost:      apiHost,
 			PGPort:       *pgPort,
 			HTTPSPort:    *httpsPort,
 			SMTPPort:     *smtpPort,
@@ -235,6 +252,7 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 		ClientSecret:      existing.ClientSecret,
 		OperatorToken:     operatorToken,
 		DatabaseURL:       finalDBURL,
+		PublicURL:         existing.PublicURL,
 		StackDir:          finalStackDir,
 		RetentionDays:     config.DefaultRetentionDays,
 	}
@@ -251,6 +269,9 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 	}
 	if apiURL != "" {
 		cfg.APIURL = apiURL
+	}
+	if apiHost != "" {
+		cfg.PublicURL = "https://" + apiHost
 	}
 	if err := writeStoredConfig(path, storedConfig{File: cfg, OperatorPassword: operatorPassword}); err != nil {
 		writef(stderr, "write config: %s\n", err)
@@ -273,6 +294,11 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 			payload["stackDir"] = cfg.StackDir
 			payload["stalwartUrl"] = cfg.StalwartURL
 			payload["next"] = "Run inbaid serve to start the API server."
+			if apiHost != "" {
+				payload["publicUrl"] = cfg.PublicURL
+				payload["mcpUrl"] = cfg.PublicURL + "/mcp"
+				payload["dnsRecords"] = []map[string]string{apiDNSRecord(apiHost)}
+			}
 		} else {
 			payload["next"] = "Set STALWART_RECOVERY_MODE=0 and start the stack again before sending mail."
 		}
@@ -292,12 +318,26 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 	if usedDockerMode {
 		writef(stdout, "The operator password is stored in %s.\n", path)
 		writef(stdout, "Stack files are in %s\n", cfg.StackDir)
+		if apiHost != "" {
+			record := apiDNSRecord(apiHost)
+			writef(stdout, "Public URL is %s.\n", cfg.PublicURL)
+			writef(stdout, "Publish this DNS record so Caddy can obtain a certificate for the API:\n")
+			writef(stdout, "  %s %s %s\n", record["name"], record["type"], record["value"])
+			writef(stdout, "Inbound TCP ports 25, 80, and 443 must be open.\n")
+			writef(stdout, "MCP connector URL: %s/mcp\n", cfg.PublicURL)
+		}
 		writef(stdout, "Start the server with: inbaid serve\n")
 		writef(stdout, "Stop the stack with: docker compose -f %q down\n", filepath.Join(cfg.StackDir, "compose.yaml"))
 		return 0
 	}
 	writef(stdout, "Set STALWART_RECOVERY_MODE=0 and start the stack again before sending mail.\n")
 	return 0
+}
+
+// apiDNSRecord is the record that points the API host name at this server.
+// init cannot see the server's public address, so the value is a placeholder.
+func apiDNSRecord(apiHost string) map[string]string {
+	return map[string]string{"name": apiHost + ".", "type": "A", "value": "<this server's public IPv4 address>"}
 }
 
 // checkAPIURL reports whether raw is an http or https URL with a host, and

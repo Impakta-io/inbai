@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"strings"
 )
 
@@ -38,17 +39,73 @@ var blocklists = []string{"zen.spamhaus.org", "bl.spamcop.net"}
 
 // Run checks the zone records and the mail hosts they name.
 // fallbackHost is checked when the zone has no MX record.
-func Run(ctx context.Context, records []Record, fallbackHost string, probe Probe) []Line {
+//
+// publicURL is the https URL remote clients use for the API, or empty. When
+// it is set, TLS is checked on its host and port instead of on port 443 of the
+// mail hosts, and its host must resolve to an IPv4 address.
+func Run(ctx context.Context, records []Record, fallbackHost, publicURL string, probe Probe) []Line {
 	var lines []Line
 	lines = append(lines, dnsLines(ctx, records, probe)...)
 	hosts := mxHosts(records)
 	if len(hosts) == 0 && fallbackHost != "" {
 		hosts = []string{fallbackHost}
 	}
+	apiHost, apiAddr, public := httpsEndpoint(publicURL)
 	for _, host := range hosts {
-		lines = append(lines, hostLines(ctx, host, probe)...)
+		lines = append(lines, hostLines(ctx, host, !public, probe)...)
+	}
+	if public {
+		lines = append(lines, apiLines(ctx, apiHost, apiAddr, probe)...)
 	}
 	return lines
+}
+
+// httpsEndpoint returns the host and host:port of an https URL. An empty URL,
+// or one that is not https, such as http on loopback, is not public.
+func httpsEndpoint(raw string) (host, addr string, ok bool) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" {
+		return "", "", false
+	}
+	host = normalize(u.Hostname())
+	port := u.Port()
+	if port == "" {
+		port = "443"
+	}
+	return host, net.JoinHostPort(host, port), true
+}
+
+// apiLines checks the public API endpoint. Remote MCP clients reach it over
+// IPv4 and require a certificate they trust.
+func apiLines(ctx context.Context, host, addr string, probe Probe) []Line {
+	var lines []Line
+	ips, err := probe.LookupIP(ctx, host)
+	switch {
+	case notFound(err) || (err == nil && len(ips) == 0):
+		lines = append(lines, Line{Text: fmt.Sprintf("API address %s: fix: publish an A record with this server's public IPv4 address", host)})
+	case err != nil:
+		lines = append(lines, Line{Text: fmt.Sprintf("API address %s: fix: the lookup failed", host)})
+	case !hasIPv4(ips):
+		lines = append(lines, Line{Text: fmt.Sprintf("API address %s: fix: add an A record; remote clients need an IPv4 address", host)})
+	default:
+		lines = append(lines, Line{OK: true, Text: fmt.Sprintf("API address %s: ok", host)})
+	}
+	if err := probe.TLS(ctx, addr, host); err != nil {
+		lines = append(lines, Line{Text: "TLS " + addr + ": fix: present a certificate that public clients trust; with inbai init --public, " +
+			"publish the A record and allow inbound TCP 80 and 443 so Caddy can obtain one"})
+	} else {
+		lines = append(lines, Line{OK: true, Text: "TLS " + addr + ": ok"})
+	}
+	return lines
+}
+
+func hasIPv4(ips []net.IP) bool {
+	for _, ip := range ips {
+		if ip.To4() != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // Healthy reports whether every check passed.
@@ -138,7 +195,8 @@ func matchTXT(want string, answer txtAnswer) (bool, string) {
 	return false, fmt.Sprintf("fix: the published record does not match %q", want)
 }
 
-func hostLines(ctx context.Context, host string, probe Probe) []Line {
+// hostLines checks one mail host. checkTLS adds TLS on its port 443.
+func hostLines(ctx context.Context, host string, checkTLS bool, probe Probe) []Line {
 	var lines []Line
 	ips, err := probe.LookupIP(ctx, host)
 	if notFound(err) || (err == nil && len(ips) == 0) {
@@ -156,6 +214,9 @@ func hostLines(ctx context.Context, host string, probe Probe) []Line {
 		lines = append(lines, Line{Text: "Port 25 " + host + ": fix: allow inbound TCP from the internet"})
 	} else {
 		lines = append(lines, Line{OK: true, Text: "Port 25 " + host + ": ok"})
+	}
+	if !checkTLS {
+		return lines
 	}
 	tlsAddr := net.JoinHostPort(host, "443")
 	if err := probe.TLS(ctx, tlsAddr, host); err != nil {

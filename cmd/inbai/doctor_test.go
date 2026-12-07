@@ -87,6 +87,42 @@ func TestDoctorPrintsFixesAndExitsUnhealthy(t *testing.T) {
 	}
 }
 
+func TestDoctorChecksThePublicURLFromTheConfig(t *testing.T) {
+	const zone = "example.com. MX 10 mail.example.com.\n"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := methodName(t, r.Body)
+		switch name {
+		case "x:Domain/query":
+			writeInit(w, name, "q", map[string]any{"ids": []string{"dom"}})
+		case "x:Domain/get":
+			writeInit(w, name, "g", map[string]any{"list": []any{
+				map[string]any{"id": "dom", "name": "example.com", "dnsZoneFile": zone},
+			}})
+		}
+	}))
+	defer srv.Close()
+	path := filepath.Join(t.TempDir(), "config.json")
+	raw := []byte(`{"domain":"example.com","hostname":"mail.example.com","stalwartUrl":"` + srv.URL + `","apiKey":"k","publicUrl":"https://api.example.com"}` + "\n")
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	previous := doctorProbe
+	doctorProbe = refusedProbe{}
+	t.Cleanup(func() { doctorProbe = previous })
+
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"doctor", "--config", path}, &stdout, &stderr, noEnv); code != 1 {
+		t.Fatalf("exit %d stderr %s\n%s", code, stderr.String(), stdout.String())
+	}
+	out := stdout.String()
+	if !strings.Contains(out, "API address api.example.com: fix: publish an A record") || !strings.Contains(out, "TLS api.example.com:443: ok") {
+		t.Fatalf("stdout %s", out)
+	}
+	if strings.Contains(out, "TLS mail.example.com:443") {
+		t.Fatalf("doctor checked Stalwart's port 443: %s", out)
+	}
+}
+
 type refusedProbe struct{}
 
 func (refusedProbe) LookupMX(context.Context, string) ([]*net.MX, error) {
