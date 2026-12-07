@@ -255,8 +255,9 @@ var commands = []cli.Command{
 	{
 		Name:    "agent",
 		Summary: "Create agents and manage their permissions",
-		Description: "The permissions on an inbox are read, send, reply, delete, and manage. " +
-			"inbox:provision on inbox * lets an agent create inboxes.",
+		Description: "The permissions on an inbox are read, send, reply, delete, manage, and owner. " +
+			"inbox:create on inbox * lets an agent create inboxes it owns, up to its limit. " +
+			"inbox:provision on inbox * lets an agent create inboxes and bulk generate them, with no grant on them.",
 	},
 	{
 		Name:       "agent create",
@@ -270,8 +271,8 @@ var commands = []cli.Command{
 		Name:        "agent grant",
 		Summary:     "Grant an agent one permission on an inbox",
 		Usage:       []string{"inbai agent grant <agent> <inbox> <permission>"},
-		Description: "<permission> is read, send, reply, delete, or manage on an inbox id, or inbox:provision on '*'.",
-		Examples:    []string{"inbai agent grant ada <inbox-id> read", "inbai agent grant ada '*' inbox:provision"},
+		Description: "<permission> is read, send, reply, delete, manage, or owner on an inbox id, or inbox:create or inbox:provision on '*'.",
+		Examples:    []string{"inbai agent grant ada <inbox-id> read", "inbai agent grant ada '*' inbox:create", "inbai agent grant ada '*' inbox:provision"},
 		Positional:  true,
 		Run:         agentGrant,
 	},

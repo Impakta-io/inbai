@@ -76,6 +76,18 @@ func TestSuspendUnknownAgentStoresNothing(t *testing.T) {
 	}
 }
 
+func TestExistsReportsWhetherACredentialNamesTheAgent(t *testing.T) {
+	dir := NewDirectory([]byte("signing-key"), "http://127.0.0.1:8787")
+	if _, _, err := dir.Create("ada", false); err != nil {
+		t.Fatal(err)
+	}
+	for agent, want := range map[string]bool{"ada": true, "bob": false, "": false} {
+		if got, err := dir.Exists(agent); err != nil || got != want {
+			t.Fatalf("exists %q = %v err %v", agent, got, err)
+		}
+	}
+}
+
 func TestSuspendReturnsTheStoreError(t *testing.T) {
 	db := newFakeStore()
 	dir := NewDirectory([]byte("signing-key"), "http://127.0.0.1:8787")

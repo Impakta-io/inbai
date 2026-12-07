@@ -30,10 +30,12 @@ var ErrInvalid = errors.New("invalid request")
 // ErrNotFound is returned when a job does not exist or the caller may not read it.
 var ErrNotFound = errors.New("not found")
 
-// Inbox is one address created by Generate.
+// Inbox is one address created by Generate or listed by ListInboxes.
+// Permissions are the caller's grants on it when an agent lists its inboxes, and empty otherwise.
 type Inbox struct {
-	ID      string `json:"id"`
-	Address string `json:"address"`
+	ID          string       `json:"id"`
+	Address     string       `json:"address"`
+	Permissions []Permission `json:"permissions,omitempty"`
 }
 
 // Job is a bulk create that did not finish inside the request.
@@ -113,6 +115,9 @@ func (s *Service) Generate(ctx context.Context, caller Caller, req GenerateReque
 	}
 	if req.QuotaBytes < 0 {
 		return GenerateResult{}, fmt.Errorf("%w: quotaBytes must be zero or greater", ErrInvalid)
+	}
+	if req.QuotaBytes != 0 && !s.quotaAllowed(caller, req.QuotaBytes) {
+		return GenerateResult{}, fmt.Errorf("%w: an agent may not set quotaBytes above the server default of %d", ErrForbidden, s.storageQuota)
 	}
 	// The key is bound to the caller only. Prefix and count are in the hash, so the same
 	// key with another prefix or count is ErrKeyReused instead of a separate request.

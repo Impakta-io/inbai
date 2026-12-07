@@ -35,8 +35,21 @@ func applySendLimits(svc *service.Service, getenv func(string) string) error {
 	if err != nil {
 		return err
 	}
+	owned, err := parseLimit(getenv, "INBAI_AGENT_INBOX_LIMIT", service.DefaultInboxLimit)
+	if err != nil {
+		return err
+	}
+	ownerSends := true
+	if raw := strings.TrimSpace(getenv("INBAI_OWNER_SENDS")); raw != "" {
+		ownerSends, err = strconv.ParseBool(raw)
+		if err != nil {
+			return fmt.Errorf("INBAI_OWNER_SENDS must be true or false")
+		}
+	}
 	svc.SetSendLimits(inbox, domain, workspace, rcpt)
 	svc.SetDefaultStorageQuota(storage)
+	svc.SetInboxLimit(owned)
+	svc.SetOwnerSends(ownerSends)
 	return nil
 }
 

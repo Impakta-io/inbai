@@ -2,7 +2,7 @@ Status: current
 
 # Agent credentials
 
-This guide is for the operator. It covers issuing a client credential to an AI agent, granting it inboxes, and suspending it. The agent's side, exchanging the credential and calling the API, is in [Agents that use inbAI](../agents/overview.md).
+This guide is for the operator. It covers issuing a client credential to an AI agent, granting it inboxes, letting it create its own, and suspending it. The agent's side, exchanging the credential and calling the API, is in [Agents that use inbAI](../agents/overview.md).
 
 Every command and route in this guide needs the operator token. Do not give that token to an agent.
 
@@ -40,9 +40,26 @@ curl -s -X POST -H "Authorization: Bearer $INBAI_OPERATOR_TOKEN" \
 
 `inbai agent grant ada ACCOUNT_ID read` does the same. `ACCOUNT_ID` is the inbox's account id. `inbai inbox list` prints it after each address, and `inbai inbox list --json` and `POST /v1/inboxes` return it as `id`. Give it to the agent with the grant.
 
-Permissions on an inbox are `read`, `send`, `reply`, `delete`, and `manage`. What each allows is in [the agent overview](../agents/overview.md#permissions). A grant for one inbox does not apply to another.
+Permissions on an inbox are `read`, `send`, `reply`, `delete`, `manage`, and `owner`. What each allows is in [the agent overview](../agents/overview.md#permissions). A grant for one inbox does not apply to another.
 
-`inbox:provision` is granted on `*`, as in `inbai agent grant ada '*' inbox:provision`. It lets that agent create inboxes. It does not grant read or send.
+`inbox:provision` is granted on `*`, as in `inbai agent grant ada '*' inbox:provision`. It lets that agent create inboxes and generate them in bulk. It does not grant read or send, and the agent gets no grant on the inboxes it creates.
+
+## Let an agent create its own inboxes
+
+`inbai agent grant ada '*' inbox:create` lets that agent create inboxes that it owns. It does not allow bulk generation. Each inbox it creates gets `owner`, `read`, `send`, `reply`, `delete`, and `manage` for that agent, and an `inbox.create` audit row with the agent as the actor. An inbox the operator creates has no owner.
+
+- An agent owns at most 10 inboxes. `INBAI_AGENT_INBOX_LIMIT` sets another limit for every agent. Zero stops agents from creating any. The existing send limits apply to these inboxes too.
+- `INBAI_OWNER_SENDS=false` gives new owners no `send` and no `reply`. Inboxes created before the change keep their grants.
+- The agent's inbox name is 3 to 40 characters of lowercase letters, digits, `.`, `-`, and `_`, and starts and ends with a letter or a digit. Role names such as `postmaster`, `abuse`, `admin`, and `security` are refused. The operator can still create any name.
+- The agent cannot ask for a storage quota above the server default. The same holds for an agent with `inbox:provision`.
+
+An owner can delete its inbox, and can share `read`, `send`, `reply`, or `delete` on it with another agent and take that back. It cannot share `owner` or `manage`, or anything on `*`. Shares are audited as `inbox.share` and `inbox.unshare`. Revoking a share yourself works as for any grant. Revoking `owner` takes the inbox away from the agent, and a repeat of its create request does not give it back.
+
+The mail server creates the account before inbAI writes the owner's grants. If inbAI fails between the two, the create returns an error and `inbaid` logs a warning that names the account. A repeat of the request with the same `Idempotency-Key` writes the grants. Without a key, the account has no owner: delete it with `inbai inbox delete`, or grant the agent `owner` and the other permissions on it yourself.
+
+## Storage quota
+
+An agent with `manage` can set an inbox's storage quota from 1 byte up to the server default for new inboxes (`INBAI_STORAGE_QUOTA_BYTES`, 100 MiB unless set). It cannot clear the quota or raise it above that default. Before this release an agent with `manage` could. Only the operator sets a larger quota or none. When the server default is `0`, no default cap applies, and neither does this limit.
 
 ## Revoke a grant
 

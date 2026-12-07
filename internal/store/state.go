@@ -134,7 +134,8 @@ type IdempotencyClaim struct {
 }
 
 // ReserveIdempotency inserts the key as in progress, reserved at at, with the request hash.
-// It also takes over an in-progress key with the same hash that was reserved before stale.
+// It also takes over an in-progress key with the same hash that was reserved before stale,
+// unless NoteIdempotency gave that key a payload.
 // reserved is true when this call holds the key. Otherwise found is the row already there.
 // The insert is one statement, so two callers cannot both reserve the same key.
 func (p *Postgres) ReserveIdempotency(ctx context.Context, kind, key, hash string, at, stale time.Time) (reserved bool, found IdempotencyClaim, err error) {
@@ -144,7 +145,7 @@ func (p *Postgres) ReserveIdempotency(ctx context.Context, kind, key, hash strin
 INSERT INTO idempotency AS i (kind, key, payload, state, request_hash, reserved_at)
 VALUES ($1, $2, '', 'in_progress', $3, $4)
 ON CONFLICT (kind, key) DO UPDATE SET reserved_at = EXCLUDED.reserved_at, payload = ''
-WHERE i.state = 'in_progress' AND i.request_hash = EXCLUDED.request_hash AND i.reserved_at < $5
+WHERE i.state = 'in_progress' AND i.payload = '' AND i.request_hash = EXCLUDED.request_hash AND i.reserved_at < $5
 RETURNING 1`, kind, key, hash, at, stale).Scan(&one)
 		if err == nil {
 			return true, IdempotencyClaim{}, nil
@@ -170,6 +171,15 @@ RETURNING 1`, kind, key, hash, at, stale).Scan(&one)
 func (p *Postgres) CompleteIdempotency(ctx context.Context, kind, key string, at time.Time, payload string) error {
 	_, err := p.pool.Exec(ctx, `
 UPDATE idempotency SET state = 'done', payload = $4
+WHERE kind = $1 AND key = $2 AND state = 'in_progress' AND reserved_at = $3`, kind, key, at, payload)
+	return err
+}
+
+// NoteIdempotency stores payload on a key reserved at at that is still in progress. A key in
+// progress with a payload is not taken over by ReserveIdempotency, and a repeat finds the payload.
+func (p *Postgres) NoteIdempotency(ctx context.Context, kind, key string, at time.Time, payload string) error {
+	_, err := p.pool.Exec(ctx, `
+UPDATE idempotency SET payload = $4
 WHERE kind = $1 AND key = $2 AND state = 'in_progress' AND reserved_at = $3`, kind, key, at, payload)
 	return err
 }

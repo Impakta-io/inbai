@@ -91,6 +91,32 @@ func TestStorageQuotaDefaultsAndGrants(t *testing.T) {
 	if got, _ := svc.GetStorageQuota(ctx, Caller{Operator: true}, "inbox-a"); got.LimitBytes != 2048 {
 		t.Fatalf("after manage set = %+v", got)
 	}
+	// An agent with manage may not clear the cap or raise it above the server default.
+	// The operator may do both.
+	if err := svc.SetStorageQuota(ctx, Caller{Agent: "manager"}, "inbox-a", 0); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("manage clear err = %v", err)
+	}
+	if err := svc.SetStorageQuota(ctx, Caller{Agent: "manager"}, "inbox-a", DefaultStorageQuotaBytes+1); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("manage raise err = %v", err)
+	}
+	if got, _ := svc.GetStorageQuota(ctx, Caller{Operator: true}, "inbox-a"); got.LimitBytes != 2048 {
+		t.Fatalf("refused set changed the cap: %+v", got)
+	}
+	if err := svc.SetStorageQuota(ctx, Caller{Agent: "manager"}, "inbox-a", DefaultStorageQuotaBytes); err != nil {
+		t.Fatalf("manage set to the default: %v", err)
+	}
+	if err := svc.SetStorageQuota(ctx, Caller{Operator: true}, "inbox-a", DefaultStorageQuotaBytes*10); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SetStorageQuota(ctx, Caller{Operator: true}, "inbox-a", 0); err != nil {
+		t.Fatal(err)
+	}
+	// With no default cap, nothing an agent sets is above it.
+	svc.SetDefaultStorageQuota(0)
+	if err := svc.SetStorageQuota(ctx, Caller{Agent: "manager"}, "inbox-a", DefaultStorageQuotaBytes*10); err != nil {
+		t.Fatalf("manage set without a default: %v", err)
+	}
+	svc.SetDefaultStorageQuota(DefaultStorageQuotaBytes)
 	// Manage on inbox-a cannot touch inbox-b.
 	if err := svc.SetStorageQuota(ctx, Caller{Agent: "manager"}, "inbox-b", 2048); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("cross-inbox set err = %v", err)

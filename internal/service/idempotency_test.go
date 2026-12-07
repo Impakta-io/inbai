@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -37,7 +38,7 @@ func TestCreateKeyStoredWithSpecPlacementStillMatches(t *testing.T) {
 		// The hash a server stored when the API put the domain and role ids in each InboxSpec.
 		sum := sha256.Sum256([]byte(`{"op":"create","domainId":"dom","roleId":"inbox-role","local":"alice","quotaBytes":0}`))
 		stored := hex.EncodeToString(sum[:])
-		if got := createHash(mail, mailbackend.InboxSpec{Local: "alice"}); got != stored {
+		if got := createHash(mail, mailbackend.InboxSpec{Local: "alice"}, false); got != stored {
 			t.Fatalf("create hash %s, want the stored %s", got, stored)
 		}
 		hold, _, _, err := svc.reserve(ctx, kindCreate, idempotencyKey(operator, "alice", "old"), stored)
@@ -55,7 +56,7 @@ func TestCreateKeyStoredWithSpecPlacementStillMatches(t *testing.T) {
 			t.Fatalf("different create err = %v, want ErrKeyReused", err)
 		}
 		// A backend that names no placement hashes the same create differently.
-		if createHash(&fakeMail{}, mailbackend.InboxSpec{Local: "alice"}) == stored {
+		if createHash(&fakeMail{}, mailbackend.InboxSpec{Local: "alice"}, false) == stored {
 			t.Fatal("unplaced backend matched a placed create")
 		}
 	})
@@ -410,7 +411,7 @@ func TestConcurrentGeneratesWithOneKeyRunOnce(t *testing.T) {
 		mail.gated = false
 		mail.mu.Unlock()
 		again, err := svc.Generate(context.Background(), operator, generateRequest("u", 2), "gen-1")
-		if err != nil || len(again.Inboxes) != 2 || again.Inboxes[0] != first.result.Inboxes[0] {
+		if err != nil || len(again.Inboxes) != 2 || !reflect.DeepEqual(again.Inboxes[0], first.result.Inboxes[0]) {
 			t.Fatalf("repeat after done %+v err = %v", again, err)
 		}
 		if got := mail.batchCount(); got != 1 {
@@ -462,7 +463,7 @@ func TestRepeatedGenerateReturnsTheSameInboxes(t *testing.T) {
 		mail.failNext = 1 // a repeat that reached the backend would fail
 		mail.mu.Unlock()
 		again, err := svc.Generate(ctx, operator, generateRequest("u", 3), "k")
-		if err != nil || again.JobID != "" || len(again.Inboxes) != 2 || again.Inboxes[1] != first.Inboxes[1] ||
+		if err != nil || again.JobID != "" || len(again.Inboxes) != 2 || !reflect.DeepEqual(again.Inboxes[1], first.Inboxes[1]) ||
 			len(again.Existing) != 1 || again.Existing[0] != "u00001@example.com" {
 			t.Fatalf("repeat %+v err = %v, want %+v", again, err, first)
 		}

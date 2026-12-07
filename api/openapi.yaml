@@ -97,7 +97,8 @@ paths:
                   type: string
                 permission:
                   type: string
-                  enum: [read, send, reply, delete, manage]
+                  description: inbox:provision and inbox:create are granted on inbox *. Every other permission names one inbox id.
+                  enum: [read, send, reply, delete, manage, owner, inbox:provision, inbox:create]
       responses:
         "201":
           description: Created
@@ -162,7 +163,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [read, send, reply, delete, manage]
+            enum: [read, send, reply, delete, manage, owner, inbox:provision, inbox:create]
       responses:
         "204":
           description: Revoked
@@ -171,7 +172,7 @@ paths:
   /v1/audit:
     get:
       operationId: listAudit
-      summary: List operator actions for agents, grants, and inboxes.
+      summary: List actions on agents, grants, shares, and inboxes. An operator token is required.
       parameters:
         - name: after
           in: query
@@ -232,6 +233,14 @@ paths:
     post:
       operationId: createInbox
       summary: Create one inbox in the configured domain.
+      description: |
+        The operator, an agent with inbox:create, or an agent with inbox:provision may create an inbox.
+        An agent with inbox:create becomes the inbox's owner: it receives owner, read, send, reply, delete, and manage on it,
+        or no send and reply when the operator turned that off. It may own at most its inbox limit, 10 unless the operator set another.
+        Its localPart is 3 to 40 of a-z, 0-9, '.', '-', and '_', starts and ends with a letter or digit, and is not a role name such as postmaster.
+        No agent may ask for quotaBytes above the server default, with inbox:create or with inbox:provision.
+        When the mail server created the account but the grants were not written, a repeat with the same Idempotency-Key writes them.
+        An agent with only inbox:provision gets no grant on the inbox it creates.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -247,26 +256,34 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Inbox"
+        "400":
+          $ref: "#/components/responses/Problem"
+          description: The localPart does not follow the inbox-name rule for an agent with inbox:create.
         "401":
           $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+          description: The caller may not create inboxes, or an agent asked for quotaBytes above the server default.
         "409":
           $ref: "#/components/responses/Problem"
           description: >-
             Either a request with the same Idempotency-Key is still running, or the address cannot be
             created. An account already has this local part, or the local part is operator or service,
-            which inbai init reserves. Nothing is created, and the Idempotency-Key is given back.
+            which inbai init reserves, or a role name an agent may not take. Nothing is created, and the Idempotency-Key is given back.
         "422":
           $ref: "#/components/responses/Problem"
         "429":
           $ref: "#/components/responses/Problem"
+          description: The agent already owns as many inboxes as its limit.
         "502":
           $ref: "#/components/responses/Problem"
     get:
       operationId: listInboxes
-      summary: List inboxes. An operator token is required.
+      summary: List every inbox for the operator, or the inboxes an agent holds a grant on.
       description: |
-        The operator and service accounts inbai init creates are not inboxes and are not listed.
+        For the operator: the operator and service accounts inbai init creates are not inboxes and are not listed.
         A page can hold fewer inboxes than its limit and still have a next cursor.
+        For an agent: only inboxes it holds at least one grant on, ordered by id, each with its permissions there.
       parameters:
         - $ref: "#/components/parameters/PageLimit"
         - $ref: "#/components/parameters/PageCursor"
@@ -301,7 +318,8 @@ paths:
           type: string
     delete:
       operationId: deleteInbox
-      summary: Delete one inbox. An operator token is required.
+      summary: Delete one inbox. The operator or the inbox's owner may delete it.
+      description: Every grant on the inbox is removed with it, including the shares its owner gave.
       responses:
         "204":
           description: Deleted
@@ -313,6 +331,89 @@ paths:
           $ref: "#/components/responses/Problem"
           description: The id is the operator or service account inbai init created. It is not an inbox and is not deleted.
         "502":
+          $ref: "#/components/responses/Problem"
+  /v1/inboxes/{id}/shares:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: shareInbox
+      summary: Grant read, send, reply, or delete on an inbox the caller owns to another agent.
+      description: >-
+        The operator or the agent that holds owner on this inbox may share it. owner, manage, inbox:create, and inbox:provision
+        cannot be shared, and the agent cannot be the caller. The audit log records inbox.share.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [agent, permission]
+              properties:
+                agent:
+                  type: string
+                permission:
+                  type: string
+                  enum: [read, send, reply, delete]
+      responses:
+        "201":
+          description: Shared, or was already shared
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+          description: The caller does not own this inbox, or the permission is one an owner cannot share.
+        "404":
+          $ref: "#/components/responses/Problem"
+          description: No credential names the agent.
+  /v1/inboxes/{id}/shares/{agent}/{permission}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: agent
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: permission
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [read, send, reply, delete]
+    delete:
+      operationId: unshareInbox
+      summary: Take back a share. A share that is already gone is still a success.
+      description: The operator or the agent that holds owner on this inbox may do it. The audit log records inbox.unshare.
+      responses:
+        "204":
+          description: Removed
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+  /v1/me:
+    get:
+      operationId: whoAmI
+      summary: Read the caller's own agent id and limits.
+      responses:
+        "200":
+          description: The caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Me"
+        "401":
           $ref: "#/components/responses/Problem"
   /v1/inboxes/{id}/allowlist:
     parameters:
@@ -383,6 +484,9 @@ paths:
     put:
       operationId: setStorageQuota
       summary: Set or clear the disk storage quota for one inbox. Limit zero clears the cap.
+      description: >-
+        The operator may set any cap. An agent with manage may set a cap from 1 to the server default for new inboxes,
+        and may not clear it, unless the server has no default cap.
       requestBody:
         required: true
         content:
@@ -963,6 +1067,39 @@ components:
           type: string
         address:
           type: string
+        permissions:
+          type: array
+          description: The agent's own permissions on the inbox. Present only when an agent lists its inboxes.
+          items:
+            type: string
+    Me:
+      type: object
+      required: [createInboxes, inboxLimit, inboxesOwned, inboxDailySends, domainDailySends, storageQuotaBytes]
+      properties:
+        agent:
+          type: string
+          description: The agent id. Absent for the operator.
+        operator:
+          type: boolean
+          description: Present and true for the operator.
+        createInboxes:
+          type: boolean
+          description: True when the agent holds inbox:create.
+        inboxLimit:
+          type: integer
+          description: How many inboxes the agent may own.
+        inboxesOwned:
+          type: integer
+          description: How many inboxes the agent owns.
+        inboxDailySends:
+          type: integer
+          description: Messages one inbox may send per UTC day.
+        domainDailySends:
+          type: integer
+          description: Messages one sender domain may send per UTC day.
+        storageQuotaBytes:
+          type: integer
+          description: The default storage cap for a new inbox. Zero is no cap.
     SendMessage:
       type: object
       required: [to, subject]

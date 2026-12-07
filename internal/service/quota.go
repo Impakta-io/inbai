@@ -42,6 +42,8 @@ func (s *Service) GetStorageQuota(ctx context.Context, caller Caller, inbox stri
 
 // SetStorageQuota sets or clears the disk storage cap for one inbox.
 // limitBytes zero clears the cap. An operator or an agent with manage on that inbox may set it.
+// An agent may not clear the cap or raise it above the server default for new inboxes: that is
+// ErrForbidden. When the server has no default cap, an agent may set any cap and may clear it.
 func (s *Service) SetStorageQuota(ctx context.Context, caller Caller, inbox string, limitBytes int64) error {
 	if inbox == "" || strings.ContainsAny(inbox, " \t") {
 		return fmt.Errorf("%w: quota needs an inbox", ErrInvalid)
@@ -51,6 +53,9 @@ func (s *Service) SetStorageQuota(ctx context.Context, caller Caller, inbox stri
 	}
 	if err := s.permitManage(ctx, caller, inbox); err != nil {
 		return err
+	}
+	if !s.quotaAllowed(caller, limitBytes) {
+		return fmt.Errorf("%w: an agent may set a storage cap from 1 to the server default of %d bytes, and may not clear it", ErrForbidden, s.storageQuota)
 	}
 	qb, ok := s.mail.(mailbackend.QuotaBackend)
 	if !ok {

@@ -200,6 +200,21 @@ func (d *Directory) Resume(agent string) (found bool, err error) {
 	return false, nil
 }
 
+// Exists reports whether a credential names the agent.
+func (d *Directory) Exists(agent string) (bool, error) {
+	if d.db != nil {
+		return d.db.AgentExists(context.Background(), agent)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, client := range d.clients {
+		if client.agent == agent {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // Suspended reports whether the agent is stopped.
 // err wraps ErrUnavailable when the suspension state cannot be read.
 func (d *Directory) Suspended(agent string) (bool, error) {

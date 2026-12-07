@@ -399,8 +399,9 @@ func TestReplyAndDeleteUseTheirOwnGrants(t *testing.T) {
 func TestInboxDirectoryIsOperatorOnly(t *testing.T) {
 	mail := &fakeMail{}
 	svc := New(mail)
-	if _, _, err := svc.ListInboxes(context.Background(), Caller{Agent: "ada"}, "example.com", mailbackend.Page{}); !errors.Is(err, ErrForbidden) || mail.dir {
-		t.Fatalf("list err %v called %v", err, mail.dir)
+	// An agent never reads the mail server's directory. It gets only the inboxes it holds a grant on.
+	if got, _, err := svc.ListInboxes(context.Background(), Caller{Agent: "ada"}, "example.com", mailbackend.Page{}); err != nil || len(got) != 0 || mail.dir {
+		t.Fatalf("list %+v err %v called %v", got, err, mail.dir)
 	}
 	if err := svc.DeleteInbox(context.Background(), Caller{Agent: "ada"}, "alice-id"); !errors.Is(err, ErrForbidden) || mail.dir {
 		t.Fatalf("delete err %v called %v", err, mail.dir)
@@ -753,7 +754,7 @@ func TestJobInboxesKeepExistingAddresses(t *testing.T) {
 		if err := decodeJobInboxes(raw, &job); err != nil {
 			t.Fatal(err)
 		}
-		if len(job.Inboxes) != 1 || job.Inboxes[0] != made[0] || len(job.Existing) != len(existing) {
+		if len(job.Inboxes) != 1 || !reflect.DeepEqual(job.Inboxes[0], made[0]) || len(job.Existing) != len(existing) {
 			t.Fatalf("%s decoded to %+v", raw, job)
 		}
 	}
@@ -794,6 +795,13 @@ func (f *fakeIdentities) Resume(agent string) (bool, error) {
 	}
 	f.resumed = agent
 	return true, nil
+}
+
+func (f *fakeIdentities) Exists(agent string) (bool, error) {
+	if f.err != nil {
+		return false, f.err
+	}
+	return f.known[agent], nil
 }
 
 type fakeMail struct {
