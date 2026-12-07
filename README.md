@@ -10,40 +10,32 @@ This repository is pre-alpha. The current version is on [GitHub Releases](https:
 
 ## Install
 
-### Install script (Linux VPS)
+Install `inbai` (the operator command line) and `inbaid` (the server) with one of these. [Install](docs/guides/install.md) has the details, the script's flags, and how to run `inbaid` as a service.
 
 ```sh
+# Linux or macOS, with Homebrew
+brew install impakta-io/tap/inbai
+```
+
+```sh
+# Linux server: download the script, read it, run it
 curl --fail --location --proto '=https' --tlsv1.2 -o install.sh https://raw.githubusercontent.com/Impakta-io/inbai/main/packaging/install.sh
 sh install.sh
 ```
 
-The script verifies the release's SHA-256 before it installs `inbai` and `inbaid` into `/usr/local/bin`. `--dry-run` prints the plan. [Install](docs/guides/install.md#install-script) lists the flags and the systemd service.
-
-### Homebrew (macOS and Linux)
+The script checks the release's SHA-256 before it installs into `/usr/local/bin`, and `--dry-run` prints the plan. You can also download an archive for macOS, Linux, or Windows, with `checksums.txt`, from [GitHub Releases](https://github.com/Impakta-io/inbai/releases), or build from source with Go 1.27.4 or newer:
 
 ```sh
-brew install impakta-io/tap/inbai
+make build
 ```
 
-This installs both `inbai` and `inbaid`. Verify with `inbai version` and `inbaid version`.
+The programs are `bin/inbai` and `bin/inbaid`. `make test`, `make lint`, and `make docs-check` are checks for contributors. Windows commands are in [development.md](docs/contributing/development.md).
 
-### Prebuilt binaries
+Check the install with `inbai version` and `inbaid version`.
 
-Download archives for macOS (`arm64`, `amd64`), Linux (`amd64`, `arm64`), or Windows (`amd64`), along with `checksums.txt`, from [GitHub Releases](https://github.com/Impakta-io/inbai/releases).
+## Try it on your computer
 
-### Build from source
-
-You need Go 1.27.4 or newer, and `make` on macOS or Linux.
-
-```sh
-make build test lint docs-check
-```
-
-The binaries are `bin/inbai` and `bin/inbaid`. Windows commands are in [development.md](docs/contributing/development.md).
-
-### Quick start
-
-With Docker installed, one command starts PostgreSQL and Stalwart, bootstraps your domain, and writes your config and operator token:
+With Docker installed, this starts PostgreSQL and Stalwart, creates a local domain, and writes your config and operator token:
 
 ```sh
 inbai init --domain inbai.test
@@ -58,12 +50,18 @@ inbai message send --from alice@inbai.test --to alice@inbai.test --subject hello
 inbai message list alice@inbai.test
 ```
 
-For a public mail host, pass `--public` (`inbai init --public --domain example.com`) or use the repository's [Compose stack](deploy/compose/README.md). See [Quickstart](docs/guides/quickstart.md) and [Install](docs/guides/install.md) for host requirements, upgrades, and teardown.
+The [Quickstart](docs/guides/quickstart.md) shows the expected output of each step. It is a local trial and cannot reach the internet.
+
+## Run it on a server
+
+For a Linux server with a real domain, follow [Run inbAI on a public host](docs/guides/public-host.md). It starts with what the server needs (a public IPv4 address, port 25 open both ways, reverse DNS) and ends with a passing `inbai doctor`. [Domain setup](docs/guides/domain-setup.md) is the reference for DNS records and relays. To run `inbaid` in Docker as well, use the [Compose stack](deploy/compose/README.md).
 
 ## Read next
 
 - [Quickstart](docs/guides/quickstart.md)
 - [Install](docs/guides/install.md)
+- [Run inbAI on a public host](docs/guides/public-host.md)
+- [Domain setup](docs/guides/domain-setup.md)
 - [Use cases](docs/use-cases.md)
 - [Documentation index](docs/README.md)
 - [Architecture](docs/architecture.md)

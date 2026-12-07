@@ -2,6 +2,8 @@ Status: current — `inbai doctor` reports DNS, reverse DNS, port 25, TLS, and b
 
 # Troubleshooting
 
+## inbai doctor
+
 `inbai doctor` is the first check when mail does not flow. It reads the zone file from the server named in the config file and compares it with what this machine can see.
 
 ```sh
@@ -20,6 +22,8 @@ Each line is `ok` or `fix`. The command exits 0 only when every line is `ok`.
 | `Blocklist` | The address is listed, or the list refused the query. Request removal before sending mail. |
 
 `doctor` checks Spamhaus ZEN and SpamCop. It does not send a message.
+
+The fix text for each line is the one `inbai doctor` prints. [Run inbAI on a public host](public-host.md#7-run-the-check) shows a passing report.
 
 ## Request logs
 
@@ -53,6 +57,10 @@ docker compose -p inbai -f "<config-dir>/stack/compose.yaml" down -v
 ```
 
 That deletes the earlier install's mail, inboxes, and accounts. Run `inbai init` again afterwards.
+
+## Everything stopped after a reboot
+
+The stack that `inbai init` writes sets no restart policy, so its containers stay stopped after a reboot. See [After a reboot](public-host.md#after-a-reboot).
 
 ## `inbai` gets 401 from `inbaid`
 

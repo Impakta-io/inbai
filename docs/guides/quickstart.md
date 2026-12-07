@@ -1,58 +1,78 @@
-Status: partial — install, domain setup, inbox creation, and a local send are documented. Public delivery still depends on DNS and a healthy `doctor` report.
+Status: current
 
 # Quickstart
 
-This walks an operator from a fresh install to one inbox. An agent connects with a client credential the operator issues, as in [Agent credentials](agents.md). The agent's side is in the [agent overview](../agents/overview.md). MCP is described in [MCP](../agents/mcp.md).
+This page gets you from nothing to one sent and read message on your own computer. It is a trial. Nothing here is reachable from the internet, and no domain is involved. For a real mail server, use [Run inbAI on a public host](public-host.md).
 
-## Install
+You need a Mac or Linux computer with Docker and the Compose plugin, and about ten minutes. The first run downloads container images.
 
-Install `inbai` and `inbaid` with Homebrew (or download a release archive / build from source — see [install](install.md)):
+## 1. Check Docker
+
+```sh
+docker compose version
+```
+
+Expected: one line that starts with `Docker Compose version`. If the command fails, install Docker (Docker Desktop on macOS, Docker Engine on Linux) and run it again.
+
+## 2. Install inbAI
+
+With Homebrew:
 
 ```sh
 brew install impakta-io/tap/inbai
 ```
 
-You need Docker with the Compose plugin (`docker compose`) running locally.
+Other ways to install are in [Install](install.md). Check that both programs run:
 
-## Initialize
+```sh
+inbai version
+inbaid version
+```
 
-Run `inbai init` with your domain:
+Expected: one line each, such as `inbai 0.1.0-alpha.5` (a build from source prints `0.0.0-dev`). `inbai` is the command-line client. `inbaid` is the server.
+
+## 3. Set up the local stack
 
 ```sh
 inbai init --domain inbai.test
 ```
 
-This writes a local Compose stack for PostgreSQL and Stalwart, starts Stalwart in recovery mode, creates the domain, roles, accounts, service API key, operator password, and operator token in `config.json` (mode `0600`), and restarts Stalwart out of recovery mode. No environment variables are required. The first run pulls the PostgreSQL and Stalwart images and prints Docker's progress.
+`inbai.test` is a reserved name that never resolves on the internet, so it is safe for a trial. The command pulls PostgreSQL and Stalwart (the mail server), starts them, creates the domain and its accounts, and writes your configuration file. The first run can take several minutes. Docker's progress goes to standard error.
 
-By default, local Docker mode binds loopback-only ports so it will not clash with local services. Pass `--public` on a Linux server to bind ports `25` and `443` on all interfaces, or use [deploy/compose](../../deploy/compose/README.md) to run `inbaid` inside Compose as well.
+Expected: output that ends like this (the paths differ on your computer):
 
-| Port | Default | With `--public` | Why |
-| --- | --- | --- | --- |
-| SMTP | `127.0.0.1:2525` | `25` on all interfaces | Stalwart receives inbound mail. |
-| HTTPS | `127.0.0.1:8443` | `443` on all interfaces | Stalwart's HTTPS listener. `inbaid`, `domain add`, and `doctor` call its API here. |
-| Recovery | `127.0.0.1:8080` | `127.0.0.1:8080` | Stalwart's management API in recovery mode. Only `inbai init` uses it. |
-| PostgreSQL | `127.0.0.1:5433` | `127.0.0.1:5433` | The inbAI database and Stalwart's database. |
-| `inbaid` | `127.0.0.1:8787` | `127.0.0.1:8787` | The REST API and MCP. `inbaid serve` runs on the host, not in the stack. |
-
-Agents send through the inbAI API, so the stack publishes no SMTP submission port. Stalwart also listens on port 465 inside its container, but that port is not published.
-
-`inbai.test` is a reserved name that never resolves, so it suits a local trial. `init` refuses to change the domain recorded in `config.json`. For a real domain, run `inbai init` with that domain on a fresh config instead. To print its DNS zone:
-
-```sh
-inbai domain add
+```text
+Domain inbai.test is ready.
+Operator login is operator@inbai.test.
+Service account is service@inbai.test.
+Message retention is 30 days.
+API URL is http://127.0.0.1:8787.
+Wrote /home/you/.config/inbai/config.json
+The operator password is stored in /home/you/.config/inbai/config.json.
+Stack files are in /home/you/.config/inbai/stack
+Start the server with: inbaid serve
+Stop the stack with: docker compose -f "/home/you/.config/inbai/stack/compose.yaml" down
 ```
 
-Publish the zone, then run `inbai doctor`. A healthy host exits 0. The local certificate is self-signed, so the TLS line stays a fix until a real certificate is installed.
+If it fails:
 
-## Start the server and create an inbox
+- `config already records domain ...`: this computer already ran `init` for another domain. `init` will not change the domain. Pass that domain, or remove the config file as described in [Install](install.md#config-directory).
+- `init` fails while trying to reach Stalwart on `127.0.0.1:8080`, and never starts Docker: `INBAI_RECOVERY_PASSWORD` is set in your shell, which makes `init` bootstrap a Stalwart you already run instead of starting one. Unset the variable and run `init` again.
+- A timeout, with Stalwart and PostgreSQL logs: see [Init times out](troubleshooting.md#init-times-out).
 
-Start `inbaid` (it reads the operator token, Stalwart URL, and PostgreSQL URL from `config.json` automatically):
+By default every port binds to `127.0.0.1`, so the stack does not clash with services on your computer. The ports are listed in [Run inbAI on a public host](public-host.md#ports).
+
+## 4. Start the server
 
 ```sh
 inbaid serve
 ```
 
-In a second terminal:
+Expected: `listening on 127.0.0.1:8787`. The command stays in the foreground. Leave it running and open a second terminal for the next steps. Stop it with Ctrl-C.
+
+## 5. Create an inbox and send a message
+
+In the second terminal:
 
 ```sh
 inbai inbox create alice
@@ -60,18 +80,32 @@ inbai message send --from alice@inbai.test --to alice@inbai.test --subject hello
 inbai message list alice@inbai.test
 ```
 
-`message list` prints the subject and a preview. Mail from the public internet arrives only after the DNS records are published and Stalwart accepts the delivery.
+Expected, one line for each command:
 
-The CLI uses the operator token that `init` stored as `operatorToken` in `<config-dir>/config.json`. The path for each OS is in [install](install.md#first-boot). To call the API with `curl`, export that value as `INBAI_OPERATOR_TOKEN`, or create an agent with `inbai agent create`, as in [Agent credentials](agents.md). Do not give the operator token to an agent. `inbai inbox list` prints each address and its account id, the `ACCOUNT_ID` the agent guides use.
+```text
+Created alice@inbai.test
+Sent hello to alice@inbai.test
+hello	hello
+```
 
-## Stop, remove, and rerun
+The last line is the subject, a tab, and a preview of the body, so yours may differ slightly. If `message list` prints `No messages.`, run it again after a few seconds. If it still does, look at the terminal where `inbaid serve` runs for an error.
 
-To stop the local Docker stack later, run the command printed by `inbai init`:
+The message went from an inbox to itself, inside your computer. This setup cannot send to or receive from other mail servers. The domain does not exist on the internet, and the trial binds no public ports. If you want to send a message to someone else, set up a [public host](public-host.md).
+
+## 6. Stop and remove the trial
+
+Stop `inbaid serve` with Ctrl-C. Then stop the containers with the command that `inbai init` printed:
 
 ```sh
 docker compose -f "<config-dir>/stack/compose.yaml" down
 ```
 
-Stop `inbaid serve` with Ctrl-C first. Add `-v` to remove the volumes. That deletes the mail, the inboxes, the Stalwart accounts, and the inbAI database.
+`<config-dir>` is the folder that holds `config.json`. [Install](install.md#config-directory) lists it for each operating system. Add `-v` to also delete the volumes. That removes every message, inbox, and account from the trial.
 
-`inbai init` is safe to run again with the same domain. It keeps the PostgreSQL password, the operator password, the operator token, and the retention period in `config.json`. It restarts Stalwart twice. Run it again after upgrading `inbai`: the rerun adds any Stalwart permission or setting the new version needs. After `down -v`, init checks the saved API key, sees that the new Stalwart refuses it, and saves a new one. Restart `inbaid` after a rerun that replaced the key.
+To start the trial again without `-v`, run `inbai init --domain inbai.test` and `inbaid serve`. Running `init` again with the same domain is safe: it keeps your passwords, operator token, and retention period.
+
+## Next
+
+- To let an agent use an inbox, issue it a credential as in [Agent credentials](agents.md). Do not give an agent the operator token.
+- To run a real mail server, follow [Run inbAI on a public host](public-host.md).
+- Every command is in the [CLI guide](cli.md).
