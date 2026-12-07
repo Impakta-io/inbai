@@ -1,14 +1,31 @@
-Status: current — Compose starts PostgreSQL, Stalwart, and `inbaid`. `inbai init` bootstraps Stalwart from the host. Host requirements, upgrades, and teardown steps are below.
+Status: current
 
 # Install
 
-The supported server is one Linux host with Docker Engine, a public IPv4 address, and reverse DNS. macOS, Linux, and Windows run the CLI only.
+This page covers getting the `inbai` and `inbaid` programs onto a machine, and running `inbaid` as a service. It does not set up a mail server. For that, use the [Quickstart](quickstart.md) (a trial on your computer) or [Run inbAI on a public host](public-host.md) (a real server).
 
-The stack file is [deploy/compose](../../deploy/compose/README.md). It starts PostgreSQL, Stalwart, and `inbaid`. `inbaid` waits until `inbai init` has written `config.json`, then listens on `127.0.0.1:8787`.
+`inbai` is the command-line client for the operator. `inbaid` is the server that agents call over REST and MCP. Both come in one archive.
 
-## Install script
+## Where each one runs
 
-On a fresh Linux VPS (`amd64` or `arm64`), one command installs `inbai` and `inbaid` from [GitHub Releases](https://github.com/Impakta-io/inbai/releases). The script also installs the binaries on macOS, and nothing else there.
+| System | `inbai` and `inbaid` | A public mail server |
+| --- | --- | --- |
+| Linux (`amd64`, `arm64`) | Yes. | Yes. This is the supported server. |
+| macOS (`arm64`, `amd64`) | Yes. | No. Use it for a trial and as a client. |
+| Windows (`amd64`) | A release archive is published. | No. The install script and this guide do not cover Windows. |
+
+Docker mode `inbai init` needs Docker with the Compose plugin on whichever machine runs it. `inbai init --public` needs a Linux host. The reasons are in [Run inbAI on a public host](public-host.md#ports).
+
+## Ways to install
+
+| Way | Systems | Use it when |
+| --- | --- | --- |
+| [Install script](#install-script) | Linux, macOS | You are setting up a Linux server. |
+| [Homebrew](#homebrew) | macOS, Linux | You already use Homebrew. |
+| [Release archive](#release-archive) | All | You want to download and check the files yourself. |
+| [Build from source](#build-from-source) | Where Go runs | You are changing the code. |
+
+### Install script
 
 ```sh
 curl --fail --location --proto '=https' --tlsv1.2 -o install.sh https://raw.githubusercontent.com/Impakta-io/inbai/main/packaging/install.sh
@@ -16,7 +33,7 @@ less install.sh
 sh install.sh
 ```
 
-Read the script before you run it. It installs the newest release into `/usr/local/bin`. Flags:
+Read the script before you run it. It installs the newest release of `inbai` and `inbaid` into `/usr/local/bin`. It uses `sudo` only when that directory is not writable. It installs only the two programs, and checks for Docker.
 
 | Flag | Environment variable | Effect |
 | --- | --- | --- |
@@ -25,74 +42,127 @@ Read the script before you run it. It installs the newest release into `/usr/loc
 | `--docker` | | On Linux, install Docker Engine with Docker's official convenience script when Docker is missing. |
 | `--dry-run` | | Print every action without downloading, writing, or running anything privileged. |
 
-The script:
+To see the plan first, run `sh install.sh --dry-run`.
 
-- Stops on an unsupported operating system or architecture.
+What the script does:
+
+- Stops on an operating system other than Linux and macOS, and on an architecture other than `amd64` and `arm64`.
 - Downloads the archive `inbai_<version>_<os>_<arch>.tar.gz` and `checksums.txt` over HTTPS (TLS 1.2 or newer).
-- Compares the archive's SHA-256 with its line in `checksums.txt` before extracting. A mismatch, or a missing line, stops the install and installs nothing.
-- Uses `sudo` only when the install directory is not writable.
-- Checks for Docker Engine and the Compose plugin. When they are missing, it prints the next step and still installs the binaries. It installs Docker only with `--docker`, and then it downloads Docker's script to a temporary file and runs that file.
+- Compares the archive's SHA-256 with its line in `checksums.txt` before it extracts anything. A mismatch, or a missing line, stops the script and installs nothing. The checksum file comes from the same release as the archive, so this detects a damaged or incomplete download. It does not detect a compromised release.
+- Checks for Docker Engine and the Compose plugin. When they are missing, it prints the next step and still installs the programs. It installs Docker only with `--docker`, and then it downloads Docker's script to a temporary file and runs that file.
 
-It ends by printing `inbai init --public --domain <your-domain>`. The checksum file comes from the same release as the archive, so it detects a damaged or incomplete download, not a compromised release.
+Expected: the last lines are `installed inbai and inbaid <version> in /usr/local/bin` and `Next: inbai init --public --domain <your-domain>`. That `Next` line is for a public server. For a trial on a Linux computer, follow the [Quickstart](quickstart.md) instead.
 
-### Run inbaid as a service
-
-`packaging/systemd/inbaid.service` runs `inbaid serve` after Docker and the network, restarts it on failure, and hardens the process. Run `inbai init` first, as the Linux user that will own the config, because the unit reads that user's `config.json`:
-
-```sh
-inbai init --public --domain example.com
-sudo curl --fail --location --proto '=https' --tlsv1.2 -o /etc/systemd/system/inbaid.service https://raw.githubusercontent.com/Impakta-io/inbai/main/packaging/systemd/inbaid.service
-sudo systemctl edit inbaid
-```
-
-In the editor, set the user and the absolute config path. The unit's defaults are `User=inbai` and `/home/inbai/.config/inbai/config.json`. For a user named `ops`, the override is:
-
-```ini
-[Service]
-User=ops
-Environment=INBAI_CONFIG=/home/ops/.config/inbai/config.json
-```
-
-The user who runs `inbai init` needs Docker access for init. `inbaid` itself does not call Docker. It only reads `config.json` and reaches Stalwart and PostgreSQL on loopback. The unit is ordered after Docker, which does not wait for the containers to be ready. Then enable and start the unit:
-
-```sh
-sudo systemctl daemon-reload
-sudo systemctl enable --now inbaid
-systemctl status inbaid
-```
-
-The unit sets `ProtectHome=read-only`, so `inbaid` can read the config under `/home` and cannot write there. If you change `--prefix`, change the path in `ExecStart` as well.
-
-## CLI binary
-
-Install `inbai` and `inbaid` with Homebrew on macOS or Linux:
+### Homebrew
 
 ```sh
 brew install impakta-io/tap/inbai
 ```
 
-Prebuilt archives for macOS, Linux, and Windows are also published on [GitHub Releases](https://github.com/Impakta-io/inbai/releases). To build from source with Go 1.27.4 or newer, run `make build` (`bin/inbai` and `bin/inbaid`). See [releasing](../contributing/releasing.md) for release packaging details.
+This installs both programs.
 
-## First boot
+### Release archive
 
-For a standalone install (including Homebrew installs without cloning the repository), run:
+1. Open [GitHub Releases](https://github.com/Impakta-io/inbai/releases) and download the archive for your system, and `checksums.txt`. Archives are named `inbai_<version>_<os>_<arch>.tar.gz`. On Windows the archive is a `.zip`.
+2. Print the archive's SHA-256 and find its line in `checksums.txt`. The two values must be equal.
+
+   ```sh
+   sha256sum inbai_<version>_linux_amd64.tar.gz
+   grep inbai_<version>_linux_amd64.tar.gz checksums.txt
+   ```
+
+   On macOS, use `shasum -a 256` in place of `sha256sum`.
+3. Extract the two programs and put them on your `PATH`:
+
+   ```sh
+   tar -xzf inbai_<version>_linux_amd64.tar.gz inbai inbaid
+   sudo install -m 0755 inbai inbaid /usr/local/bin
+   ```
+
+### Build from source
+
+You need Go 1.27.4 or newer, and `make` on macOS or Linux.
 
 ```sh
-inbai init --domain example.com
-inbaid serve
+make build
 ```
 
-`inbai init` writes the PostgreSQL and Stalwart Compose files into `<config-dir>/stack`, starts Stalwart in recovery mode, bootstraps the domain and service account, generates an operator token, writes `config.json`, and switches Stalwart out of recovery mode. Without `--public`, every port binds to loopback.
+The programs are `bin/inbai` and `bin/inbaid`. The other `make` targets (`test`, `lint`, `fmt`, `docs-check`) are checks for contributors. `lint` needs `golangci-lint`. See [development](../contributing/development.md), which also has the Windows commands.
 
-Pass `--public` on a public mail host. Stalwart then publishes port `25` on all interfaces for inbound mail, and its HTTPS listener stays on `127.0.0.1:8443`, as in local mode. The stack adds a [Caddy](https://caddyserver.com/) container on ports `80` and `443` that obtains a publicly trusted certificate for the API host name and proxies it to `inbaid serve` on `127.0.0.1:8787`. The API host name is `api.<domain>` unless `--api-host` names another. Init writes `publicUrl` as `https://<api-host>` into `config.json`, so `inbaid serve` advertises that URL as its OAuth issuer, and prints the `A` record to publish for the API host name and the MCP connector URL, `https://<api-host>/mcp`. Caddy gets its certificate once that record points at the server and ports 80 and 443 are open, and keeps it in the `caddy` volume.
+### Check the install
 
-Caddy runs with host networking, so it reaches `inbaid` on the host's loopback address and port 8787 stays private. Host networking works on a Linux host only, which is why public mode needs one. The proxy passes `/mcp`, `/v1/*`, `/oauth/*`, `/.well-known/*`, and `/healthz`, and answers `404` for every other path, including `/metrics`, `/readyz`, and `/v1/hooks/ingest`. Those are for callers on the host: `/metrics` has no authentication, `/readyz` queries the database on each call, and Stalwart posts the ingest hook locally. `/healthz` stays public so an outside monitor can check the whole path; it returns a fixed answer. Caddy's admin API is off, so restart the `caddy` container after you edit `<config-dir>/stack/Caddyfile`. A rerun of init replaces that file.
+```sh
+inbai version
+inbaid version
+```
 
-Agents send through the inbAI API, so the stack publishes no SMTP submission port. Stalwart also listens on port 465 inside its container, but that port is not published.
+Expected: one line each, such as `inbai 0.1.0-alpha.5`. A build from source prints `0.0.0-dev`.
 
-If you prefer to manage Stalwart yourself or run `inbaid` inside Docker Compose as well, follow [deploy/compose](../../deploy/compose/README.md) and pass `--url` with `INBAI_RECOVERY_PASSWORD`.
+## Run inbaid as a service
 
-`inbai init` writes a config file. The default path is `config.json` in the `inbai` directory of the user config directory. These docs call that directory `<config-dir>`:
+On a public host, `inbaid` must keep running and start again after a reboot. The unit file `packaging/systemd/inbaid.service` does that on a Linux host with systemd. It runs `inbaid serve` after Docker and the network, restarts it five seconds after a failure, and restricts what the process can do.
+
+Do this after `inbai init` has written `config.json`, because the unit reads that file. Run these steps as a user who can use `sudo`.
+
+1. Download the unit:
+
+   ```sh
+   sudo curl --fail --location --proto '=https' --tlsv1.2 -o /etc/systemd/system/inbaid.service https://raw.githubusercontent.com/Impakta-io/inbai/main/packaging/systemd/inbaid.service
+   ```
+
+2. Tell the unit which user owns the config. The unit's defaults are `User=inbai` and `/home/inbai/.config/inbai/config.json`. Open an override:
+
+   ```sh
+   sudo systemctl edit inbaid
+   ```
+
+   Set the user that ran `inbai init` and the absolute path of its `config.json`. For a user named `ops`:
+
+   ```ini
+   [Service]
+   User=ops
+   Environment=INBAI_CONFIG=/home/ops/.config/inbai/config.json
+   ```
+
+   The unit sets `ProtectHome=read-only`, so `inbaid` can read the config under `/home` and cannot write there. If you installed with `--prefix`, also override `ExecStart` to the path of `inbaid`.
+3. Start it and enable it at boot:
+
+   ```sh
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now inbaid
+   systemctl status inbaid
+   ```
+
+   Expected: `Active: active (running)`. If the unit is `failed`, read its output with `journalctl -u inbaid -e`. The usual causes are a wrong `User=` or `INBAI_CONFIG` (the message is `INBAI_OPERATOR_TOKEN is required` or says the config is missing a service API key and to run `inbai init`), or the PostgreSQL and Stalwart containers not running.
+
+`inbaid` does not call Docker. It reads `config.json` and connects to Stalwart and PostgreSQL on `127.0.0.1`. systemd starts it after the Docker service, but Docker does not wait for the containers to be ready.
+
+The Compose file that `inbai init` writes sets no restart policy for its containers. After a reboot the containers stay stopped until you start them (see [After a reboot](public-host.md#after-a-reboot)). The unit does not start them.
+
+## Upgrade
+
+1. Install the newer programs the same way you installed the old ones. The install script replaces both in place.
+2. Run `inbai init` again with the same domain and the same flags. It keeps your domain, accounts, passwords, operator token, and retention period, and it adds any Stalwart permission or setting that the new version needs.
+3. Restart `inbaid`: `sudo systemctl restart inbaid`, or stop `inbaid serve` and start it again.
+
+Upgrading Stalwart and the other containers is in [Run inbAI on a public host](public-host.md#upgrade-stalwart).
+
+## Uninstall
+
+Stop and remove the service and the programs:
+
+```sh
+sudo systemctl disable --now inbaid
+sudo rm /etc/systemd/system/inbaid.service
+sudo systemctl daemon-reload
+sudo rm /usr/local/bin/inbai /usr/local/bin/inbaid
+```
+
+This leaves the containers, their volumes, and `config.json`. To remove those, see [Stop and remove the stack](public-host.md#stop-and-remove-the-stack).
+
+## Config directory
+
+`inbai init` writes `config.json` into the `inbai` folder of your user config directory. These docs call that folder `<config-dir>`:
 
 | OS | `<config-dir>` |
 | --- | --- |
@@ -100,59 +170,8 @@ If you prefer to manage Stalwart yourself or run `inbaid` inside Docker Compose 
 | macOS | `~/Library/Application Support/inbai` |
 | Windows | `%AppData%\inbai` |
 
-`inbai` and `inbaid serve` read the same path. The file mode is `0600`. A config directory that init creates gets mode `0700`. The file contains the service API key, operator token, and, in Docker mode, the operator password and database URL, so do not commit it. `--config` chooses another path.
+`inbai` and `inbaid serve` read the same file. `--config` chooses another path. The file mode is `0600`, and a folder that `init` creates gets mode `0700`. The file holds the service API key, the operator token, and, in Docker mode, the operator password and the database URL. Do not commit it and do not give it to an agent.
 
-When using an external Stalwart instance, `INBAI_RECOVERY_PASSWORD` is the recovery administrator password. Init uses it once, stores an API key, and sets the same value as the password for `operator@<domain>`. `inbai domain relay` asks for that password again as `INBAI_OPERATOR_PASSWORD`.
+In Docker mode, `init` also writes the Compose files into `<config-dir>/stack`. `inbai init` overwrites `compose.yaml`, `entrypoint.sh`, `initdb/01-inbai.sql`, `.env` and, with `--public`, `Caddyfile` in that folder on every run, so do not edit them. `--stack-dir` chooses another folder.
 
-In the repository Compose file, the `inbaid` container reaches Stalwart at `https://stalwart` and does not verify Stalwart's generated certificate. The config file keeps the host URL (`https://127.0.0.1:8443` by default) for `inbai domain add`, `inbai doctor`, and host-run `inbaid serve`.
-
-## Host requirements
-
-- One Linux host with Docker Engine and the Compose plugin (`docker compose`).
-- A public IPv4 address with reverse DNS (`PTR`) matching your mail hostname, and an `A` record for the API host name with the same address.
-- Inbound TCP port `25` (Stalwart, SMTP) and ports `80` and `443` (Caddy, HTTP and HTTPS) reachable from the internet. Caddy uses port 80 to obtain its certificate and to redirect to HTTPS. Stalwart's HTTPS listener stays on `127.0.0.1`. Outbound TCP port `25` is required for direct delivery, or outbound TCP port `587`/`465` when using an SMTP relay (`inbai domain relay`).
-- Keep port `8080` (Stalwart recovery management) and port `8787` (`inbaid`) bound to `127.0.0.1`. `inbai init --public` puts Caddy in front of `inbaid`. With the repository Compose file, which runs `inbaid` in a container and still publishes Stalwart's port 443, place your own TLS reverse proxy in front of `inbaid` if remote clients call it. Set `INBAI_PUBLIC_URL` (or `publicUrl` in `config.json`; the variable wins) to the proxy's HTTPS URL, such as `https://inbai.example.com`. `inbaid` puts that URL in `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource`, and the `WWW-Authenticate` header, and remote MCP clients require it to match the URL they reached. It must be `https`, or `http` on a loopback host, with no path, query, fragment, or credentials, or `inbaid serve` exits with code 2. Unset, it is `http://` and the listen address. A CLI on another machine then runs `inbai login --url` with the proxy's URL, as described in [CLI](cli.md#login).
-
-After DNS records are published, run `inbai doctor` to verify MX, TXT, PTR, port 25, TLS on port 443, and blocklists. With `publicUrl` in the config, the TLS check is on the API host name, which must also resolve to an IPv4 address, instead of on the mail host.
-
-## Upgrade a public install
-
-A public install from an earlier `inbai` published Stalwart's HTTPS on port 443 of every interface and stored `https://127.0.0.1` as `stalwartUrl`. Run init again with `--public` and the same domain:
-
-```sh
-inbai init --public --domain example.com
-```
-
-The rerun rewrites `<config-dir>/stack`, moves Stalwart's HTTPS to `127.0.0.1:8443`, starts Caddy on ports 80 and 443, and writes `stalwartUrl` as `https://127.0.0.1:8443` and `publicUrl` as `https://api.<domain>`. It keeps the domain, accounts, PostgreSQL password, API key, operator token, retention, and the `postgres` and `stalwart` volumes. Then publish the printed `A` record, open port 80, restart `inbaid serve` so it reads the new URLs, and run `inbai doctor`. Without `--public`, the rerun moves every port to loopback instead. Anything Stalwart served on port 443, such as an MTA-STS policy, is no longer reachable from outside; see [domain setup](domain-setup.md#ports).
-
-## Upgrade Stalwart
-
-`deploy/compose/compose.yaml` pins the Stalwart image tag (`stalwartlabs/stalwart:v1`). Before upgrading:
-
-1. Stop `inbaid` and back up both the inbAI database (`inbai backup`) and Stalwart's `stalwart` PostgreSQL database and `stalwart` volume. See [backup](backup.md).
-2. Update the image tag in `deploy/compose/compose.yaml` (or pull a newer patch release on the same tag with `docker compose pull stalwart`).
-3. Recreate Stalwart and start the stack:
-
-```sh
-docker compose up -d
-```
-
-4. Check `GET /healthz`, `GET /readyz`, and `inbai doctor`.
-
-## Stop and remove the stack
-
-To stop the containers while keeping the `postgres` and `stalwart` volumes:
-
-```sh
-docker compose down
-```
-
-To remove the containers and delete all stored mail, accounts, and inbAI state in those volumes:
-
-```sh
-docker compose down -v
-```
-
-Remove `<config-dir>/config.json` as well if you are decommissioning the host. With the repository Compose file, that is the file in `$INBAI_CONFIG_DIR`.
-
-The stack that `inbai init` starts in Docker mode takes the same commands with `-f <config-dir>/stack/compose.yaml`. After `down -v` there, `inbai init` can be run again with the same domain. It sees that the new Stalwart refuses the saved API key and saves a new one. With an external Stalwart, such as this Compose file, init does not check the key. Remove `config.json` before running init again after `down -v`.
+The operator token and the other settings in the file are explained where they are used. The operator token rules are in [CLI](cli.md) and [Agent credentials](agents.md).

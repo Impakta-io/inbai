@@ -1,0 +1,282 @@
+Status: current
+
+# Run inbAI on a public host
+
+This guide sets up inbAI on a Linux server with a real domain, so that agents can send mail to the internet and receive mail from it. You finish when `inbai doctor` passes.
+
+For a trial on your own computer, with no domain, use the [Quickstart](quickstart.md) instead.
+
+## What this setup needs
+
+Check each item before you start. Items 1 to 3 depend on the provider, so check them before you rent the server.
+
+1. **A Linux server with a public IPv4 address** that is yours alone. A virtual private server (VPS) is enough.
+2. **Inbound and outbound TCP port 25 open.** Many providers block outbound port 25 on new accounts. Ask your provider, or test it from the server (this command is a generic network test, not part of inbAI):
+
+   ```sh
+   nc -vz -w 5 gmail-smtp-in.l.google.com 25
+   ```
+
+   Expected: a line that says the connection succeeded. If it times out, outbound port 25 is blocked. You can still receive mail, but you must send through a relay. See [If outbound port 25 is blocked](#if-outbound-port-25-is-blocked).
+3. **Reverse DNS you can set.** The provider must let you set the PTR record of the server's IP address, to your mail host name (step 1).
+4. **Ports 25, 80, and 443 free.** Run `sudo ss -ltn 'sport = :25 or sport = :80 or sport = :443'` on the server. Expected: no output. If a web server or mail server already uses one of these ports, stop it or use another machine.
+5. **Docker Engine with the Compose plugin**, and a user who can run `docker`. [Step 3](#3-install-docker-and-inbai) shows how to check and install it.
+6. **A domain you control**, and access to its DNS records.
+
+This setup does not work on a home connection. Home providers usually block port 25, give you a changing IP address, and do not let you set reverse DNS. A provider that blocks outbound port 25 cannot send directly; use the relay fallback below.
+
+The host runs Linux only. `inbai init --public` starts Caddy, a web server that obtains the HTTPS certificate, with host networking, and Docker offers that on Linux only.
+
+## 1. Choose your names
+
+You need three names. The table uses `agents.example.com` as the domain. Replace it with yours.
+
+| Name | Example | Used for |
+| --- | --- | --- |
+| Domain | `agents.example.com` | Addresses such as `support@agents.example.com`. |
+| Mail host | `mail.agents.example.com` | The host that other mail servers connect to. `init` uses `mail.<domain>` unless you pass `--hostname`. |
+| API host | `api.agents.example.com` | The HTTPS address of the inbAI API and the MCP server. `init` uses `api.<domain>` unless you pass `--api-host`. |
+
+**If `example.com` already receives mail** at another provider, such as Google Workspace or Microsoft 365, do not use `example.com` as the domain. Changing its MX records would move all of its mail to inbAI. Use a subdomain as in the table. The reasons and the records are in [A domain that already has mail](domain-setup.md#a-domain-that-already-has-mail). Read that section now, then come back.
+
+`init` refuses to change the domain later. Decide now.
+
+## 2. Point DNS at the server and set reverse DNS
+
+In your DNS provider, create two `A` records. Use the server's public IPv4 address as the value:
+
+```text
+mail.agents.example.com.   A   <server IPv4 address>
+api.agents.example.com.    A   <server IPv4 address>
+```
+
+Many DNS providers add the zone name for you. If your zone is `example.com`, enter `mail.agents` and `api.agents`.
+
+Then, in the server provider's control panel, set the reverse DNS (PTR) of that IPv4 address to `mail.agents.example.com`.
+
+Check the records from your own computer once they have had time to spread:
+
+```sh
+dig +short A mail.agents.example.com
+dig +short A api.agents.example.com
+dig +short -x <server IPv4 address>
+```
+
+Expected: the first two print the server's address. The third prints `mail.agents.example.com.`. `inbai doctor` checks all three in step 7, so you can also leave this check for then. Caddy asks for the API host's certificate when it starts, so the API `A` record should resolve before step 4.
+
+The other records (MX, SPF, DKIM, DMARC) come from inbAI in step 5.
+
+## 3. Install Docker and inbAI
+
+On the server, check Docker:
+
+```sh
+docker compose version
+```
+
+Expected: a line that starts with `Docker Compose version`. If Docker is missing, the install script can add it.
+
+Install the programs:
+
+```sh
+curl --fail --location --proto '=https' --tlsv1.2 -o install.sh https://raw.githubusercontent.com/Impakta-io/inbai/main/packaging/install.sh
+less install.sh
+sh install.sh --docker
+inbai version
+```
+
+Leave out `--docker` if Docker is already installed. The flags, the other ways to install, and what the script checks are in [Install](install.md). If `sh install.sh --docker` installs Docker, your user may need to log in again before it can run `docker`.
+
+## 4. Set up the server
+
+Run this as the Linux user that will own the configuration. Make sure `INBAI_RECOVERY_PASSWORD` is not set in your shell: when it is set, `init` skips Docker and tries to reach a Stalwart you run yourself.
+
+```sh
+inbai init --public --domain agents.example.com
+```
+
+Add `--api-host <name>` for another API host name, or `--hostname <name>` for another mail host name. Whatever mail host name you use must have the `A` record and the reverse DNS from step 2.
+
+`init` writes a Docker Compose stack, pulls images, starts PostgreSQL, Stalwart (the mail server), and Caddy, creates the domain and its accounts, and writes `config.json`. The first run takes several minutes. Docker's progress goes to standard error.
+
+Expected: output that ends like this:
+
+```text
+Domain agents.example.com is ready.
+Operator login is operator@agents.example.com.
+Service account is service@agents.example.com.
+Message retention is 30 days.
+API URL is http://127.0.0.1:8787.
+Wrote /home/ops/.config/inbai/config.json
+The operator password is stored in /home/ops/.config/inbai/config.json.
+Stack files are in /home/ops/.config/inbai/stack
+Public URL is https://api.agents.example.com.
+Publish this DNS record so Caddy can obtain a certificate for the API:
+  api.agents.example.com. A <this server's public IPv4 address>
+Inbound TCP ports 25, 80, and 443 must be open.
+MCP connector URL: https://api.agents.example.com/mcp
+Start the server with: inbaid serve
+Stop the stack with: docker compose -f "/home/ops/.config/inbai/stack/compose.yaml" down
+```
+
+If it fails:
+
+- **A port is already in use:** something else holds port 25, 80, or 443. Stop it, then run `init` again. It is safe to run again with the same domain.
+- **A timeout with Stalwart and PostgreSQL logs:** see [Init times out](troubleshooting.md#init-times-out).
+- **`config already records domain ...`:** this user already ran `init` for another domain, for example the quickstart's `inbai.test`. Use a different user, or a different `--config` path, or remove the old config as described in [Install](install.md#config-directory).
+
+Open inbound TCP ports 25, 80, and 443 in the provider's firewall and in the host's firewall, if it has one. From another machine, check port 25:
+
+```sh
+nc -vz -w 5 mail.agents.example.com 25
+```
+
+Expected: a line that says the connection succeeded.
+
+### Ports
+
+Public mode changes which ports the stack publishes. This is the one list of ports; other pages link here.
+
+| Port | Local trial | With `--public` | What it is |
+| --- | --- | --- | --- |
+| SMTP | `127.0.0.1:2525` | `25` on all interfaces | Stalwart receives inbound mail. |
+| HTTP | none | `80` on all interfaces | Caddy, for its certificate and for redirects to HTTPS. |
+| HTTPS | `127.0.0.1:8443` | `443` on all interfaces | Caddy serves the API host. Stalwart's own HTTPS stays on `127.0.0.1:8443` in both modes. |
+| Recovery | `127.0.0.1:8080` | `127.0.0.1:8080` | Stalwart's management API in recovery mode. Only `inbai init` uses it. |
+| PostgreSQL | `127.0.0.1:5433` | `127.0.0.1:5433` | The inbAI database and Stalwart's database. |
+| `inbaid` | `127.0.0.1:8787` | `127.0.0.1:8787` | The REST API and MCP. `inbaid serve` runs on the host. In public mode Caddy proxies to it. |
+
+`--pg-port`, `--https-port`, `--smtp-port`, and `--recovery-port` change the ports in the table. With `--public`, none of them may be 80 or 443. Agents send through the inbAI API, so the stack publishes no SMTP submission port. Stalwart also listens on port 465 inside its container, and that port is not published.
+
+Caddy proxies `/mcp`, `/v1/*`, `/oauth/*`, `/.well-known/*`, and `/healthz`, and answers `404` for every other path. That keeps `/metrics`, `/readyz`, and `/v1/hooks/ingest` reachable from the host only. `/healthz` is public and returns a fixed answer. Caddy's admin API is off, so restart the `caddy` container after you edit `<config-dir>/stack/Caddyfile`. A rerun of `init` replaces that file.
+
+## 5. Publish the mail DNS records
+
+Print the records inbAI needs:
+
+```sh
+inbai domain add
+```
+
+Expected: a zone file, then one status line per MX and TXT record. The first time, each status is `not published`. Copy the records into your DNS provider. Then run the command again. Expected: every line says `published`. The meaning of each record, and the other statuses, are in [Domain setup](domain-setup.md).
+
+The `A` record for the API host is the one `init` printed in step 4. Step 2 already created it.
+
+## 6. Start inbaid
+
+`inbaid` is the API server. Run it as a service so it survives logouts and reboots, as described in [Run inbaid as a service](install.md#run-inbaid-as-a-service). To try it first, run it in a terminal:
+
+```sh
+inbaid serve
+```
+
+Expected: `listening on 127.0.0.1:8787`. From another machine, check the public path:
+
+```sh
+curl https://api.agents.example.com/healthz
+```
+
+Expected: `{"status":"ok"}`. If `curl` reports a certificate error, Caddy has not obtained its certificate yet. Check that the API `A` record resolves to this server and that ports 80 and 443 are open. Then read why with:
+
+```sh
+docker compose -f "<config-dir>/stack/compose.yaml" logs caddy
+```
+
+`<config-dir>` is [listed in Install](install.md#config-directory).
+
+## 7. Run the check
+
+```sh
+inbai doctor
+```
+
+Expected, when everything is right. The IP addresses and the number of `DNS` lines depend on your server and zone:
+
+```text
+DNS agents.example.com MX: ok
+DNS agents.example.com TXT: ok
+(more DNS lines, one for each MX and TXT record)
+PTR <server IPv4 address>: ok
+Blocklist <server IPv4 address> zen.spamhaus.org: ok
+Blocklist <server IPv4 address> bl.spamcop.net: ok
+Port 25 mail.agents.example.com: ok
+API address api.agents.example.com: ok
+TLS api.agents.example.com:443: ok
+```
+
+The command exits 0 only when every line is `ok`. A line that is not `ok` ends in `fix:` and says what to change. [Troubleshooting](troubleshooting.md#inbai-doctor) explains each kind of line. DNS and reverse DNS changes can take a while to spread, so wait and run the command again.
+
+`doctor` runs on the machine where you start it, so run it on the server. Its port 25 check does not prove that the internet can reach the port. Use the `nc` test from step 4 for that.
+
+## 8. Send and receive a first message
+
+Create an inbox and read mail sent to it:
+
+```sh
+inbai inbox create support
+```
+
+Expected: `Created support@agents.example.com`. Send a message to that address from an account at another provider. Then run:
+
+```sh
+inbai message list support@agents.example.com
+```
+
+Expected: a line with the message's subject and a preview. Send one the other way too:
+
+```sh
+inbai message send --from support@agents.example.com --to you@example.net --subject hello --body hello
+```
+
+Expected: `Sent hello to you@example.net`. Whether the receiving provider accepts it depends on the DNS records and the server's reputation. If it lands in spam, or does not arrive, see [Deliverability](domain-setup.md#deliverability).
+
+You are done. To let an agent use an inbox, follow [Agent credentials](agents.md). The MCP connector URL is the one `init` printed: `https://api.agents.example.com/mcp`. To use the CLI from another machine, see [login](cli.md#login).
+
+## If outbound port 25 is blocked
+
+Outbound mail can go through an authenticated SMTP relay that your provider allows, on port 587 or 465. See [Outbound mail](domain-setup.md#outbound-mail) for `inbai domain relay`. The relay changes only outbound mail for other domains. Inbound mail still arrives on port 25 of your server, so inbound port 25 must be open.
+
+## After a reboot
+
+The Compose file that `init` writes sets no restart policy for its containers. After a reboot, PostgreSQL, Stalwart, and Caddy stay stopped, and `inbaid` cannot do its work. Start the containers again, then `inbaid`:
+
+```sh
+cd <config-dir>/stack
+docker compose up -d
+sudo systemctl restart inbaid
+```
+
+## Upgrade
+
+Upgrade the programs as in [Install](install.md#upgrade), and run `inbai init --public --domain agents.example.com` again with the same domain.
+
+A public install made by an earlier version of `inbai` published Stalwart's HTTPS on port 443 of every interface. Running `init` again with `--public` and the same domain fixes that. It rewrites `<config-dir>/stack`, moves Stalwart's HTTPS to `127.0.0.1:8443`, starts Caddy on ports 80 and 443, and writes `stalwartUrl` and `publicUrl` into `config.json`. It keeps the domain, accounts, passwords, API key, operator token, retention, and the `postgres` and `stalwart` volumes. Then publish the `A` record it prints, open port 80, restart `inbaid`, and run `inbai doctor`. Anything Stalwart served on port 443, such as an MTA-STS policy, is no longer reachable from outside; see [Ports and MTA-STS](domain-setup.md#ports-and-mta-sts).
+
+### Upgrade Stalwart
+
+The stack pins the image `stalwartlabs/stalwart:v1`. A new `inbai` may pin a newer tag, and `init` does not pull an image it already has. To get the newest image on the pinned tag:
+
+1. Stop `inbaid`, and back up both the inbAI database (`inbai backup`) and Stalwart's `stalwart` database and volume. See [Backup](backup.md).
+2. Pull the image and recreate the containers:
+
+   ```sh
+   cd <config-dir>/stack
+   docker compose pull stalwart
+   docker compose up -d
+   ```
+
+3. Start `inbaid`. Check `https://api.agents.example.com/healthz`, `curl http://127.0.0.1:8787/readyz` on the server, and `inbai doctor`.
+
+Do not edit `<config-dir>/stack/compose.yaml` to change the tag. Every `inbai init` rewrites that file from the copy inside the `inbai` program.
+
+## Stop and remove the stack
+
+Stop `inbaid` first. Then stop the containers and keep their data:
+
+```sh
+docker compose -f "<config-dir>/stack/compose.yaml" down
+```
+
+Add `-v` to delete the `postgres`, `stalwart`, and `caddy` volumes too. That deletes all mail, inboxes, accounts, and inbAI state, and the stored certificate. After `down -v`, `inbai init` can be run again with the same domain: it sees that the new Stalwart refuses the saved API key and saves a new one. Restart `inbaid` afterwards.
+
+To decommission the host, also remove `<config-dir>/config.json`, and the service as described under [Uninstall](install.md#uninstall).

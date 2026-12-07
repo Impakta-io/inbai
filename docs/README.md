@@ -15,10 +15,11 @@ The operator CLI calls `inbaid` for inbox, message, agent, audit, and retention 
 
 ## Operators
 
-Install, domain setup, the CLI, agent credentials, troubleshooting, backup, and the quickstart describe the commands that exist. Scaling describes how to measure a host and what a second `inbaid` process shares. It does not publish a measured result.
+Install, the public host guide, domain setup, the CLI, agent credentials, troubleshooting, backup, and the quickstart describe the commands that exist. Scaling describes how to measure a host and what a second `inbaid` process shares. It does not publish a measured result.
 
 - [Quickstart](guides/quickstart.md)
 - [Install](guides/install.md)
+- [Run inbAI on a public host](guides/public-host.md)
 - [Domain setup](guides/domain-setup.md)
 - [CLI](guides/cli.md)
 - [Agent credentials](guides/agents.md)

@@ -1,16 +1,52 @@
-Status: current — `inbai domain add` prints the zone file and checks MX and TXT. `inbai domain relay` sets an authenticated SMTP relay.
+Status: current
 
 # Domain setup
 
-`inbai domain add` reads the zone file Stalwart computed for the domain. Copy those records into the domain's DNS zone, then run the command again. Each record gets one status. `published` means this machine sees the record. `not published` means it does not see it yet. `mismatch` means a record exists at that name but its value differs. `lookup failed` means the DNS query itself failed, so the record is unknown. The command still exits 0 in that case, because the first run happens before the records exist.
+This page is the reference for the DNS records inbAI needs, how to check them, deliverability, and the outbound relay. To go from a rented server to a working mail host, follow [Run inbAI on a public host](public-host.md), which links here.
+
+## The records
+
+Two groups of records matter.
+
+| Record | Name | Where it comes from |
+| --- | --- | --- |
+| `A` | The mail host, such as `mail.agents.example.com` | You create it. It points at the server's public IPv4 address. `inbai doctor` checks that the name resolves. |
+| `A` | The API host, such as `api.agents.example.com` | You create it. `inbai init --public` prints it. Caddy needs it to obtain a certificate. |
+| `PTR` (reverse DNS) | The server's IP address | Your server provider sets it, to the mail host name. `inbai doctor` checks it. |
+| `MX`, `TXT` (SPF, DKIM, DMARC), and the client and certificate records | The domain and names under it | `inbai domain add` prints them. Stalwart computes them. |
+
+`inbai domain add` prints only the last row. The first three depend on your server, so you set them yourself. The mail host name is `mail.<domain>` unless you gave `--hostname` to `inbai init`.
+
+## Print and check the records
+
+`inbai domain add` reads the zone file Stalwart computed for the domain. Copy those records into the domain's DNS zone, then run the command again. Each record gets one status:
+
+| Status | Meaning |
+| --- | --- |
+| `published` | This machine sees the record with the expected value. |
+| `not published` | This machine does not see the record yet. |
+| `mismatch` | A record exists at that name, but its value differs. |
+| `lookup failed` | The DNS query itself failed, so the record is unknown. |
+
+The command exits 0 in every case, because the first run happens before the records exist.
 
 ```sh
 inbai domain add
 ```
 
-`--domain` selects a domain other than the one stored by `inbai init`. `inbai domain add` creates that domain in Stalwart when the server does not have it, and prints `Created domain <name> in Stalwart.` (`"created": true` with `--json`). It creates only the domain you named. `--config` selects the config file. `--tls-insecure` skips certificate verification for a host that is not localhost. Localhost skips verification on its own, because the Compose stack uses the certificate Stalwart generates.
+`--domain` selects a domain other than the one stored by `inbai init`. `inbai domain add` creates that domain in Stalwart when the server does not have it, and prints `Created domain <name> in Stalwart.` (`"created": true` with `--json`). It creates only the domain you named. `--config` selects the config file. `--tls-insecure` skips certificate verification for a host that is not localhost. Localhost skips verification on its own, because the stack uses the certificate Stalwart generates.
 
-The zone file includes MX, SPF, DKIM, and DMARC, plus the client and certificate records Stalwart adds. The check covers MX and TXT records, which is where SPF, DKIM, and DMARC are published. Reverse DNS, port 25, TLS, and blocklists are checked by [`inbai doctor`](troubleshooting.md). `inbai doctor` only reads. For a domain Stalwart does not have, it reports `domain is not configured in Stalwart` with the fix `inbai domain add --domain <name>` and exits 1. Blocklists are queried for IPv4 addresses. An IPv6 address is listed as `not checked` and does not fail the run.
+The check covers MX and TXT records, which is where SPF, DKIM, and DMARC are published. Reverse DNS, port 25, TLS, and blocklists are checked by [`inbai doctor`](troubleshooting.md#inbai-doctor). `inbai doctor` only reads. For a domain Stalwart does not have, it reports `domain is not configured in Stalwart` with the fix `inbai domain add --domain <name>` and exits 1.
+
+## Deliverability
+
+Publishing the records is necessary for other servers to accept your mail, but it does not guarantee that they do. What `inbai doctor` checks for you:
+
+- SPF, DKIM, and DMARC records are published, as `TXT` lines.
+- The server's address has reverse DNS that equals the mail host name.
+- The address is not listed on Spamhaus ZEN or SpamCop. If it is, request removal from that list before you send mail. Blocklists are queried for IPv4 addresses only. An IPv6 address is listed as `not checked` and does not fail the run.
+
+`doctor` does not send a message and cannot tell you whether a receiving provider puts your mail in spam. A new server address has no sending history, so start with small volumes of mail that people expect.
 
 ## A domain that already has mail
 
@@ -23,7 +59,7 @@ inbai init --public --domain agents.example.com
 inbai domain add
 ```
 
-On a server that is already set up, run `inbai domain add --domain agents.example.com`.
+On a server that is already set up, skip `init` and run `inbai domain add --domain agents.example.com`.
 
 Every record in the printed zone file sits at or under the subdomain. None of them clash with the provider's records:
 
@@ -40,9 +76,9 @@ Agent addresses then look like `support@agents.example.com`. The subdomain also 
 
 inbAI does not set up addresses on `example.com` itself while another provider receives that domain's mail. That would need routing rules at the provider, the inbAI host in the domain's SPF record, and a separate DKIM selector, and a mistake in any of them affects delivery of the domain's other mail.
 
-## Ports
+## Ports and MTA-STS
 
-With `inbai init --public`, Stalwart publishes SMTP on port 25 for inbound mail, and Caddy serves the inbAI API over HTTPS on port 443, with port 80 for its certificate, at the API host name. Publish an `A` record for that name; init prints it. Stalwart's own HTTPS listener stays on `127.0.0.1`, so the client and certificate records in the zone file, such as an MTA-STS policy host, name a host that does not serve them: port 443 there is Caddy, which has no certificate for that name. A sending server that cannot fetch an MTA-STS policy delivers with opportunistic TLS. With the certificate Stalwart generates, which public clients do not trust, the policy could not be fetched before this change either. If you gave Stalwart a trusted certificate, a sender keeps a policy it cached until the policy's `max_age` runs out. Agents send mail through the inbAI API, not SMTP submission, so no submission port is published. Stalwart also listens on port 465 (submission with implicit TLS) inside its container, but the stack does not publish it.
+The ports are listed in [Run inbAI on a public host](public-host.md#ports). In short, with `inbai init --public`, Stalwart publishes SMTP on port 25 and Caddy serves the API host over HTTPS on port 443, with port 80 for its certificate. Stalwart's own HTTPS listener stays on `127.0.0.1`, so the client and certificate records in the zone file, such as an MTA-STS policy host, name a host that does not serve them: port 443 there is Caddy, which has no certificate for that name. A sending server that cannot fetch an MTA-STS policy delivers with opportunistic TLS. The certificate Stalwart generates is not one public clients trust, so such a policy could not be fetched from it either. If you gave Stalwart a trusted certificate, a sender keeps a policy it cached until the policy's `max_age` runs out.
 
 ## Outbound mail
 
@@ -54,4 +90,6 @@ export INBAI_RELAY_PASSWORD='the-relay-password'
 inbai domain relay --host smtp.example.net --user mailer --port 587
 ```
 
-`inbai domain relay --off` restores MX delivery. The command and the passwords are described in [CLI](cli.md). The Compose file does not run a relay. Point this command at a relay you operate.
+After Docker-mode `inbai init`, the operator password is stored in `config.json`, so you can leave out `INBAI_OPERATOR_PASSWORD`.
+
+`inbai domain relay --off` restores MX delivery. Use a relay when your provider blocks outbound port 25. The relay carries outbound mail only: inbound mail still arrives on port 25 of your server. The command and the passwords are described in [CLI](cli.md#domain-relay). Neither Compose stack runs a relay. Point this command at a relay your provider or you operate.
