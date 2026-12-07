@@ -134,7 +134,13 @@ func serve(args []string, stdout, stderr io.Writer, getenv func(string) string) 
 	}
 	directory := auth.NewDirectory(signingKey, issuer)
 	svc.SetSuspensions(directory)
+	var clients *auth.Clients
 	if log != nil {
+		clients, err = newClients(log, getenv)
+		if err != nil {
+			writef(stderr, "sign-in: %s\n", err)
+			return 2
+		}
 		svc.SetDB(log)
 		directory.SetDB(log)
 		feed := events.New(log)
@@ -156,6 +162,7 @@ func serve(args []string, stdout, stderr io.Writer, getenv func(string) string) 
 	handler := (&api.Server{
 		Service:       svc,
 		Directory:     directory,
+		Clients:       clients,
 		Token:         token,
 		Issuer:        issuer,
 		Domain:        cfg.Domain,

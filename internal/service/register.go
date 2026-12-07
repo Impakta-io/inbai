@@ -141,7 +141,7 @@ func (s *Service) Register(ctx context.Context, keys AgentKeys, code, label stri
 	if match.kind != codeConnect {
 		return Registered{}, ErrUnauthorized
 	}
-	agent, err := s.registerAgent(ctx, match.hash, label)
+	agent, err := s.registerAgent(ctx, match.hash, label, nil)
 	if err != nil {
 		return Registered{}, err
 	}
@@ -164,8 +164,9 @@ func (s *Service) Register(ctx context.Context, keys AgentKeys, code, label stri
 }
 
 // registerAgent stores a registration under a new generated id, with inbox:create on * and
-// the server's inbox limit. See store.RegisterAgent.
-func (s *Service) registerAgent(ctx context.Context, hash []byte, label string) (string, error) {
+// the server's inbox limit, and the sign-in's connection and code when sign is not nil, in one
+// transaction. See store.RegisterAgent.
+func (s *Service) registerAgent(ctx context.Context, hash []byte, label string, sign *store.SignIn) (string, error) {
 	for range nameAttempts {
 		agent, err := auth.NewAgentID()
 		if err != nil {
@@ -174,6 +175,7 @@ func (s *Service) registerAgent(ctx context.Context, hash []byte, label string) 
 		err = s.db.RegisterAgent(ctx, store.Registration{
 			Agent: agent, Label: label, InboxLimit: s.inboxLimit, CodeHash: hash,
 			GrantInbox: provisionScope, GrantPermission: string(PermCreate), At: s.now().UTC(),
+			SignIn: sign,
 		})
 		switch {
 		case err == nil:
@@ -189,6 +191,88 @@ func (s *Service) registerAgent(ctx context.Context, hash []byte, label string) 
 		}
 	}
 	return "", fmt.Errorf("no free agent id after %d tries", nameAttempts)
+}
+
+// SignInRequest is an authorization request a person approves with a code on the sign-in
+// page. The transport has checked the client and the redirect URI. ClientHost is the host the
+// page named for the client.
+type SignInRequest struct {
+	ClientID    string
+	ClientHost  string
+	RedirectURI string
+	Challenge   string
+	Resource    string
+}
+
+// SignedIn is what a sign-in returns, once. Code is the authorization code; only its hash is
+// stored.
+type SignedIn struct {
+	Agent      string
+	Connection string
+	Code       string
+}
+
+// SignIn approves an authorization request with a code. Anyone may call it: the code is the
+// credential. A connect code registers a new agent, exactly as Register does, labelled with
+// the client's host, and in the same transaction creates a connection for it and an
+// authorization code bound to the request that lives auth.AuthorizationCodeTTL. No agent key
+// is issued. The audit log records agent.register and connection.create, never a code.
+//
+// A wrong code, and any code while registration is off, is ErrUnauthorized and is counted as
+// Register counts it. A server at its agent limit is ErrForbidden. A server that cannot
+// register is ErrRegistrationUnavailable.
+func (s *Service) SignIn(ctx context.Context, code string, req SignInRequest) (SignedIn, error) {
+	if !s.registers || s.db == nil {
+		return SignedIn{}, ErrRegistrationUnavailable
+	}
+	match, err := s.checkCode(ctx, code)
+	if err != nil {
+		return SignedIn{}, err
+	}
+	switch match.kind {
+	case codeConnect:
+	default:
+		return SignedIn{}, ErrUnauthorized
+	}
+	label, err := registrationLabel(truncateRunes(req.ClientHost, MaxLabel))
+	if err != nil {
+		return SignedIn{}, err
+	}
+	connection, err := auth.NewConnectionID()
+	if err != nil {
+		return SignedIn{}, err
+	}
+	authCode, hash, err := auth.NewAuthorizationCode()
+	if err != nil {
+		return SignedIn{}, err
+	}
+	now := s.now().UTC()
+	agent, err := s.registerAgent(ctx, match.hash, label, &store.SignIn{
+		Connection: store.Connection{ID: connection, ClientID: req.ClientID, ClientHost: req.ClientHost, Created: now},
+		Code: store.AuthCode{
+			Hash: hash, ClientID: req.ClientID, RedirectURI: req.RedirectURI, Challenge: req.Challenge,
+			Resource: req.Resource, Expires: now.Add(auth.AuthorizationCodeTTL),
+		},
+	})
+	if err != nil {
+		return SignedIn{}, err
+	}
+	audit := context.WithoutCancel(ctx)
+	caller := Caller{Agent: agent}
+	if err := s.record(audit, caller, "agent.register", agent+" "+strconv.Quote(label)); err != nil {
+		s.logger().Warn("an agent signed in, but its audit row was not written", "agent", agent, "error", err.Error())
+	}
+	if err := s.record(audit, caller, "connection.create", connection+" "+strconv.Quote(req.ClientHost)); err != nil {
+		s.logger().Warn("a connection was created, but its audit row was not written", "connection", connection, "error", err.Error())
+	}
+	return SignedIn{Agent: agent, Connection: connection, Code: authCode}, nil
+}
+
+func truncateRunes(text string, n int) string {
+	if utf8.RuneCountInString(text) <= n {
+		return text
+	}
+	return string([]rune(text)[:n])
 }
 
 // registrationLabel is the label as it is stored: control and other non-printing characters

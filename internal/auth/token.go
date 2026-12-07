@@ -45,7 +45,9 @@ type Directory struct {
 	audience string
 	now      func() time.Time
 
-	db        Store
+	db Store
+	// grants is db as a GrantStore, when it is one. Without it there is no sign-in.
+	grants    GrantStore
 	mu        sync.Mutex
 	clients   map[string]storedClient
 	suspended map[string]bool
@@ -57,11 +59,15 @@ type storedClient struct {
 	operator bool
 }
 
+// claims is an access token's body. A token from a client credential names the issuer as its
+// audience and no connection. A token from sign-in names the MCP URL as its audience and the
+// connection it was issued for, and never the operator.
 type claims struct {
-	Subject  string `json:"sub"`
-	Audience string `json:"aud"`
-	Expires  int64  `json:"exp"`
-	Operator bool   `json:"op"`
+	Subject    string `json:"sub"`
+	Audience   string `json:"aud"`
+	Expires    int64  `json:"exp"`
+	Operator   bool   `json:"op"`
+	Connection string `json:"cid,omitempty"`
 }
 
 // NewDirectory returns a directory that signs tokens with key for audience.
@@ -77,9 +83,11 @@ func NewDirectory(key []byte, audience string) *Directory {
 }
 
 // SetDB stores client credentials, agent keys, and suspensions in PostgreSQL.
-// Without it the directory issues and accepts no agent key.
+// Without it the directory issues and accepts no agent key. When db is also a GrantStore,
+// the directory exchanges authorization codes and refresh tokens.
 func (d *Directory) SetDB(db Store) {
 	d.db = db
+	d.grants, _ = db.(GrantStore)
 }
 
 // Create issues a client id and a secret. The secret is returned once.
@@ -233,13 +241,23 @@ func (d *Directory) Suspended(agent string) (bool, error) {
 	return d.suspended[agent], nil
 }
 
-// Verify checks the signature, audience, expiry, and suspension of an access token.
-// A token is not accepted when its suspension state cannot be read. err wraps ErrUnavailable then.
+// Verify checks the signature, audience, expiry, and suspension of an access token for the
+// REST API. The audience must be the issuer: a token from sign-in, whose audience is the MCP
+// URL, is rejected. A token is not accepted when its suspension state cannot be read. err
+// wraps ErrUnavailable then.
 func (d *Directory) Verify(token string) (subject string, operator bool, err error) {
 	body, err := d.parse(token)
 	if err != nil {
 		return "", false, err
 	}
+	if body.Audience != d.audience {
+		return "", false, ErrRejected
+	}
+	return d.verified(body)
+}
+
+// verified checks the suspension of a token's agent, a token whose audience is the issuer.
+func (d *Directory) verified(body claims) (subject string, operator bool, err error) {
 	suspended, err := d.Suspended(body.Subject)
 	if err != nil {
 		return "", false, err
@@ -280,7 +298,21 @@ func (d *Directory) parse(token string) (claims, error) {
 	if err := json.Unmarshal(raw, &body); err != nil {
 		return claims{}, ErrRejected
 	}
-	if body.Audience != d.audience || body.Subject == "" || body.Expires <= d.now().Unix() {
+	if body.Subject == "" || body.Expires <= d.now().Unix() {
+		return claims{}, ErrRejected
+	}
+	// Each audience has its one shape: the issuer with no connection, or the MCP URL with a
+	// connection and never the operator.
+	switch body.Audience {
+	case d.audience:
+		if body.Connection != "" {
+			return claims{}, ErrRejected
+		}
+	case d.Resource():
+		if body.Connection == "" || body.Operator {
+			return claims{}, ErrRejected
+		}
+	default:
 		return claims{}, ErrRejected
 	}
 	return body, nil

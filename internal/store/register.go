@@ -40,6 +40,8 @@ type ConnectState struct {
 
 // Registration is one agent that registers with the connect code. CodeHash is the hash of
 // the code it presented. GrantInbox and GrantPermission are the one grant it receives.
+// SignIn, when set, is the sign-in that registers it: its connection and authorization code
+// are written in the same transaction, for the same agent.
 type Registration struct {
 	Agent           string
 	Label           string
@@ -48,6 +50,7 @@ type Registration struct {
 	GrantInbox      string
 	GrantPermission string
 	At              time.Time
+	SignIn          *SignIn
 }
 
 // RegisteredAgent is one agent that registered with the connect code.
@@ -194,6 +197,7 @@ SELECT COALESCE(c.enabled AND c.code_hash = $1, false), COALESCE(c.agent_limit, 
        EXISTS(SELECT 1 FROM agent_credential WHERE agent = $3)
     OR EXISTS(SELECT 1 FROM agent_key WHERE agent = $3)
     OR EXISTS(SELECT 1 FROM registered_agent WHERE agent = $3)
+    OR EXISTS(SELECT 1 FROM oauth_connection WHERE agent = $3)
     OR EXISTS(SELECT 1 FROM access_grant WHERE agent = $3)
     OR EXISTS(SELECT 1 FROM agent_suspension WHERE agent = $3)
 FROM (SELECT 1) AS one LEFT JOIN connect_code c ON c.id = 1`, reg.CodeHash, DefaultAgentLimit, reg.Agent).
@@ -218,6 +222,11 @@ INSERT INTO registered_agent (agent, label, created_at, inbox_limit) VALUES ($1,
 INSERT INTO access_grant (agent, inbox, permission) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
 		reg.Agent, reg.GrantInbox, reg.GrantPermission); err != nil {
 		return err
+	}
+	if reg.SignIn != nil {
+		if err := saveSignIn(ctx, tx, reg.Agent, *reg.SignIn); err != nil {
+			return err
+		}
 	}
 	return tx.Commit(ctx)
 }
@@ -254,8 +263,8 @@ SELECT agent, label, created_at, inbox_limit FROM registered_agent WHERE agent =
 	return reg, true, nil
 }
 
-// Agents lists the agents a client credential that is not an operator's, an agent key, or a
-// registration names, ordered by name, after the name after, at most limit of them.
+// Agents lists the agents a client credential that is not an operator's, an agent key, a
+// registration, or a sign-in connection names, ordered by name, after the name after, at most limit of them.
 // InboxesOwned counts the agent's grants of ownerPermission.
 func (p *Postgres) Agents(ctx context.Context, ownerPermission, after string, limit int) ([]AgentRow, error) {
 	rows, err := p.pool.Query(ctx, `
@@ -263,6 +272,7 @@ WITH names AS (
     SELECT agent FROM agent_credential WHERE NOT operator
     UNION SELECT agent FROM agent_key
     UNION SELECT agent FROM registered_agent
+    UNION SELECT agent FROM oauth_connection
 )
 SELECT n.agent, COALESCE(r.label, ''), r.created_at, r.agent IS NOT NULL,
        EXISTS(SELECT 1 FROM agent_suspension s WHERE s.agent = n.agent),

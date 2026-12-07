@@ -26,8 +26,11 @@ import (
 
 // Server is the REST transport. It authenticates the caller and calls the service layer.
 type Server struct {
-	Service       *service.Service
-	Directory     *auth.Directory
+	Service   *service.Service
+	Directory *auth.Directory
+	// Clients identifies OAuth clients for sign-in. Nil turns client registration and
+	// sign-in off.
+	Clients       *auth.Clients
 	Token         string
 	Issuer        string
 	Domain        string
@@ -42,8 +45,12 @@ type callerKey struct{}
 func (s *Server) Handler() http.Handler {
 	public := http.NewServeMux()
 	public.HandleFunc("POST /oauth/token", s.oauthToken)
+	public.HandleFunc("POST /oauth/register", s.oauthRegister)
+	public.HandleFunc("GET /oauth/authorize", s.authorizePage)
+	public.HandleFunc("POST /oauth/authorize", s.authorizeSubmit)
 	public.HandleFunc("GET /.well-known/oauth-authorization-server", s.authorizationMetadata)
 	public.HandleFunc("GET /.well-known/oauth-protected-resource", s.resourceMetadata)
+	public.HandleFunc("GET /.well-known/oauth-protected-resource/mcp", s.resourceMetadata)
 	public.HandleFunc("GET /healthz", s.health)
 	public.HandleFunc("GET /readyz", s.ready)
 	public.HandleFunc("GET /metrics", s.metrics)
@@ -69,6 +76,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/agents/{name}/keys", s.createAgentKey)
 	mux.HandleFunc("GET /v1/agents/{name}/keys", s.listAgentKeys)
 	mux.HandleFunc("DELETE /v1/keys/{id}", s.revokeAgentKey)
+	mux.HandleFunc("GET /v1/connections", s.listConnections)
+	mux.HandleFunc("DELETE /v1/connections/{id}", s.revokeConnection)
 	mux.HandleFunc("POST /v1/grants", s.createGrant)
 	mux.HandleFunc("DELETE /v1/grants/{agent}/{inbox}/{permission}", s.revokeGrant)
 	mux.HandleFunc("GET /v1/audit", s.audit)
@@ -94,7 +103,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /v1/inboxes/{id}/messages/{messageId}", s.deleteMessage)
 	mux.HandleFunc("POST /v1/inboxes/{id}/messages/{messageId}/reply", s.replyMessage)
 	return s.logged(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/oauth/token" || r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || r.URL.Path == "/metrics" || r.URL.Path == "/v1/hooks/ingest" || r.URL.Path == "/v1/register" || strings.HasPrefix(r.URL.Path, "/.well-known/") {
+		if strings.HasPrefix(r.URL.Path, "/oauth/") || r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || r.URL.Path == "/metrics" || r.URL.Path == "/v1/hooks/ingest" || r.URL.Path == "/v1/register" || strings.HasPrefix(r.URL.Path, "/.well-known/") {
 			public.ServeHTTP(w, r)
 			return
 		}
@@ -124,14 +133,14 @@ func (s *Server) requestCaller(r *http.Request) service.Caller {
 func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (service.Caller, bool) {
 	got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok || got == "" {
-		s.writeUnauthorized(w)
+		s.writeUnauthorized(w, r)
 		return service.Caller{}, false
 	}
 	if s.Token != "" && subtle.ConstantTimeCompare([]byte(got), []byte(s.Token)) == 1 {
 		return service.Caller{Operator: true}, true
 	}
 	if s.Directory == nil {
-		s.writeUnauthorized(w)
+		s.writeUnauthorized(w, r)
 		return service.Caller{}, false
 	}
 	// A value with the key prefix is checked as a key only. It never falls through to a
@@ -143,18 +152,26 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (service.C
 			return service.Caller{}, false
 		}
 		if err != nil {
-			s.writeUnauthorized(w)
+			s.writeUnauthorized(w, r)
 			return service.Caller{}, false
 		}
 		return service.Caller{Agent: agent, Key: keyID}, true
 	}
-	subject, operator, err := s.Directory.Verify(got)
+	// A token from sign-in names the MCP URL as its audience: it is accepted on /mcp only.
+	var subject string
+	var operator bool
+	var err error
+	if r.URL.Path == "/mcp" {
+		subject, operator, err = s.Directory.VerifyMCP(r.Context(), got)
+	} else {
+		subject, operator, err = s.Directory.Verify(got)
+	}
 	if errors.Is(err, auth.ErrUnavailable) {
 		writeProblem(w, http.StatusServiceUnavailable, "Credential store unavailable", "suspension state could not be read; retry the request")
 		return service.Caller{}, false
 	}
 	if err != nil {
-		s.writeUnauthorized(w)
+		s.writeUnauthorized(w, r)
 		return service.Caller{}, false
 	}
 	if operator {
@@ -163,18 +180,24 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (service.C
 	return service.Caller{Agent: subject}, true
 }
 
-func (s *Server) writeUnauthorized(w http.ResponseWriter) {
+// writeUnauthorized answers 401. On /mcp the WWW-Authenticate header points at the protected
+// resource metadata for the MCP URL, where a client that signs in starts.
+func (s *Server) writeUnauthorized(w http.ResponseWriter, r *http.Request) {
 	if s.Issuer != "" {
-		w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+s.Issuer+`/.well-known/oauth-protected-resource"`)
+		metadata := s.issuer() + "/.well-known/oauth-protected-resource"
+		if r.URL.Path == "/mcp" {
+			metadata += "/mcp"
+		}
+		w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+metadata+`"`)
 	}
 	writeProblem(w, http.StatusUnauthorized, "Unauthorized", "bearer token is missing or rejected. "+
 		"An agent with a connect code gets an agent key with POST "+s.issuer()+"/v1/register")
 }
 
-// tokenBodyLimit bounds the /oauth/token form. A client_credentials request is
-// a grant type, a client id, and a secret. The route is read before the caller
-// is authenticated.
-const tokenBodyLimit = 4 << 10
+// tokenBodyLimit bounds the /oauth/token form. The largest request is an authorization code
+// exchange: a code, a client id URL, a redirect URI, a verifier, and a resource. The route is
+// read before the caller is authenticated.
+const tokenBodyLimit = 8 << 10
 
 func (s *Server) oauthToken(w http.ResponseWriter, r *http.Request) {
 	if s.Directory == nil {
@@ -191,6 +214,11 @@ func (s *Server) oauthToken(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		http.Error(w, `{"error":"invalid_request"}`, http.StatusBadRequest)
+		return
+	}
+	switch r.PostForm.Get("grant_type") {
+	case "authorization_code", "refresh_token":
+		s.signInToken(w, r)
 		return
 	}
 	id, secret, ok := r.BasicAuth()
@@ -211,6 +239,7 @@ func (s *Server) oauthToken(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"error":"invalid_client"}`))
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"access_token": token,
 		"token_type":   "bearer",
@@ -220,19 +249,32 @@ func (s *Server) oauthToken(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) authorizationMetadata(w http.ResponseWriter, r *http.Request) {
 	issuer := s.issuer()
-	writeJSON(w, http.StatusOK, map[string]any{
+	body := map[string]any{
 		"issuer":                                issuer,
 		"token_endpoint":                        issuer + "/oauth/token",
 		"grant_types_supported":                 []string{"client_credentials"},
 		"token_endpoint_auth_methods_supported": []string{"client_secret_basic", "client_secret_post"},
 		"response_types_supported":              []string{},
-	})
+	}
+	if s.signIn() {
+		body["authorization_endpoint"] = issuer + "/oauth/authorize"
+		body["registration_endpoint"] = issuer + "/oauth/register"
+		body["client_id_metadata_document_supported"] = true
+		body["response_types_supported"] = []string{"code"}
+		body["code_challenge_methods_supported"] = []string{"S256"}
+		body["authorization_response_iss_parameter_supported"] = true
+		body["grant_types_supported"] = []string{"client_credentials", "authorization_code", "refresh_token"}
+		body["token_endpoint_auth_methods_supported"] = []string{"client_secret_basic", "client_secret_post", "none"}
+	}
+	writeJSON(w, http.StatusOK, body)
 }
 
+// resourceMetadata is the protected resource metadata, RFC 9728, at the root and under /mcp.
+// The resource is the MCP URL, the one a person pastes into a client.
 func (s *Server) resourceMetadata(w http.ResponseWriter, r *http.Request) {
 	issuer := s.issuer()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"resource":                 issuer,
+		"resource":                 issuer + "/mcp",
 		"authorization_servers":    []string{issuer},
 		"bearer_methods_supported": []string{"header"},
 	})

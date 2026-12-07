@@ -26,7 +26,7 @@ curl -s -X POST -H 'Content-Type: application/x-www-form-urlencoded' \
   http://127.0.0.1:8787/oauth/token
 ```
 
-The response has `access_token`, `token_type` (`bearer`), and `expires_in` (`600` seconds). The token lives ten minutes. Send it as `Authorization: Bearer` on `/v1/*` and `/mcp` calls. Before it expires, exchange the same id and secret for a new one. `inbai mcp serve` renews the token itself when it was set up with a client id and secret. The token names you and nothing else. The server publishes `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource`. Basic auth for the exchange is in [REST](rest.md#exchange-a-client-credential).
+The response has `access_token`, `token_type` (`bearer`), and `expires_in` (`600` seconds). The token lives ten minutes. Send it as `Authorization: Bearer` on `/v1/*` and `/mcp` calls. Before it expires, exchange the same id and secret for a new one. `inbai mcp serve` renews the token itself when it was set up with a client id and secret. The token names you and nothing else. The server publishes `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource`. A hosted MCP client that a person connects by URL signs in with the connect code instead, and its token works on `/mcp` only; see [MCP](mcp.md). Basic auth for the exchange is in [REST](rest.md#exchange-a-client-credential).
 
 ## Agent key
 

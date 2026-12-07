@@ -122,9 +122,13 @@ Delivery to another server still depends on the DNS records from `domain add` an
 
 `inbai connect-code rotate` makes a new connect code and prints it once. The earlier code stops working, and agents that registered with it keep working. `inbai connect-code off` refuses every code until `inbai connect-code on`. `inbai connect-code limit <n>` sets how many agents may register; `0` means no limit, and the default is 100. `inbai connect-code status` prints whether registration is on, when the code was made, the number of registered agents and the limit, and how many codes were refused. It never prints a code. `--json` prints the API response. Every connect-code command uses the operator token and needs `inbaid` to run with PostgreSQL and the Stalwart backend. What a code does is in [Agent credentials](agents.md#connect-code).
 
+## connection
+
+`inbai connection list` prints each connection a hosted MCP client made by signing in: its id, agent, client host, creation time, last use, and state, one per line. `--agent` keeps one agent's connections. A host with a control character is printed quoted and escaped. `--limit` and `--cursor` page the list, and a line that starts with `next` is the cursor to pass back. `inbai connection revoke <connection-id>` revokes one; the client's next call and next refresh are refused, and the agent stays. `--json` prints the API response. Both commands use the operator token and need `inbaid` to have a database. What a connection is, is in [Agent credentials](agents.md#sign-in-clients).
+
 ## audit
 
-`inbai audit` prints actions that created or registered an agent, issued or revoked an agent key, changed the connect code or refused one, granted or revoked a permission, suspended or resumed an agent, created or deleted an inbox, set a sender allowlist or a storage quota, or changed or ran retention. `--after` asks for rows after an id. `--limit` sets the page size. A line that starts with `next` is the id to pass back. `--json` prints the API response. The command uses the operator token. A secret is not written in the log. An actor or target with a control character is printed quoted and escaped.
+`inbai audit` prints actions that created or registered an agent, created or revoked a connection, issued or revoked an agent key, changed the connect code or refused one, granted or revoked a permission, suspended or resumed an agent, created or deleted an inbox, set a sender allowlist or a storage quota, or changed or ran retention. `--after` asks for rows after an id. `--limit` sets the page size. A line that starts with `next` is the id to pass back. `--json` prints the API response. The command uses the operator token. A secret is not written in the log. An actor or target with a control character is printed quoted and escaped.
 
 ## retention
 

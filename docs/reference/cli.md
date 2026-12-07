@@ -53,6 +53,9 @@ Operator CLI for inbAI, self-hosted email for AI agents.
 | [`inbai connect-code off`](#inbai-connect-code-off) | Turn registration off |
 | [`inbai connect-code on`](#inbai-connect-code-on) | Turn registration on with the current code |
 | [`inbai connect-code limit`](#inbai-connect-code-limit) | Set how many agents may register |
+| [`inbai connection`](#inbai-connection) | List and revoke the sign-ins of hosted MCP clients |
+| [`inbai connection list`](#inbai-connection-list) | List connections, revoked ones included |
+| [`inbai connection revoke`](#inbai-connection-revoke) | Revoke a connection by its id |
 | [`inbai login`](#inbai-login) | Check credentials and save them in the config file |
 | [`inbai retention`](#inbai-retention) | Print or set how many days mail is kept |
 | [`inbai retention run`](#inbai-retention-run) | Delete mail older than the retention period now |
@@ -1085,6 +1088,73 @@ inbai connect-code limit 25
 inbai connect-code limit 0
 ```
 
+### inbai connection
+
+List and revoke the sign-ins of hosted MCP clients.
+
+A hosted MCP client signs in at /oauth/authorize with the connect code. The sign-in registers a new agent and makes a connection, which ties that client to that agent. Revoking a connection stops the client's refresh token and its access tokens; the agent and its inboxes stay. Suspending the agent also stops it. Connections need PostgreSQL.
+
+Run `inbai help connection <command>` for one of its subcommands.
+
+### inbai connection list
+
+List connections, revoked ones included.
+
+```text
+inbai connection list [--agent name] [--limit n] [--cursor token] [--config path] [--json]
+```
+
+CLIENT is the host the sign-in page named for the client. LAST USED is the last code exchange or refresh. A line that starts with next is the cursor for the next page.
+
+Flags:
+
+```text
+  -agent string
+    	only this agent's connections
+  -config string
+    	config file
+  -cursor string
+    	cursor from the previous page
+  -json
+    	print JSON
+  -limit int
+    	page size, from 1 to 100
+```
+
+Examples:
+
+```sh
+inbai connection list
+inbai connection list --agent agent-7k2m9x4q1d8f
+```
+
+### inbai connection revoke
+
+Revoke a connection by its id.
+
+```text
+inbai connection revoke [--config path] [--json] <connection-id>
+```
+
+The client's next refresh and its next call on /mcp are refused. A revoked connection is listed for 30 days.
+
+Flags:
+
+```text
+  -config string
+    	config file
+  -json
+    	print JSON
+```
+
+Flags go before arguments. Flag parsing stops at the first argument.
+
+Examples:
+
+```sh
+inbai connection revoke <connection-id>
+```
+
 ### inbai login
 
 Check credentials and save them in the config file.
@@ -1404,6 +1474,7 @@ Environment:
 | `INBAI_STORAGE_QUOTA_BYTES` | Limits and quotas: storage per new inbox | 104857600 |
 | `INBAI_AGENT_INBOX_LIMIT` | Limits and quotas: inboxes one agent may own | 10 |
 | `INBAI_OWNER_SENDS` | Limits and quotas: false gives new owners no send or reply | true |
+| `INBAI_OAUTH_REDIRECT_HOSTS` | Sign-in: hosts, comma-separated, a sign-in may return to | any host |
 | `INBAI_WEBHOOK_WORKERS` | Webhooks: concurrent posts, 1 to 256 | 16 |
 | `INBAI_WEBHOOK_ALLOW_PRIVATE` | Webhooks: true allows http and private addresses |  |
 | `INBAI_EVENT_RETENTION_DAYS` | Retention: days to keep events, 0 keeps | 30 |

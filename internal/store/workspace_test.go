@@ -125,6 +125,21 @@ func TestExistingRowsGainTheWorkspace(t *testing.T) {
 	if err := db.RegisterAgent(ctx, Registration{Agent: "agent-x", CodeHash: []byte("code-hash"), GrantInbox: "*", GrantPermission: "inbox:create", At: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
+	if err := db.SaveOAuthClient(ctx, OAuthClient{ID: "client-1", RedirectURIs: []string{"https://claude.ai/cb"}, Created: time.Now().UTC()}, 10, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.RegisterAgent(ctx, Registration{Agent: "agent-y", CodeHash: []byte("code-hash"), GrantInbox: "*", GrantPermission: "inbox:create", At: time.Now().UTC(),
+		SignIn: &SignIn{
+			Connection: Connection{ID: "conn-1", ClientID: "client-1", ClientHost: "claude.ai", Created: time.Now().UTC()},
+			Code:       AuthCode{Hash: []byte("auth-code-hash"), ClientID: "client-1", RedirectURI: "https://claude.ai/cb", Challenge: "c", Resource: "r", Expires: time.Now().UTC()},
+		}}); err != nil {
+		t.Fatal(err)
+	}
+	issue := func(CodeState) GrantAction { return GrantIssue }
+	next := RefreshToken{Hash: []byte("refresh-hash"), Issued: time.Now().UTC(), Expires: time.Now().UTC().Add(time.Hour)}
+	if _, _, found, err := db.RedeemCode(ctx, []byte("auth-code-hash"), next, issue); err != nil || !found {
+		t.Fatalf("redeem found %v err %v", found, err)
+	}
 	for _, table := range workspaceTables {
 		var count, matched int
 		err := db.pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE workspace_id = $1) FROM `+table, WorkspaceID).Scan(&count, &matched)
