@@ -92,6 +92,9 @@ func TestExistingRowsGainTheWorkspace(t *testing.T) {
 	if err := db.SuspendAgent(ctx, "ada"); err != nil {
 		t.Fatal(err)
 	}
+	if err := db.SaveAgentKey(ctx, AgentKey{ID: "key-1", Agent: "ada", Created: time.Now().UTC()}, []byte("hash"), 10); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.AppendAudit(ctx, "operator", "grant", "ada"); err != nil {
 		t.Fatal(err)
 	}

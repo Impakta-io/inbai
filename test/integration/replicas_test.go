@@ -270,7 +270,7 @@ func resetDatabase(t *testing.T, dsn string) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	_, err = pool.Exec(ctx, `TRUNCATE webhook_delivery, webhook_subscription, mail_event, inbox_cursor, suppression, access_grant, quota_counter, idempotency, bulk_job, agent_credential, agent_suspension, audit_event, retention_policy, sender_allowlist, signing_key, job_queue`)
+	_, err = pool.Exec(ctx, `TRUNCATE webhook_delivery, webhook_subscription, mail_event, inbox_cursor, suppression, access_grant, quota_counter, idempotency, bulk_job, agent_credential, agent_suspension, agent_key, audit_event, retention_policy, sender_allowlist, signing_key, job_queue`)
 	if err != nil {
 		t.Fatal(err)
 	}

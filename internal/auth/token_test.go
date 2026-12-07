@@ -4,11 +4,14 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/Impakta-io/inbai/internal/store"
 )
 
 func TestClientCredentialExpiresAndDoesNotAuthorizeAnotherKey(t *testing.T) {
@@ -218,14 +221,23 @@ type fakeStore struct {
 	mu         sync.Mutex
 	clients    map[string]storedClient
 	suspended  map[string]bool
+	keys       map[string]fakeKey
+	touches    int
 	existsErr  error
 	suspendErr error
 	resumeErr  error
 	readErr    error
+	keyErr     error
+	touchErr   error
+}
+
+type fakeKey struct {
+	record store.AgentKey
+	hash   []byte
 }
 
 func newFakeStore() *fakeStore {
-	return &fakeStore{clients: map[string]storedClient{}, suspended: map[string]bool{}}
+	return &fakeStore{clients: map[string]storedClient{}, suspended: map[string]bool{}, keys: map[string]fakeKey{}}
 }
 
 func (f *fakeStore) SaveClient(_ context.Context, id, agent string, hash []byte, operator bool) error {
@@ -250,6 +262,11 @@ func (f *fakeStore) AgentExists(_ context.Context, agent string) (bool, error) {
 	}
 	for _, c := range f.clients {
 		if c.agent == agent {
+			return true, nil
+		}
+	}
+	for _, k := range f.keys {
+		if k.record.Agent == agent {
 			return true, nil
 		}
 	}
@@ -283,4 +300,75 @@ func (f *fakeStore) AgentSuspended(_ context.Context, agent string) (bool, error
 		return false, f.readErr
 	}
 	return f.suspended[agent], nil
+}
+
+func (f *fakeStore) SaveAgentKey(_ context.Context, key store.AgentKey, hash []byte, limit int) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	held := 0
+	for _, k := range f.keys {
+		if k.record.Agent == key.Agent && k.record.Revoked.IsZero() {
+			held++
+		}
+	}
+	if held >= limit {
+		return store.ErrKeyLimit
+	}
+	f.keys[key.ID] = fakeKey{record: key, hash: append([]byte(nil), hash...)}
+	return nil
+}
+
+func (f *fakeStore) AgentKeyByHash(_ context.Context, hash []byte) (store.AgentKey, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.keyErr != nil {
+		return store.AgentKey{}, false, f.keyErr
+	}
+	for _, k := range f.keys {
+		if bytes.Equal(k.hash, hash) {
+			return k.record, true, nil
+		}
+	}
+	return store.AgentKey{}, false, nil
+}
+
+func (f *fakeStore) AgentKeys(_ context.Context, agent string) ([]store.AgentKey, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := []store.AgentKey{}
+	for _, k := range f.keys {
+		if k.record.Agent == agent {
+			out = append(out, k.record)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeStore) RevokeAgentKey(_ context.Context, id string, at time.Time) (store.AgentKey, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	k, ok := f.keys[id]
+	if !ok {
+		return store.AgentKey{}, false, nil
+	}
+	if k.record.Revoked.IsZero() {
+		k.record.Revoked = at
+		f.keys[id] = k
+	}
+	return k.record, true, nil
+}
+
+func (f *fakeStore) TouchAgentKey(_ context.Context, id string, at, since time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.touchErr != nil {
+		return f.touchErr
+	}
+	k, ok := f.keys[id]
+	if ok && (k.record.LastUsed.IsZero() || k.record.LastUsed.Before(since)) {
+		k.record.LastUsed = at
+		f.keys[id] = k
+		f.touches++
+	}
+	return nil
 }

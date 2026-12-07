@@ -21,6 +21,7 @@ import (
 	"github.com/Impakta-io/inbai/internal/mailbackend"
 	"github.com/Impakta-io/inbai/internal/mcp"
 	"github.com/Impakta-io/inbai/internal/service"
+	"github.com/Impakta-io/inbai/internal/store"
 )
 
 // Server is the REST transport. It authenticates the caller and calls the service layer.
@@ -58,6 +59,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/agents", s.createAgent)
 	mux.HandleFunc("POST /v1/agents/{name}/suspend", s.suspendAgent)
 	mux.HandleFunc("POST /v1/agents/{name}/resume", s.resumeAgent)
+	mux.HandleFunc("POST /v1/agents/{name}/keys", s.createAgentKey)
+	mux.HandleFunc("GET /v1/agents/{name}/keys", s.listAgentKeys)
+	mux.HandleFunc("DELETE /v1/keys/{id}", s.revokeAgentKey)
 	mux.HandleFunc("POST /v1/grants", s.createGrant)
 	mux.HandleFunc("DELETE /v1/grants/{agent}/{inbox}/{permission}", s.revokeGrant)
 	mux.HandleFunc("GET /v1/audit", s.audit)
@@ -120,6 +124,20 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (service.C
 	if s.Directory == nil {
 		s.writeUnauthorized(w)
 		return service.Caller{}, false
+	}
+	// A value with the key prefix is checked as a key only. It never falls through to a
+	// token, and a key never yields an operator.
+	if auth.IsKey(got) {
+		agent, keyID, err := s.Directory.VerifyKey(got)
+		if errors.Is(err, auth.ErrUnavailable) {
+			writeProblem(w, http.StatusServiceUnavailable, "Credential store unavailable", "agent key or suspension state could not be read; retry the request")
+			return service.Caller{}, false
+		}
+		if err != nil {
+			s.writeUnauthorized(w)
+			return service.Caller{}, false
+		}
+		return service.Caller{Agent: agent, Key: keyID}, true
 	}
 	subject, operator, err := s.Directory.Verify(got)
 	if errors.Is(err, auth.ErrUnavailable) {
@@ -247,6 +265,60 @@ func (s *Server) suspendAgent(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) resumeAgent(w http.ResponseWriter, r *http.Request) {
 	if err := s.Service.ResumeAgent(s.requestCaller(r), s.identities(), r.PathValue("name")); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// keys is the directory as the service's view of agent keys, or nil without one.
+func (s *Server) keys() service.AgentKeys {
+	if s.Directory == nil {
+		return nil
+	}
+	return s.Directory
+}
+
+// newAgentKey is the one response that holds a key. It is not logged.
+type newAgentKey struct {
+	store.AgentKey
+	Key string `json:"key"`
+}
+
+func (s *Server) createAgentKey(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Label string `json:"label"`
+	}
+	if err := readJSON(r, &body); err != nil && !errors.Is(err, io.EOF) {
+		writeProblem(w, http.StatusBadRequest, "Bad request", "request body is not JSON")
+		return
+	}
+	record, key, err := s.Service.IssueAgentKey(s.requestCaller(r), s.keys(), r.PathValue("name"), body.Label)
+	if err != nil && key == "" {
+		writeServiceError(w, err)
+		return
+	}
+	if err != nil {
+		logError(w, err)
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusCreated, newAgentKey{AgentKey: record, Key: key})
+}
+
+func (s *Server) listAgentKeys(w http.ResponseWriter, r *http.Request) {
+	keys, err := s.Service.ListAgentKeys(s.requestCaller(r), s.keys(), r.PathValue("name"))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	if keys == nil {
+		keys = []store.AgentKey{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"keys": keys})
+}
+
+func (s *Server) revokeAgentKey(w http.ResponseWriter, r *http.Request) {
+	if _, err := s.Service.RevokeAgentKey(s.requestCaller(r), s.keys(), r.PathValue("id")); err != nil {
 		writeServiceError(w, err)
 		return
 	}

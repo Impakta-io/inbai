@@ -2,7 +2,7 @@ Status: current
 
 # Agent credentials
 
-This guide is for the operator. It covers issuing a client credential to an AI agent, granting it inboxes, letting it create its own, and suspending it. The agent's side, exchanging the credential and calling the API, is in [Agents that use inbAI](../agents/overview.md).
+This guide is for the operator. It covers issuing a client credential or an agent key to an AI agent, granting it inboxes, letting it create its own, and suspending it. The agent's side, exchanging the credential and calling the API, is in [Agents that use inbAI](../agents/overview.md).
 
 Every command and route in this guide needs the operator token. Do not give that token to an agent.
 
@@ -67,12 +67,38 @@ An agent with `manage` can set an inbox's storage quota from 1 byte up to the se
 
 ## Suspend and resume
 
-`POST /v1/agents/ada/suspend`, or `inbai agent suspend ada`, stops the agent on the next call. A name with no credential is `404`. If the suspension cannot be stored, the call fails and no audit row is written.
+`POST /v1/agents/ada/suspend`, or `inbai agent suspend ada`, stops the agent on the next call, with an access token or with a key. A name that no client credential and no key names is `404`. If the suspension cannot be stored, the call fails and no audit row is written.
 
-`POST /v1/agents/ada/resume`, or `inbai agent resume ada`, lifts the suspension. The agent can exchange its secret again, and an access token issued before the suspension is accepted again until its ten minutes run out: a suspension blocks tokens, it does not revoke them. Grants are unchanged. A webhook the suspension disabled stays disabled, so the agent deletes it and creates a new one. Resuming an agent that is not suspended is `204` and still writes an audit row. A name with no credential is `404`, and an agent token is `403`. If the change cannot be stored, the call fails, the agent stays suspended, and no audit row is written.
+`POST /v1/agents/ada/resume`, or `inbai agent resume ada`, lifts the suspension. The agent can exchange its secret again, its keys work again, and an access token issued before the suspension is accepted again until its ten minutes run out: a suspension blocks tokens and keys, it does not revoke them. Grants are unchanged. A webhook the suspension disabled stays disabled, so the agent deletes it and creates a new one. Resuming an agent that is not suspended is `204` and still writes an audit row. A name that no client credential and no key names is `404`, and an agent token or key is `403`. If the change cannot be stored, the call fails, the agent stays suspended, and no audit row is written.
 
 The five `inbai agent` commands call these routes. `--json` prints the result. See [CLI](cli.md#agent).
 
+## Agent keys
+
+Some MCP clients cannot exchange a secret. They are set up with one bearer token or one request header and send it unchanged on every call, so a ten-minute access token stops them. Give such a client an agent key. A client that can exchange a secret keeps using its client credential. The decision is in [ADR 0013](../adr/0013-agent-keys.md).
+
+```sh
+curl -s -X POST -H "Authorization: Bearer $INBAI_OPERATOR_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"label":"hosted client"}' \
+  http://127.0.0.1:8787/v1/agents/ada/keys
+```
+
+`inbai agent key create --label 'hosted client' ada` does the same. The response has `id` and `key`. The key starts with `inbai_ak_` and is shown once: the server keeps only its SHA-256 hash. The id is not secret. It names the key in the list, in the audit log, and when you revoke it. The label is optional display text of at most 100 characters.
+
+- A key names its agent and carries that agent's grants, exactly as the agent's access token does. It never acts as the operator: an operator-only route answers `403` to a key.
+- The agent does not need a client credential. A key for a new name makes an agent that has only the key and no grants. Grant it inboxes as above. The name `operator` cannot hold a key.
+- A key does not expire. It works until you revoke it or suspend its agent.
+- An agent holds at most ten keys that are not revoked. Another create is `429` until you revoke one.
+- An agent cannot issue a key, and no MCP tool returns or creates one.
+- Keys need PostgreSQL. When `inbaid` runs without a database, these routes answer `501` and no key is accepted.
+
+`GET /v1/agents/ada/keys`, or `inbai agent key list ada`, lists the agent's keys with their id, label, creation time, last use, and revocation time. It never shows a key. The last use is written at most about once a minute.
+
+`DELETE /v1/keys/KEY_ID`, or `inbai agent key revoke KEY_ID`, revokes a key. The next request with it is `401`. Revoking a key that is already revoked is `204`. An agent can revoke the key it is calling with, and no other key.
+
+A leaked key works until you revoke it. The `inbai_ak_` prefix lets a secret scanner find one in a repository or a log. A key you put in a hosted client's settings is held by that client's vendor. The audit log records `agent.key.create` and `agent.key.revoke` with the agent and the key id, never the key. `inbai backup` stores each key's hash, not the key.
+
 ## An agent's MCP setup
 
-`inbai mcp serve` uses the first credential that is set, in the order in [MCP](../agents/mcp.md#stdio). That order includes the operator token so that the operator can run the tools with the operator's own credential. An agent's MCP entry sets `INBAI_CLIENT_ID` and `INBAI_CLIENT_SECRET` to the agent's credential, or `INBAI_ACCESS_TOKEN` to its access token. Without them, `inbai mcp serve` falls back to `INBAI_OPERATOR_TOKEN` and then to the credentials in `config.json`. On the operator's host, the agent then acts as the operator. Do not put the operator token in an MCP client's config.
+`inbai mcp serve` uses the first credential that is set, in the order in [MCP](../agents/mcp.md#stdio). That order includes the operator token so that the operator can run the tools with the operator's own credential. An agent's MCP entry sets `INBAI_CLIENT_ID` and `INBAI_CLIENT_SECRET` to the agent's credential, or `INBAI_ACCESS_TOKEN` to its access token or its agent key. Without them, `inbai mcp serve` falls back to `INBAI_OPERATOR_TOKEN` and then to the credentials in `config.json`. On the operator's host, the agent then acts as the operator. Do not put the operator token in an MCP client's config.

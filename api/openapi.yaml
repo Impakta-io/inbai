@@ -13,8 +13,11 @@ info:
     Errors use RFC 9457 problem details.
     A 502 detail is the mail server's reason when it refused the request.
     Otherwise it names the X-Request-Id to find in the server log, not the error.
-    The caller is an operator bearer token or an agent access token.
-    An access token is 503 when the server cannot read whether its agent is suspended.
+    The caller is an operator bearer token, an agent access token, or an agent key.
+    An agent key starts with inbai_ak_ and is accepted wherever an access token is, on /v1 and /mcp.
+    It names an agent and never an operator. A bearer value with that prefix that is not a key,
+    a revoked key, or a key whose agent is suspended is 401. Agent keys need PostgreSQL.
+    An access token or a key is 503 when the server cannot read it or whether its agent is suspended.
 servers:
   - url: http://127.0.0.1:8787
 security:
@@ -107,7 +110,7 @@ paths:
   /v1/agents/{name}/suspend:
     post:
       operationId: suspendAgent
-      summary: Stop an agent from exchanging a secret or using an access token.
+      summary: Stop an agent from exchanging a secret or using an access token or agent key.
       parameters:
         - name: name
           in: path
@@ -127,7 +130,7 @@ paths:
       summary: Lift a suspension. An agent that is not suspended is still a success.
       description: |
         The agent can exchange its secret again.
-        An access token issued before the suspension and not yet expired is accepted again.
+        An access token issued before the suspension and not yet expired is accepted again, and so are the agent's keys.
         Grants are unchanged. A webhook the suspension disabled stays disabled; the agent deletes it and creates a new one.
         The audit log records agent.resume, also when the agent was not suspended.
       parameters:
@@ -142,6 +145,93 @@ paths:
         "403":
           $ref: "#/components/responses/Problem"
         "404":
+          $ref: "#/components/responses/Problem"
+  /v1/agents/{name}/keys:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: createAgentKey
+      summary: Issue an agent key. The key is shown once.
+      description: |
+        Operator only. The agent need not have a client credential; a key alone makes an agent with no grants.
+        An agent holds at most 10 keys that are not revoked. The audit log records agent.key.create with the
+        agent and the key id, never the key. 501 when inbaid runs without PostgreSQL.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label:
+                  type: string
+                  maxLength: 100
+                  description: Display text for the operator, such as where the key is used.
+      responses:
+        "201":
+          description: Issued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NewAgentKey"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        "501":
+          $ref: "#/components/responses/Problem"
+    get:
+      operationId: listAgentKeys
+      summary: List an agent's keys, revoked ones included. The keys themselves are not returned.
+      description: Operator only. 501 when inbaid runs without PostgreSQL.
+      responses:
+        "200":
+          description: Keys, oldest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [keys]
+                properties:
+                  keys:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AgentKey"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "501":
+          $ref: "#/components/responses/Problem"
+  /v1/keys/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: A key id, or current for the agent key this request carries.
+        schema:
+          type: string
+    delete:
+      operationId: revokeAgentKey
+      summary: Revoke an agent key. The next request with it is 401.
+      description: |
+        An operator may revoke any key. An agent may revoke only the key it is calling with, by its id or as
+        current; any other id is 403. A key that is already revoked is still a success. The audit log records
+        agent.key.revoke with the agent and the key id.
+      responses:
+        "204":
+          description: Revoked
+        "400":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "501":
           $ref: "#/components/responses/Problem"
   /v1/grants/{agent}/{inbox}/{permission}:
     delete:
@@ -1025,6 +1115,37 @@ components:
           type: integer
         detail:
           type: string
+    AgentKey:
+      type: object
+      required: [id, agent, label, createdAt]
+      properties:
+        id:
+          type: string
+          description: Not secret. Names the key in lists, the audit log, and revoke.
+        agent:
+          type: string
+        label:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: string
+          format: date-time
+          description: Absent when the key was never used. Updated at most about once a minute.
+        revokedAt:
+          type: string
+          format: date-time
+          description: Absent when the key is not revoked.
+    NewAgentKey:
+      allOf:
+        - $ref: "#/components/schemas/AgentKey"
+        - type: object
+          required: [key]
+          properties:
+            key:
+              type: string
+              description: inbai_ak_ and 43 base64url characters. Shown once; the server keeps only its SHA-256 hash.
     CreateInbox:
       type: object
       required: [localPart]

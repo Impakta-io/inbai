@@ -101,6 +101,54 @@ func TestAgentTokenCannotReadAnotherInbox(t *testing.T) {
 	}
 }
 
+// An agent key is evaluated against the same grants as its agent's access token.
+func TestAgentKeyCannotReadAnotherAgentsInbox(t *testing.T) {
+	srv, mail := keyServer(t, newCredentialStore(), nil)
+	ada := issueKey(t, srv.URL, "ada", "")
+	bob := issueKey(t, srv.URL, "bob", "")
+	grantRead(t, srv.URL, "ada", "inbox-a")
+	grantRead(t, srv.URL, "bob", "inbox-b")
+	adaToken := suspendTestAgentToken(t, srv.URL, "ada")
+
+	for name, bearer := range map[string]string{"key": ada.Key, "token": adaToken} {
+		allowed := agentGet(t, srv.URL, bearer, "/v1/inboxes/inbox-a/messages")
+		if allowed.StatusCode != http.StatusOK || !strings.Contains(readBody(t, allowed), "secret") {
+			t.Fatalf("%s on its own inbox %d", name, allowed.StatusCode)
+		}
+	}
+	for name, try := range map[string]struct{ bearer, inbox string }{
+		"ada's key on bob's inbox": {ada.Key, "inbox-b"},
+		"bob's key on ada's inbox": {bob.Key, "inbox-a"},
+	} {
+		mail.listed = false
+		for _, route := range []struct{ method, path, body string }{
+			{http.MethodGet, "/v1/inboxes/" + try.inbox + "/messages", ""},
+			{http.MethodGet, "/v1/inboxes/" + try.inbox + "/messages?q=secret", ""},
+			{http.MethodGet, "/v1/inboxes/" + try.inbox + "/messages/m", ""},
+			{http.MethodGet, "/v1/inboxes/" + try.inbox + "/messages/m/attachments/b", ""},
+			{http.MethodDelete, "/v1/inboxes/" + try.inbox + "/messages/m", ""},
+			{http.MethodPost, "/v1/inboxes/" + try.inbox + "/messages", `{"to":"x@example.net","subject":"s"}`},
+			{http.MethodPost, "/v1/inboxes/" + try.inbox + "/messages/m/reply", `{"text":"t"}`},
+			{http.MethodGet, "/v1/inboxes/" + try.inbox + "/allowlist", ""},
+			{http.MethodGet, "/v1/inboxes/" + try.inbox + "/quota", ""},
+			{http.MethodPost, "/v1/grants", `{"agent":"ada","inbox":"` + try.inbox + `","permission":"read"}`},
+		} {
+			res := agentJSON(t, srv.URL, try.bearer, route.method, route.path, route.body)
+			if res.StatusCode != http.StatusForbidden {
+				t.Fatalf("%s: %s %s %d %s", name, route.method, route.path, res.StatusCode, readBody(t, res))
+			}
+			_ = res.Body.Close()
+		}
+		denied := agentJSON(t, srv.URL, try.bearer, http.MethodPost, "/mcp", mcpListOf(try.inbox))
+		if body := readBody(t, denied); denied.StatusCode != http.StatusOK || !strings.Contains(body, `"isError":true`) {
+			t.Fatalf("%s over mcp %d %s", name, denied.StatusCode, body)
+		}
+		if mail.listed || mail.sent != 0 {
+			t.Fatalf("%s reached the mail backend: listed %v sent %d", name, mail.listed, mail.sent)
+		}
+	}
+}
+
 func TestAgentTokenCannotReadAnotherCallersJob(t *testing.T) {
 	svc := service.New(&fakeMail{})
 	svc.SetSyncLimit(1)

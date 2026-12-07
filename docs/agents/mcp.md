@@ -2,7 +2,7 @@ Status: current — `inbaid` serves the mail tools over Streamable HTTP, and `in
 
 # MCP
 
-`inbaid` serves MCP at `POST /mcp`. The transport has no protocol session and never sets `MCP-Session-Id`: each request is one JSON-RPC message, or a batch under `2025-03-26`, and the response is `application/json`. `GET /mcp` is `405`. A client that already holds an access token sends it as `Authorization: Bearer`. A missing or rejected token is `401`, with `WWW-Authenticate` pointing at `/.well-known/oauth-protected-resource`. If the server cannot read whether the agent is suspended, the answer is `503`, as on REST.
+`inbaid` serves MCP at `POST /mcp`. The transport has no protocol session and never sets `MCP-Session-Id`: each request is one JSON-RPC message, or a batch under `2025-03-26`, and the response is `application/json`. `GET /mcp` is `405`. A client that already holds an access token or an [agent key](overview.md#agent-key) sends it as `Authorization: Bearer`. A key suits a client that is configured with one fixed header, because it does not expire. A missing or rejected token or key is `401`, with `WWW-Authenticate` pointing at `/.well-known/oauth-protected-resource`. If the server cannot read the key or whether the agent is suspended, the answer is `503`, as on REST.
 
 ## Protocol revisions
 
@@ -22,13 +22,13 @@ The `initialize` result carries `instructions`, a short form of [the rules](over
 
 The command reads the API address from the config file (`apiUrl`, otherwise `http://127.0.0.1:8787`). It obtains a bearer token in this order:
 
-1. `INBAI_ACCESS_TOKEN`
+1. `INBAI_ACCESS_TOKEN`, an access token or an agent key, sent unchanged
 2. `INBAI_CLIENT_ID` and `INBAI_CLIENT_SECRET`, exchanged at `POST /oauth/token`
 3. `INBAI_OPERATOR_TOKEN`
 4. Stored OAuth client credentials from `inbai login`, exchanged at `POST /oauth/token`
 5. Stored `operatorToken`, written by `inbai init` or `inbai login`
 
-Items 3 and 5 are the operator's token and exist for the operator's own use. An agent's MCP setup is configured with the agent's client id and secret (items 2 or 4), or its access token (item 1). Without them, the command falls back to the operator's credentials, and an agent must not run it that way. If your MCP setup has no client credential of your own, stop and ask the operator for one. See [the rules](overview.md#rules).
+Items 3 and 5 are the operator's token and exist for the operator's own use. An agent's MCP setup is configured with the agent's client id and secret (items 2 or 4), or its access token or agent key (item 1). Without them, the command falls back to the operator's credentials, and an agent must not run it that way. If your MCP setup has no client credential of your own, stop and ask the operator for one. See [the rules](overview.md#rules).
 
 ```sh
 export INBAI_CLIENT_ID='the-id'
@@ -36,7 +36,7 @@ export INBAI_CLIENT_SECRET='the-secret'
 inbai mcp serve
 ```
 
-With a client id and secret, the command renews the access token itself.
+With a client id and secret, the command renews the access token itself. An agent key in `INBAI_ACCESS_TOKEN` needs no renewal.
 
 ## Tools
 
@@ -79,7 +79,7 @@ Tools that return messages put two text blocks in the result. The first says the
 
 ## Example
 
-The operator issued your client credential and your grant. Exchange the credential for an access token as in the [agent overview](overview.md#access-token), then list one inbox:
+The operator issued your client credential and your grant. Exchange the credential for an access token as in the [agent overview](overview.md#access-token), then list one inbox. With an agent key, send the key in place of `$ACCESS_TOKEN`.
 
 ```sh
 curl -s -X POST http://127.0.0.1:8787/mcp \

@@ -27,6 +27,7 @@ var ErrRejected = errors.New("rejected")
 var ErrUnavailable = errors.New("credential store is unavailable")
 
 // Store is the PostgreSQL state a Directory keeps. *store.Postgres implements it.
+// AgentExists is true when a client credential or an agent key names the agent.
 type Store interface {
 	SaveClient(ctx context.Context, id, agent string, hash []byte, operator bool) error
 	Client(ctx context.Context, id string) (agent string, hash []byte, operator bool, ok bool, err error)
@@ -34,10 +35,11 @@ type Store interface {
 	SuspendAgent(ctx context.Context, agent string) error
 	ResumeAgent(ctx context.Context, agent string) error
 	AgentSuspended(ctx context.Context, agent string) (bool, error)
+	KeyStore
 }
 
-// Directory issues client credentials and verifies access tokens.
-// A token names the caller. It does not authorize an inbox.
+// Directory issues client credentials and agent keys and verifies access tokens and keys.
+// A token or a key names the caller. It does not authorize an inbox.
 type Directory struct {
 	key      []byte
 	audience string
@@ -74,7 +76,8 @@ func NewDirectory(key []byte, audience string) *Directory {
 	}
 }
 
-// SetDB stores client credentials and suspensions in PostgreSQL.
+// SetDB stores client credentials, agent keys, and suspensions in PostgreSQL.
+// Without it the directory issues and accepts no agent key.
 func (d *Directory) SetDB(db Store) {
 	d.db = db
 }
@@ -145,8 +148,8 @@ func (d *Directory) Exchange(id, secret string) (string, int, error) {
 	return token, int(tokenTTL.Seconds()), nil
 }
 
-// Suspend stops an agent from exchanging a secret or using an existing token.
-// found is false when no credential names the agent. Nothing is stored then.
+// Suspend stops an agent from exchanging a secret or using an existing token or key.
+// found is false when no client credential or agent key names the agent. Nothing is stored then.
 // The suspension is stored when err is nil and found is true.
 func (d *Directory) Suspend(agent string) (found bool, err error) {
 	if d.db != nil {

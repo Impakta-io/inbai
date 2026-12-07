@@ -104,6 +104,17 @@ CREATE TABLE IF NOT EXISTS agent_suspension (
     agent text PRIMARY KEY,
     workspace_id text NOT NULL DEFAULT 'default'
 );
+CREATE TABLE IF NOT EXISTS agent_key (
+    id text PRIMARY KEY,
+    agent text NOT NULL,
+    key_hash bytea NOT NULL UNIQUE,
+    label text NOT NULL DEFAULT '',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    last_used_at timestamptz,
+    revoked_at timestamptz,
+    workspace_id text NOT NULL DEFAULT 'default'
+);
+CREATE INDEX IF NOT EXISTS agent_key_agent ON agent_key (agent);
 CREATE TABLE IF NOT EXISTS audit_event (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     at timestamptz NOT NULL DEFAULT now(),
@@ -188,6 +199,7 @@ var workspaceTables = []string{
 	"bulk_job",
 	"agent_credential",
 	"agent_suspension",
+	"agent_key",
 	"audit_event",
 	"retention_policy",
 	"sender_allowlist",
@@ -1029,7 +1041,26 @@ func readGrants(ctx context.Context, tx pgx.Tx, snap *Snapshot) error {
 		return err
 	}
 	rows.Close()
-	return nil
+	rows, err = tx.Query(ctx, `SELECT `+agentKeyColumns+`, key_hash FROM agent_key ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var row KeyRow
+		var lastUsed, revoked *time.Time
+		if err := rows.Scan(&row.ID, &row.Agent, &row.Label, &row.Created, &lastUsed, &revoked, &row.Hash); err != nil {
+			return err
+		}
+		if lastUsed != nil {
+			row.LastUsed = *lastUsed
+		}
+		if revoked != nil {
+			row.Revoked = *revoked
+		}
+		snap.Keys = append(snap.Keys, row)
+	}
+	return rows.Err()
 }
 
 func readAudit(ctx context.Context, tx pgx.Tx, snap *Snapshot) error {
@@ -1099,10 +1130,12 @@ func writeRetention(ctx context.Context, tx pgx.Tx, snap Snapshot) error {
 }
 
 func writeGrants(ctx context.Context, tx pgx.Tx, snap Snapshot) error {
-	if snap.Grants == nil && snap.Quotas == nil && snap.Idempotency == nil && snap.Jobs == nil && snap.Clients == nil && snap.Suspensions == nil {
+	if snap.Grants == nil && snap.Quotas == nil && snap.Idempotency == nil && snap.Jobs == nil && snap.Clients == nil && snap.Suspensions == nil && snap.Keys == nil {
 		return nil
 	}
-	if _, err := tx.Exec(ctx, `TRUNCATE access_grant, quota_counter, idempotency, bulk_job, agent_credential, agent_suspension`); err != nil {
+	// agent_key is replaced with the other credentials, so a file written before keys existed
+	// restores no key rather than keeping keys its suspensions know nothing about.
+	if _, err := tx.Exec(ctx, `TRUNCATE access_grant, quota_counter, idempotency, bulk_job, agent_credential, agent_suspension, agent_key`); err != nil {
 		return err
 	}
 	for _, row := range snap.Grants {
@@ -1145,6 +1178,19 @@ func writeGrants(ctx context.Context, tx pgx.Tx, snap Snapshot) error {
 	}
 	for _, agent := range snap.Suspensions {
 		if _, err := tx.Exec(ctx, `INSERT INTO agent_suspension (agent) VALUES ($1)`, agent); err != nil {
+			return err
+		}
+	}
+	for _, row := range snap.Keys {
+		var lastUsed, revoked any
+		if !row.LastUsed.IsZero() {
+			lastUsed = row.LastUsed
+		}
+		if !row.Revoked.IsZero() {
+			revoked = row.Revoked
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO agent_key (id, agent, key_hash, label, created_at, last_used_at, revoked_at) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+			row.ID, row.Agent, row.Hash, row.Label, row.Created, lastUsed, revoked); err != nil {
 			return err
 		}
 	}
