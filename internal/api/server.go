@@ -76,6 +76,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/agents/{name}/keys", s.createAgentKey)
 	mux.HandleFunc("GET /v1/agents/{name}/keys", s.listAgentKeys)
 	mux.HandleFunc("DELETE /v1/keys/{id}", s.revokeAgentKey)
+	mux.HandleFunc("GET /v1/connections", s.listConnections)
+	mux.HandleFunc("DELETE /v1/connections/{id}", s.revokeConnection)
 	mux.HandleFunc("POST /v1/grants", s.createGrant)
 	mux.HandleFunc("DELETE /v1/grants/{agent}/{inbox}/{permission}", s.revokeGrant)
 	mux.HandleFunc("GET /v1/audit", s.audit)
@@ -155,7 +157,15 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (service.C
 		}
 		return service.Caller{Agent: agent, Key: keyID}, true
 	}
-	subject, operator, err := s.Directory.Verify(got)
+	// A token from sign-in names the MCP URL as its audience: it is accepted on /mcp only.
+	var subject string
+	var operator bool
+	var err error
+	if r.URL.Path == "/mcp" {
+		subject, operator, err = s.Directory.VerifyMCP(r.Context(), got)
+	} else {
+		subject, operator, err = s.Directory.Verify(got)
+	}
 	if errors.Is(err, auth.ErrUnavailable) {
 		writeProblem(w, http.StatusServiceUnavailable, "Credential store unavailable", "suspension state could not be read; retry the request")
 		return service.Caller{}, false
@@ -184,10 +194,10 @@ func (s *Server) writeUnauthorized(w http.ResponseWriter, r *http.Request) {
 		"An agent with a connect code gets an agent key with POST "+s.issuer()+"/v1/register")
 }
 
-// tokenBodyLimit bounds the /oauth/token form. A client_credentials request is
-// a grant type, a client id, and a secret. The route is read before the caller
-// is authenticated.
-const tokenBodyLimit = 4 << 10
+// tokenBodyLimit bounds the /oauth/token form. The largest request is an authorization code
+// exchange: a code, a client id URL, a redirect URI, a verifier, and a resource. The route is
+// read before the caller is authenticated.
+const tokenBodyLimit = 8 << 10
 
 func (s *Server) oauthToken(w http.ResponseWriter, r *http.Request) {
 	if s.Directory == nil {
@@ -204,6 +214,11 @@ func (s *Server) oauthToken(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		http.Error(w, `{"error":"invalid_request"}`, http.StatusBadRequest)
+		return
+	}
+	switch r.PostForm.Get("grant_type") {
+	case "authorization_code", "refresh_token":
+		s.signInToken(w, r)
 		return
 	}
 	id, secret, ok := r.BasicAuth()
@@ -224,6 +239,7 @@ func (s *Server) oauthToken(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"error":"invalid_client"}`))
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"access_token": token,
 		"token_type":   "bearer",
@@ -247,6 +263,8 @@ func (s *Server) authorizationMetadata(w http.ResponseWriter, r *http.Request) {
 		body["response_types_supported"] = []string{"code"}
 		body["code_challenge_methods_supported"] = []string{"S256"}
 		body["authorization_response_iss_parameter_supported"] = true
+		body["grant_types_supported"] = []string{"client_credentials", "authorization_code", "refresh_token"}
+		body["token_endpoint_auth_methods_supported"] = []string{"client_secret_basic", "client_secret_post", "none"}
 	}
 	writeJSON(w, http.StatusOK, body)
 }

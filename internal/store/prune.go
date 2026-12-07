@@ -33,6 +33,9 @@ type Pruned struct {
 	Deliveries int64
 	Events     int64
 	Quotas     int64
+	// SignIn counts sign-in rows: authorization codes, refresh tokens, connections, and
+	// registered clients.
+	SignIn int64
 }
 
 // Pruner deletes rows that are no longer needed.
@@ -48,13 +51,27 @@ const (
 	// quotaGrace keeps a counter this long after its window ends, so a replica whose
 	// clock runs a little behind still finds the count it is adding to.
 	quotaGrace = time.Hour
+	// codeKeep keeps an authorization code this long after it expired. A code lives a
+	// minute, so a second use within the hour is still found and revokes its connection.
+	codeKeep = time.Hour
+	// replacedKeep keeps a refresh token this long after a newer one replaced it, so a
+	// stolen copy presented in that time is recognised and revokes its connection.
+	replacedKeep = 7 * 24 * time.Hour
+	// revokedKeep keeps a revoked connection this long, so the operator can still list it.
+	revokedKeep = 30 * 24 * time.Hour
+	// unusedClientKeep keeps a registered client that no sign-in used this long.
+	unusedClientKeep = 24 * time.Hour
+	// idleClientKeep keeps a registered client with no connection that is not revoked this
+	// long after its last sign-in.
+	idleClientKeep = 30 * 24 * time.Hour
 )
 
 // Prune deletes, in batches: finished and failed jobs, finished webhook deliveries,
 // events older than keep.Events that no delivery row names, and send counters whose
 // day or minute has passed. Counter keys end in a UTC day (2006-01-02) or minute
 // (2006-01-02T15:04) after a newline, as internal/service writes them. A counter
-// with any other key is kept.
+// with any other key is kept. It also deletes the sign-in rows that are no longer needed;
+// see pruneSignIn.
 func (p *Postgres) Prune(ctx context.Context, now time.Time, keep Retention) (Pruned, error) {
 	var out Pruned
 	var err error
@@ -101,7 +118,45 @@ DELETE FROM quota_counter WHERE bucket IN (
     WHERE (bucket ~ '\n\d{4}-\d{2}-\d{2}$' AND right(bucket, 10) COLLATE "C" < $1)
        OR (bucket ~ '\n\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$' AND right(bucket, 16) COLLATE "C" < $2)
     LIMIT $3)`, cutoff.Format(time.DateOnly), cutoff.Format("2006-01-02T15:04"))
+	if err != nil {
+		return out, err
+	}
+	out.SignIn, err = p.pruneSignIn(ctx, now)
 	return out, err
+}
+
+// pruneSignIn deletes authorization codes an hour after they expired, refresh tokens that
+// expired or were replaced over seven days ago, connections revoked over 30 days ago, and
+// registered clients that no sign-in used within a day of registering or that have no
+// connection that is not revoked and were last used over 30 days ago.
+func (p *Postgres) pruneSignIn(ctx context.Context, now time.Time) (int64, error) {
+	steps := []struct {
+		query string
+		args  []any
+	}{
+		{`DELETE FROM oauth_code WHERE code_hash IN (
+    SELECT code_hash FROM oauth_code WHERE expires_at < $1 LIMIT $2)`, []any{now.Add(-codeKeep)}},
+		{`DELETE FROM oauth_refresh WHERE token_hash IN (
+    SELECT token_hash FROM oauth_refresh WHERE expires_at < $1 OR replaced_at < $2 LIMIT $3)`, []any{now, now.Add(-replacedKeep)}},
+		{`DELETE FROM oauth_connection WHERE id IN (
+    SELECT id FROM oauth_connection WHERE revoked_at < $1 LIMIT $2)`, []any{now.Add(-revokedKeep)}},
+		{`DELETE FROM oauth_client WHERE client_id IN (
+    SELECT client_id FROM oauth_client WHERE last_used_at IS NULL AND created_at < $1 LIMIT $2)`, []any{now.Add(-unusedClientKeep)}},
+		{`DELETE FROM oauth_client WHERE client_id IN (
+    SELECT client.client_id FROM oauth_client AS client
+    WHERE client.last_used_at < $1
+      AND NOT EXISTS (SELECT 1 FROM oauth_connection AS conn WHERE conn.client_id = client.client_id AND conn.revoked_at IS NULL)
+    LIMIT $2)`, []any{now.Add(-idleClientKeep)}},
+	}
+	var total int64
+	for _, step := range steps {
+		n, err := p.pruneBatches(ctx, step.query, step.args...)
+		total += n
+		if err != nil {
+			return total, err
+		}
+	}
+	return total, nil
 }
 
 // pruneBatches runs a DELETE whose last parameter is the batch size until a batch

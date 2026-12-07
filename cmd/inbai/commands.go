@@ -20,13 +20,12 @@ var program = &cli.Program{
 		{Title: "Setup", Names: []string{"init", "doctor", "domain"}},
 		{Title: "Inboxes", Names: []string{"inbox create", "inbox list", "inbox delete", "inbox generate", "inbox allowlist", "inbox quota"}},
 		{Title: "Mail", Names: []string{"message send", "message list", "message get", "message reply", "message delete", "message attachment"}},
-		{Title: "Agents and access", Names: []string{"agent create", "agent list", "agent grant", "agent revoke", "agent suspend", "agent resume", "agent key", "connect-code", "login", "mcp serve"}},
+		{Title: "Agents and access", Names: []string{"agent create", "agent list", "agent grant", "agent revoke", "agent suspend", "agent resume", "agent key", "connect-code", "connection", "login", "mcp serve"}},
 		{Title: "Server data", Names: []string{"retention", "backup", "restore", "audit"}},
 		{Title: "Other", Names: []string{"version", "help"}},
 	},
 	Footer: `Configuration:
-  inbai/config.json in the user config directory ($XDG_CONFIG_HOME or ~/.config
-  on Linux, ~/Library/Application Support on macOS, %AppData% on Windows), or
+  inbai/config.json in the user config directory (docs/guides/install.md), or
   --config. Credentials, first set wins: INBAI_OPERATOR_TOKEN;
   INBAI_CLIENT_ID with INBAI_CLIENT_SECRET; inbai login; config operatorToken.
 `,
@@ -403,6 +402,32 @@ var commands = []cli.Command{
 		Run: func(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
 			return connectCodeCmd("limit", args, stdout, stderr, getenv)
 		},
+	},
+	{
+		Name:    "connection",
+		Summary: "List and revoke the sign-ins of hosted MCP clients",
+		Description: "A hosted MCP client signs in at /oauth/authorize with the connect code. The sign-in registers a new agent " +
+			"and makes a connection, which ties that client to that agent. Revoking a connection stops the client's refresh " +
+			"token and its access tokens; the agent and its inboxes stay. Suspending the agent also stops it. " +
+			"Connections need PostgreSQL.",
+	},
+	{
+		Name:    "connection list",
+		Summary: "List connections, revoked ones included",
+		Usage:   []string{"inbai connection list [--agent name] [--limit n] [--cursor token] [--config path] [--json]"},
+		Description: "CLIENT is the host the sign-in page named for the client. LAST USED is the last code exchange or refresh. " +
+			"A line that starts with next is the cursor for the next page.",
+		Examples: []string{"inbai connection list", "inbai connection list --agent agent-7k2m9x4q1d8f"},
+		Run:      connectionList,
+	},
+	{
+		Name:        "connection revoke",
+		Summary:     "Revoke a connection by its id",
+		Usage:       []string{"inbai connection revoke [--config path] [--json] <connection-id>"},
+		Description: "The client's next refresh and its next call on /mcp are refused. A revoked connection is listed for 30 days.",
+		Examples:    []string{"inbai connection revoke <connection-id>"},
+		Positional:  true,
+		Run:         connectionRevoke,
 	},
 	{
 		Name:    "login",

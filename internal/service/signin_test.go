@@ -26,7 +26,7 @@ func openSignInEnv(t *testing.T) (registerEnv, *pgxpool.Pool) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	if _, err := pool.Exec(context.Background(), `TRUNCATE oauth_connection, oauth_code, oauth_client, agent_key`); err != nil {
+	if _, err := pool.Exec(context.Background(), `TRUNCATE oauth_connection, oauth_code, oauth_refresh, oauth_client, agent_key`); err != nil {
 		t.Fatal(err)
 	}
 	return env, pool

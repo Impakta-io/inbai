@@ -172,6 +172,12 @@ type Snapshot struct {
 	// the agent limit, and the count of refused codes. A file written before connect codes
 	// has none, and the restore leaves the server's connect code as it is.
 	ConnectCode *ConnectCodeRow `json:"connectCode,omitempty"`
+	// OAuthClients are the clients that registered at POST /oauth/register, and Connections
+	// the sign-ins, revoked ones included. They are replaced with Clients and Keys. A backup
+	// holds no authorization code and no refresh token, and a restore deletes them, so every
+	// client that signed in signs in again.
+	OAuthClients []OAuthClient `json:"oauthClients"`
+	Connections  []Connection  `json:"connections"`
 	// EventSequence is the last event id handed out. Pruning can remove the newest events of
 	// an idle server, so a restore starts new ids after this, never below a consumer's cursor.
 	// An older file has none and the restore uses the highest event id in the file.
@@ -401,6 +407,26 @@ func (s Snapshot) check() error {
 		}
 		seenRegistrations[reg.Agent] = struct{}{}
 	}
+	seenOAuth := map[string]struct{}{}
+	for _, client := range s.OAuthClients {
+		if client.ID == "" || len(client.RedirectURIs) == 0 || client.Created.IsZero() {
+			return fmt.Errorf("oauth client %s is incomplete", client.ID)
+		}
+		if _, dup := seenOAuth[client.ID]; dup {
+			return fmt.Errorf("oauth client %s is duplicated", client.ID)
+		}
+		seenOAuth[client.ID] = struct{}{}
+	}
+	seenConnections := map[string]struct{}{}
+	for _, conn := range s.Connections {
+		if conn.ID == "" || conn.Agent == "" || conn.ClientID == "" || conn.ClientHost == "" || conn.Created.IsZero() {
+			return fmt.Errorf("connection %s is incomplete", conn.ID)
+		}
+		if _, dup := seenConnections[conn.ID]; dup {
+			return fmt.Errorf("connection %s is duplicated", conn.ID)
+		}
+		seenConnections[conn.ID] = struct{}{}
+	}
 	if code := s.ConnectCode; code != nil {
 		if (len(code.Hash) != 0 && len(code.Hash) != 32) || code.AgentLimit < 0 || code.Failures < 0 {
 			return fmt.Errorf("connect code is incomplete")
@@ -455,6 +481,8 @@ func emptySnapshot() Snapshot {
 		Suspensions:   []string{},
 		Keys:          []KeyRow{},
 		Registrations: []RegisteredAgent{},
+		OAuthClients:  []OAuthClient{},
+		Connections:   []Connection{},
 		Audits:        []AuditRow{},
 		Retention:     []RetentionRow{},
 		Allowlists:    []AllowlistRow{},

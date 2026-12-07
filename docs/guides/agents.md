@@ -147,7 +147,26 @@ The client then sends the person to `GET /oauth/authorize`, the sign-in page. Th
 
 A correct connect code registers a new agent, as `POST /v1/register` does: a generated id, `inbox:create` on `*`, and the inbox limit in force. Its label is the client's host, such as `claude.ai`. It gets no agent key. The sign-in also creates a connection, which ties that client to that agent, and the person is sent back to the client with an authorization code that is single use and lives 60 seconds. Each sign-in is a new agent with its own inboxes. A wrong code shows the page again and is counted and audited as for `POST /v1/register`, with no lockout. At the agent limit the page says so. The audit log records `agent.register` and `connection.create` with the new agent as the actor.
 
+The client exchanges the authorization code at `POST /oauth/token` for an access token and a refresh token. The access token lives ten minutes and works on `/mcp` only: on `/v1/*` it is `401`. It names the agent, never the operator. The refresh token lives 90 days and is replaced at each refresh, so a client that keeps working stays signed in, and one unused for 90 days signs in again. The server keeps only the SHA-256 hash of a code or a refresh token.
+
+A code presented a second time, or a refresh token presented again more than 30 seconds after it was replaced, revokes the connection. Within those 30 seconds it is refused and the connection stays, so a client that lost an answer and retries keeps working. Either way the client then signs in again. The audit log records `connection.revoke` with the agent as the actor and the reason.
+
+`inbai connection list`, or `GET /v1/connections`, lists connections with their id, agent, client host, creation time, last use, and revocation time. `--agent` keeps one agent's connections. `inbai connection revoke <connection-id>`, or `DELETE /v1/connections/{id}`, revokes one. The client's next call on `/mcp` is `401` and its next refresh is refused; the agent and its inboxes stay. The audit log records `connection.revoke` with the operator as the actor. Suspending the agent stops all its connections on their next call, and resuming it lets them back. Both routes are operator only.
+
+The hourly prune deletes an authorization code an hour after it expired, a refresh token when it expired or seven days after it was replaced, a revoked connection 30 days after it was revoked, a registered client that no sign-in used within a day, and a registered client whose connections are all revoked 30 days after its last sign-in.
+
 Sign-in needs PostgreSQL, the Stalwart mail backend, and `INBAI_PUBLIC_URL` set to an `https` URL, or `http` on a loopback host. Without them the page says that sign-in is not available, and the metadata does not offer it.
+
+## Connect Claude or ChatGPT by URL
+
+This has not been tested against the real Claude or ChatGPT clients yet. It follows their published requirements, and the tests run a client written to those requirements against a local server.
+
+1. Run `inbaid` with PostgreSQL and Stalwart behind a reverse proxy with a certificate, as `inbai init --public` sets up. The proxy forwards `/mcp`, `/v1/*`, `/oauth/*`, `/.well-known/*`, and `/healthz`, and does not redirect `/mcp`. The public URL, `publicUrl` in `config.json` or `INBAI_PUBLIC_URL`, is the URL people reach, such as `https://api.example.com`.
+2. Run `inbai connect-code rotate` and keep the code it prints.
+3. In the client, add a custom connector or MCP server with the URL `https://api.example.com/mcp`. Leave the client id and secret fields empty.
+4. The client opens the sign-in page. Check that the page names the client you expect, such as `claude.ai` or `chatgpt.com`, enter the connect code, and continue.
+
+Claude sends the person back to `https://claude.ai/api/mcp/auth_callback`, and ChatGPT to `https://chatgpt.com/connector_platform_oauth_redirect`. To accept only those two clients, set `INBAI_OAUTH_REDIRECT_HOSTS=claude.ai,chatgpt.com`. Each connection is a new agent labelled with the client's host. `inbai agent list` and `inbai connection list` show it. Removing the connector in the client does not tell the server: revoke the connection with `inbai connection revoke`.
 
 ## An agent's MCP setup
 

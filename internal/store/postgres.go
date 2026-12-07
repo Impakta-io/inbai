@@ -166,6 +166,15 @@ CREATE TABLE IF NOT EXISTS oauth_code (
     used_at timestamptz,
     workspace_id text NOT NULL DEFAULT 'default'
 );
+CREATE TABLE IF NOT EXISTS oauth_refresh (
+    token_hash bytea PRIMARY KEY,
+    connection_id text NOT NULL,
+    issued_at timestamptz NOT NULL,
+    expires_at timestamptz NOT NULL,
+    replaced_at timestamptz,
+    workspace_id text NOT NULL DEFAULT 'default'
+);
+CREATE INDEX IF NOT EXISTS oauth_refresh_connection ON oauth_refresh (connection_id);
 CREATE TABLE IF NOT EXISTS audit_event (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     at timestamptz NOT NULL DEFAULT now(),
@@ -256,6 +265,7 @@ var workspaceTables = []string{
 	"oauth_client",
 	"oauth_connection",
 	"oauth_code",
+	"oauth_refresh",
 	"audit_event",
 	"retention_policy",
 	"sender_allowlist",
@@ -882,6 +892,9 @@ func (p *Postgres) Export(ctx context.Context) (Snapshot, error) {
 	if err := readRegistrations(ctx, tx, &snap); err != nil {
 		return Snapshot{}, err
 	}
+	if err := readSignIn(ctx, tx, &snap); err != nil {
+		return Snapshot{}, err
+	}
 	if err := readQueue(ctx, tx, &snap); err != nil {
 		return Snapshot{}, err
 	}
@@ -957,6 +970,9 @@ func (p *Postgres) Import(ctx context.Context, snap Snapshot) error {
 		return err
 	}
 	if err := writeRegistrations(ctx, tx, snap); err != nil {
+		return err
+	}
+	if err := writeSignIn(ctx, tx, snap); err != nil {
 		return err
 	}
 	if err := writeQueue(ctx, tx, snap); err != nil {
@@ -1192,13 +1208,14 @@ func writeRetention(ctx context.Context, tx pgx.Tx, snap Snapshot) error {
 }
 
 func writeGrants(ctx context.Context, tx pgx.Tx, snap Snapshot) error {
-	if snap.Grants == nil && snap.Quotas == nil && snap.Idempotency == nil && snap.Jobs == nil && snap.Clients == nil && snap.Suspensions == nil && snap.Keys == nil && snap.Registrations == nil {
+	if snap.Grants == nil && snap.Quotas == nil && snap.Idempotency == nil && snap.Jobs == nil && snap.Clients == nil && snap.Suspensions == nil && snap.Keys == nil && snap.Registrations == nil && snap.OAuthClients == nil && snap.Connections == nil {
 		return nil
 	}
-	// agent_key and registered_agent are replaced with the other credentials, so a file written
-	// before keys or registrations existed restores none rather than keeping rows its grants and
-	// suspensions know nothing about.
-	if _, err := tx.Exec(ctx, `TRUNCATE access_grant, quota_counter, idempotency, bulk_job, agent_credential, agent_suspension, agent_key, registered_agent`); err != nil {
+	// agent_key, registered_agent, and the sign-in tables are replaced with the other
+	// credentials, so a file written before they existed restores none rather than keeping rows
+	// its grants and suspensions know nothing about. Authorization codes and refresh tokens are
+	// never in a file.
+	if _, err := tx.Exec(ctx, `TRUNCATE access_grant, quota_counter, idempotency, bulk_job, agent_credential, agent_suspension, agent_key, registered_agent, oauth_client, oauth_connection, oauth_code, oauth_refresh`); err != nil {
 		return err
 	}
 	for _, row := range snap.Grants {

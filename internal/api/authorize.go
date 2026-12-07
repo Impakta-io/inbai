@@ -210,7 +210,7 @@ func (s *Server) checkAuthorize(w http.ResponseWriter, r *http.Request, values u
 	case req.get("code_challenge_method") != "S256":
 		s.redirectError(w, r, checked, "invalid_request", "PKCE is required: send code_challenge with code_challenge_method S256")
 		return checkedAuthorize{}, false
-	case !pkceValue(req.get("code_challenge")):
+	case !auth.ValidPKCE(req.get("code_challenge")):
 		s.redirectError(w, r, checked, "invalid_request", "code_challenge must be 43 to 128 characters of A-Z, a-z, 0-9, and -._~")
 		return checkedAuthorize{}, false
 	case !s.mcpResource(req.get("resource")):
@@ -224,22 +224,6 @@ func (s *Server) checkAuthorize(w http.ResponseWriter, r *http.Request, values u
 // URL. An absent resource means that URL. One trailing slash is allowed.
 func (s *Server) mcpResource(resource string) bool {
 	return resource == "" || strings.TrimSuffix(resource, "/") == s.issuer()+"/mcp"
-}
-
-// pkceValue reports whether value is a PKCE code challenge or verifier: 43 to 128 characters
-// of the unreserved set, RFC 7636 section 4.1.
-func pkceValue(value string) bool {
-	if len(value) < 43 || len(value) > 128 {
-		return false
-	}
-	for _, r := range value {
-		letter := r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z'
-		digit := r >= '0' && r <= '9'
-		if !letter && !digit && !strings.ContainsRune("-._~", r) {
-			return false
-		}
-	}
-	return true
 }
 
 // redirectTo sends the person to the checked redirect URI with params, and with state and iss.

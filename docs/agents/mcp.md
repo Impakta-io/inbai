@@ -4,6 +4,8 @@ Status: current — `inbaid` serves the mail and inbox tools over Streamable HTT
 
 `inbaid` serves MCP at `POST /mcp`. The transport has no protocol session and never sets `MCP-Session-Id`: each request is one JSON-RPC message, or a batch under `2025-03-26`, and the response is `application/json`. `GET /mcp` is `405`. A client that already holds an access token or an [agent key](overview.md#agent-key) sends it as `Authorization: Bearer`. A key suits a client that is configured with one fixed header, because it does not expire. A missing or rejected token or key is `401`, with `WWW-Authenticate` pointing at `/.well-known/oauth-protected-resource/mcp` and a `detail` that names `POST /v1/register`, where an agent with a [connect code](overview.md#register-with-a-connect-code) gets a key. If the server cannot read the key or whether the agent is suspended, the answer is `503`, as on REST.
 
+A hosted client such as Claude or ChatGPT is given the URL alone and signs in. It reads the protected-resource metadata the `401` names, then the authorization server metadata, registers or names its metadata document, sends the person to the sign-in page, and exchanges the authorization code at `POST /oauth/token`, as described in [REST](rest.md#sign-in-clients). Its access token works on `/mcp` only, and it renews it with its refresh token. Once the operator revokes its connection or suspends its agent, the next call is `401`.
+
 ## Protocol revisions
 
 The server speaks revisions `2025-11-25`, `2025-06-18`, and `2025-03-26`, on both transports. `initialize` answers with the revision the client asked for when it is one of these, and otherwise with `2025-11-25`. The client then decides whether it can continue.

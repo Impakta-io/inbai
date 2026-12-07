@@ -17,6 +17,9 @@ info:
     An agent key starts with inbai_ak_ and is accepted wherever an access token is, on /v1 and /mcp.
     It names an agent and never an operator. A bearer value with that prefix that is not a key,
     a revoked key, or a key whose agent is suspended is 401. Agent keys need PostgreSQL.
+    An access token from sign-in (grant types authorization_code and refresh_token) names the MCP URL as
+    its audience and is accepted on /mcp only; on /v1 it is 401. On /mcp it is 401 when its connection is
+    revoked or its agent is suspended. It never names an operator.
     An access token or a key is 503 when the server cannot read it or whether its agent is suspended.
     A request without a valid bearer is 401. The detail names POST /v1/register, where an agent with a
     connect code gets an agent key. Its WWW-Authenticate header names the protected resource metadata:
@@ -29,7 +32,21 @@ paths:
   /oauth/token:
     post:
       operationId: oauthToken
-      summary: Exchange a client id and secret for an access token.
+      summary: Get an access token with a client secret, an authorization code, or a refresh token.
+      description: |
+        client_credentials exchanges a client id and secret, sent with HTTP Basic or in the form. The token's
+        audience is the public URL and it works on /v1 and /mcp.
+        authorization_code and refresh_token are the sign-in grants for public clients, which authenticate
+        with none and send client_id in the form. They are 400 unsupported_grant_type when the server does not
+        offer sign-in. The access token they issue names the MCP URL as its audience, works on /mcp only, and
+        lives ten minutes. Each answer also has a new refresh_token, which lives 90 days.
+        An authorization code is single use and lives 60 seconds. The request must name the client and
+        redirect_uri the authorization request named, and code_verifier must be the PKCE S256 verifier of its
+        code_challenge. A code presented a second time revokes the connection it made.
+        A refresh token is replaced by the one in the answer. The replaced token presented again within 30
+        seconds is refused, and after that it revokes its connection.
+        resource, when sent, is the public URL with /mcp, else 400 invalid_target. Every refused code or
+        refresh token is 400 invalid_grant. Answers carry Cache-Control no-store.
       security: []
       requestBody:
         required: true
@@ -37,14 +54,29 @@ paths:
           application/x-www-form-urlencoded:
             schema:
               type: object
-              required: [grant_type, client_id, client_secret]
+              required: [grant_type]
               properties:
                 grant_type:
                   type: string
-                  const: client_credentials
+                  enum: [client_credentials, authorization_code, refresh_token]
                 client_id:
                   type: string
                 client_secret:
+                  type: string
+                  description: client_credentials only.
+                code:
+                  type: string
+                  description: authorization_code only.
+                redirect_uri:
+                  type: string
+                  description: authorization_code only.
+                code_verifier:
+                  type: string
+                  description: authorization_code only.
+                refresh_token:
+                  type: string
+                  description: refresh_token only.
+                resource:
                   type: string
       responses:
         "200":
@@ -62,10 +94,25 @@ paths:
                     const: bearer
                   expires_in:
                     type: integer
+                  refresh_token:
+                    type: string
+                    description: Sign-in grants only. inbai_rt_ and 43 base64url characters.
+        "400":
+          description: invalid_request, invalid_grant, invalid_target, or unsupported_grant_type
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
         "401":
           description: Invalid client
         "413":
-          description: The form is larger than 4 KiB
+          description: The form is larger than 8 KiB
+        "503":
+          description: The sign-in state could not be read; retry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
   /oauth/register:
     post:
       operationId: registerOAuthClient
@@ -165,7 +212,8 @@ paths:
         RFC 8414. Every URL starts with the server's public URL, never with the request's Host header.
         When the server offers sign-in, the metadata also has authorization_endpoint, registration_endpoint,
         client_id_metadata_document_supported, code_challenge_methods_supported S256, and
-        authorization_response_iss_parameter_supported, and response_types_supported is code. A server
+        authorization_response_iss_parameter_supported, response_types_supported is code, grant_types_supported
+        adds authorization_code and refresh_token, and token_endpoint_auth_methods_supported adds none. A server
         offers sign-in when it has PostgreSQL and the Stalwart mail backend and its public URL is https or
         http on a loopback host. Otherwise response_types_supported is empty.
       security: []
@@ -677,6 +725,67 @@ paths:
           description: Revoked
         "400":
           $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "501":
+          $ref: "#/components/responses/Problem"
+  /v1/connections:
+    get:
+      operationId: listConnections
+      summary: List the connections sign-in made, revoked ones included, in id order.
+      description: |
+        Operator only. A connection ties one MCP client to the agent its sign-in registered.
+        501 when inbaid runs without PostgreSQL.
+      parameters:
+        - name: agent
+          in: query
+          required: false
+          description: Only this agent's connections.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/PageCursor"
+      responses:
+        "200":
+          description: Connections
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [connections]
+                properties:
+                  connections:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Connection"
+                  next:
+                    type: string
+                    description: Cursor for the next page. Absent on the last page.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "501":
+          $ref: "#/components/responses/Problem"
+  /v1/connections/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    delete:
+      operationId: revokeConnection
+      summary: Revoke a connection. Its next refresh and its next call on /mcp are 401 or invalid_grant.
+      description: |
+        Operator only. The refresh tokens of the connection are deleted. The agent, its inboxes, and its other
+        connections stay. A connection that is already revoked is still a success. The audit log records
+        connection.revoke with the connection id and the client host.
+      responses:
+        "204":
+          description: Revoked
         "403":
           $ref: "#/components/responses/Problem"
         "404":
@@ -1610,6 +1719,33 @@ components:
           type: string
           format: date-time
           description: Absent when the key is not revoked.
+    Connection:
+      type: object
+      required: [id, agent, clientId, clientHost, createdAt]
+      properties:
+        id:
+          type: string
+          description: conn- and 12 characters. Not secret.
+        agent:
+          type: string
+          description: The agent the sign-in registered.
+        clientId:
+          type: string
+          description: The client's metadata document URL, or the id POST /oauth/register gave it.
+        clientHost:
+          type: string
+          description: The host the sign-in page named for the client.
+        createdAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: string
+          format: date-time
+          description: The last code exchange or refresh. Absent before the first.
+        revokedAt:
+          type: string
+          format: date-time
+          description: Absent when the connection is not revoked.
     NewAgentKey:
       allOf:
         - $ref: "#/components/schemas/AgentKey"

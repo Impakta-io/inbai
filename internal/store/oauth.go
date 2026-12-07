@@ -176,3 +176,296 @@ func (p *Postgres) ConnectionByID(ctx context.Context, id string) (Connection, b
 	}
 	return conn, true, nil
 }
+
+// RefreshToken is a refresh token by its SHA-256 hash, issued for one connection.
+type RefreshToken struct {
+	Hash       []byte
+	Connection string
+	Issued     time.Time
+	Expires    time.Time
+}
+
+// GrantAction is what RedeemCode and RotateRefresh do with the row they found.
+type GrantAction int
+
+const (
+	// GrantRefuse changes nothing more. A code stays used.
+	GrantRefuse GrantAction = iota
+	// GrantIssue stores the next refresh token and marks the connection used. RotateRefresh
+	// also marks the presented token replaced.
+	GrantIssue
+	// GrantRevoke revokes the connection and deletes its refresh tokens.
+	GrantRevoke
+)
+
+// CodeState is an authorization code as RedeemCode found it, with its connection. Used is
+// when the code was used before this call, zero on its first use. Connection is zero when
+// the connection is gone. Suspended is whether the connection's agent is suspended.
+type CodeState struct {
+	Code       AuthCode
+	Used       time.Time
+	Connection Connection
+	Suspended  bool
+}
+
+// RefreshState is a refresh token as RotateRefresh found it, with its connection.
+type RefreshState struct {
+	Connection Connection
+	Expires    time.Time
+	Replaced   time.Time
+	Suspended  bool
+}
+
+// RedeemCode marks the authorization code with hash used, in the statement that reads it, and
+// passes what it found to decide. The answer is carried out in the same transaction: on
+// GrantIssue next is stored for the code's connection; on GrantRevoke the connection is
+// revoked. found is false when no code has the hash; decide is not called then. The code
+// stays used whatever decide answers. next.Issued is the time of the call.
+func (p *Postgres) RedeemCode(ctx context.Context, hash []byte, next RefreshToken, decide func(CodeState) GrantAction) (state CodeState, action GrantAction, found bool, err error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return CodeState{}, GrantRefuse, false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var used *time.Time
+	code := &state.Code
+	// The CTE locks the row, so a second redemption waits for the first and then reads the
+	// used_at the first one wrote.
+	err = tx.QueryRow(ctx, `
+WITH found AS (SELECT code_hash, used_at FROM oauth_code WHERE code_hash = $1 FOR UPDATE)
+UPDATE oauth_code AS code SET used_at = COALESCE(code.used_at, $2)
+FROM found WHERE code.code_hash = found.code_hash
+RETURNING code.code_hash, code.client_id, code.redirect_uri, code.code_challenge, code.resource, code.agent, code.connection_id, code.expires_at, found.used_at`,
+		hash, next.Issued).Scan(&code.Hash, &code.ClientID, &code.RedirectURI, &code.Challenge, &code.Resource, &code.Agent, &code.Connection, &code.Expires, &used)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return CodeState{}, GrantRefuse, false, nil
+	}
+	if err != nil {
+		return CodeState{}, GrantRefuse, false, err
+	}
+	if used != nil {
+		state.Used = *used
+	}
+	if state.Connection, state.Suspended, err = lockConnection(ctx, tx, code.Connection); err != nil {
+		return CodeState{}, GrantRefuse, false, err
+	}
+	action = decide(state)
+	if err := applyGrant(ctx, tx, action, code.Connection, nil, next); err != nil {
+		return CodeState{}, GrantRefuse, false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return CodeState{}, GrantRefuse, false, err
+	}
+	return state, action, true, nil
+}
+
+// RotateRefresh finds the refresh token with hash and its connection, under a lock, and passes
+// them to decide. On GrantIssue the token is marked replaced and next is stored for the same
+// connection; on GrantRevoke the connection is revoked. found is false when no refresh token
+// has the hash; decide is not called then. next.Issued is the time of the call.
+func (p *Postgres) RotateRefresh(ctx context.Context, hash []byte, next RefreshToken, decide func(RefreshState) GrantAction) (state RefreshState, action GrantAction, found bool, err error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return RefreshState{}, GrantRefuse, false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var connection string
+	var replaced *time.Time
+	err = tx.QueryRow(ctx, `SELECT connection_id, expires_at, replaced_at FROM oauth_refresh WHERE token_hash = $1 FOR UPDATE`, hash).
+		Scan(&connection, &state.Expires, &replaced)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return RefreshState{}, GrantRefuse, false, nil
+	}
+	if err != nil {
+		return RefreshState{}, GrantRefuse, false, err
+	}
+	if replaced != nil {
+		state.Replaced = *replaced
+	}
+	if state.Connection, state.Suspended, err = lockConnection(ctx, tx, connection); err != nil {
+		return RefreshState{}, GrantRefuse, false, err
+	}
+	action = decide(state)
+	if err := applyGrant(ctx, tx, action, connection, hash, next); err != nil {
+		return RefreshState{}, GrantRefuse, false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return RefreshState{}, GrantRefuse, false, err
+	}
+	return state, action, true, nil
+}
+
+// lockConnection reads a connection under a lock, and whether its agent is suspended. A
+// connection that is gone is the zero Connection.
+func lockConnection(ctx context.Context, tx pgx.Tx, id string) (Connection, bool, error) {
+	var conn Connection
+	var suspended bool
+	var lastUsed, revoked *time.Time
+	err := tx.QueryRow(ctx, `
+SELECT c.id, c.agent, c.client_id, c.client_host, c.created_at, c.last_used_at, c.revoked_at,
+       EXISTS (SELECT 1 FROM agent_suspension AS s WHERE s.agent = c.agent)
+FROM oauth_connection AS c WHERE c.id = $1 FOR UPDATE OF c`, id).
+		Scan(&conn.ID, &conn.Agent, &conn.ClientID, &conn.ClientHost, &conn.Created, &lastUsed, &revoked, &suspended)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Connection{}, false, nil
+	}
+	if err != nil {
+		return Connection{}, false, err
+	}
+	if lastUsed != nil {
+		conn.LastUsed = *lastUsed
+	}
+	if revoked != nil {
+		conn.Revoked = *revoked
+	}
+	return conn, suspended, nil
+}
+
+// applyGrant carries out a GrantAction for connection. replaced is the refresh token the
+// request presented, or nil for a code. next.Issued is the time of the action.
+func applyGrant(ctx context.Context, tx pgx.Tx, action GrantAction, connection string, replaced []byte, next RefreshToken) error {
+	switch action {
+	case GrantIssue:
+		if replaced != nil {
+			if _, err := tx.Exec(ctx, `UPDATE oauth_refresh SET replaced_at = $2 WHERE token_hash = $1`, replaced, next.Issued); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO oauth_refresh (token_hash, connection_id, issued_at, expires_at) VALUES ($1, $2, $3, $4)`,
+			next.Hash, connection, next.Issued, next.Expires); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE oauth_connection SET last_used_at = $2 WHERE id = $1`, connection, next.Issued)
+		return err
+	case GrantRevoke:
+		_, err := revokeConnection(ctx, tx, connection, next.Issued)
+		return err
+	}
+	return nil
+}
+
+// revokeConnection sets revoked_at on a connection that is not revoked and deletes its
+// refresh tokens. changed is false when the connection was already revoked or is gone.
+func revokeConnection(ctx context.Context, tx pgx.Tx, id string, at time.Time) (changed bool, err error) {
+	tag, err := tx.Exec(ctx, `UPDATE oauth_connection SET revoked_at = $2 WHERE id = $1 AND revoked_at IS NULL`, id, at)
+	if err != nil {
+		return false, err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM oauth_refresh WHERE connection_id = $1`, id); err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// ConnectionActive reports, in one query, whether the connection exists for agent, is not
+// revoked, and its agent is not suspended.
+func (p *Postgres) ConnectionActive(ctx context.Context, id, agent string) (bool, error) {
+	var active bool
+	err := p.pool.QueryRow(ctx, `
+SELECT EXISTS (
+    SELECT 1 FROM oauth_connection AS c
+    WHERE c.id = $1 AND c.agent = $2 AND c.revoked_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM agent_suspension AS s WHERE s.agent = c.agent))`, id, agent).Scan(&active)
+	return active, err
+}
+
+// Connections returns up to limit connections with an id after after, in id order, revoked
+// ones included. agent, when not empty, keeps the connections of that agent only.
+func (p *Postgres) Connections(ctx context.Context, agent, after string, limit int) ([]Connection, error) {
+	rows, err := p.pool.Query(ctx, `
+SELECT `+connectionColumns+` FROM oauth_connection
+WHERE ($1 = '' OR agent = $1) AND id > $2
+ORDER BY id LIMIT $3`, agent, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Connection, error) {
+		var conn Connection
+		err := scanConnection(row, &conn)
+		return conn, err
+	})
+}
+
+// RevokeConnection revokes a connection at at and deletes its refresh tokens, so its next
+// refresh and its next access token are refused. found is false when no connection has the
+// id. A connection that is already revoked is found and keeps its first revocation time.
+func (p *Postgres) RevokeConnection(ctx context.Context, id string, at time.Time) (conn Connection, found bool, err error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return Connection{}, false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := revokeConnection(ctx, tx, id, at); err != nil {
+		return Connection{}, false, err
+	}
+	err = scanConnection(tx.QueryRow(ctx, `SELECT `+connectionColumns+` FROM oauth_connection WHERE id = $1`, id), &conn)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Connection{}, false, nil
+	}
+	if err != nil {
+		return Connection{}, false, err
+	}
+	return conn, true, tx.Commit(ctx)
+}
+
+// readSignIn adds the registered clients and the connections to a backup. Authorization codes
+// and refresh tokens stay out of it.
+func readSignIn(ctx context.Context, tx pgx.Tx, snap *Snapshot) error {
+	rows, err := tx.Query(ctx, `SELECT `+oauthClientColumns+` FROM oauth_client ORDER BY client_id`)
+	if err != nil {
+		return err
+	}
+	clients, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (OAuthClient, error) {
+		var client OAuthClient
+		err := scanOAuthClient(row, &client)
+		return client, err
+	})
+	if err != nil {
+		return err
+	}
+	snap.OAuthClients = append(snap.OAuthClients, clients...)
+	rows, err = tx.Query(ctx, `SELECT `+connectionColumns+` FROM oauth_connection ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	conns, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Connection, error) {
+		var conn Connection
+		err := scanConnection(row, &conn)
+		return conn, err
+	})
+	if err != nil {
+		return err
+	}
+	snap.Connections = append(snap.Connections, conns...)
+	return nil
+}
+
+// writeSignIn restores the registered clients and the connections, which writeGrants emptied
+// with the other credentials.
+func writeSignIn(ctx context.Context, tx pgx.Tx, snap Snapshot) error {
+	for _, client := range snap.OAuthClients {
+		raw, err := json.Marshal(client.RedirectURIs)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO oauth_client (client_id, redirect_uris, client_name, created_at, last_used_at) VALUES ($1, $2, $3, $4, $5)`,
+			client.ID, raw, client.Name, client.Created, optionalTime(client.LastUsed)); err != nil {
+			return err
+		}
+	}
+	for _, conn := range snap.Connections {
+		if _, err := tx.Exec(ctx, `INSERT INTO oauth_connection (`+connectionColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+			conn.ID, conn.Agent, conn.ClientID, conn.ClientHost, conn.Created, optionalTime(conn.LastUsed), optionalTime(conn.Revoked)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// optionalTime is nil for the zero time, so the column stays NULL.
+func optionalTime(at time.Time) any {
+	if at.IsZero() {
+		return nil
+	}
+	return at
+}
