@@ -21,7 +21,7 @@ import (
 )
 
 // oauthTables are the tables sign-in reads and writes, emptied before each test.
-const oauthTables = `registered_agent, connect_code, agent_key, agent_credential, agent_suspension, access_grant, audit_event, idempotency, inbox_cursor, quota_counter, oauth_client, oauth_connection, oauth_code, oauth_refresh`
+const oauthTables = `registered_agent, connect_code, agent_key, agent_credential, agent_suspension, access_grant, audit_event, idempotency, inbox_cursor, quota_counter, oauth_client, oauth_connection, oauth_code, oauth_refresh, reconnect_code`
 
 // openSignInDB opens the test database under the lock the other database tests take and
 // empties the tables sign-in reads. It returns the store and a connection for checks.

@@ -135,6 +135,9 @@ func TestExistingRowsGainTheWorkspace(t *testing.T) {
 		}}); err != nil {
 		t.Fatal(err)
 	}
+	if err := db.IssueReconnectCode(ctx, "agent-x", []byte("reconnect-hash"), time.Now().UTC().Add(time.Minute), "operator", "agent.reconnect.issue"); err != nil {
+		t.Fatal(err)
+	}
 	issue := func(CodeState) GrantAction { return GrantIssue }
 	next := RefreshToken{Hash: []byte("refresh-hash"), Issued: time.Now().UTC(), Expires: time.Now().UTC().Add(time.Hour)}
 	if _, _, found, err := db.RedeemCode(ctx, []byte("auth-code-hash"), next, issue); err != nil || !found {

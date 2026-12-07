@@ -43,6 +43,7 @@ Operator CLI for inbAI, self-hosted email for AI agents.
 | [`inbai agent revoke`](#inbai-agent-revoke) | Revoke one permission from an agent |
 | [`inbai agent suspend`](#inbai-agent-suspend) | Stop an agent from getting or using tokens and keys |
 | [`inbai agent resume`](#inbai-agent-resume) | Let a suspended agent get and use tokens and keys again |
+| [`inbai agent reconnect`](#inbai-agent-reconnect) | Print a code that adds a key or connection to an agent |
 | [`inbai agent key`](#inbai-agent-key) | Issue, list, and revoke an agent's keys |
 | [`inbai agent key create`](#inbai-agent-key-create) | Issue a key for an agent and print it once |
 | [`inbai agent key list`](#inbai-agent-key-list) | List an agent's keys without the keys themselves |
@@ -866,6 +867,33 @@ Examples:
 inbai agent resume ada
 ```
 
+### inbai agent reconnect
+
+Print a code that adds a key or connection to an agent.
+
+```text
+inbai agent reconnect [--config path] [--json] <agent>
+```
+
+Entered where the connect code goes, at POST /v1/register or on the sign-in page, the code gives this agent a new agent key or a new connection, with its inboxes, and creates no agent. It works once, for 15 minutes. A new code for the agent replaces an unused earlier one. It works while registration is off and at the agent limit. A suspended agent gets no code. The agent's other keys and connections keep working.
+
+Flags:
+
+```text
+  -config string
+    	config file
+  -json
+    	print JSON
+```
+
+Flags go before arguments. Flag parsing stops at the first argument.
+
+Examples:
+
+```sh
+inbai agent reconnect agent-7k2m9x4q1d8f
+```
+
 ### inbai agent key
 
 Issue, list, and revoke an agent's keys.
@@ -1094,7 +1122,7 @@ inbai connect-code limit 0
 
 List and revoke the sign-ins of hosted MCP clients.
 
-A hosted MCP client signs in at /oauth/authorize with the connect code. The sign-in registers a new agent and makes a connection, which ties that client to that agent. Revoking a connection stops the client's refresh token and its access tokens; the agent and its inboxes stay. Suspending the agent also stops it. Connections need PostgreSQL.
+A hosted MCP client signs in at /oauth/authorize with the connect code, which registers a new agent, or with a code from agent reconnect, which signs in as an existing agent. The sign-in makes a connection, which ties that client to that agent. Revoking a connection stops the client's refresh token and its access tokens; the agent and its inboxes stay. Suspending the agent also stops it. Connections need PostgreSQL.
 
 Run `inbai help connection <command>` for one of its subcommands.
 

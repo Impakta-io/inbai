@@ -35,6 +35,19 @@ type apiAgent struct {
 	InboxesOwned int        `json:"inboxesOwned"`
 }
 
+// apiReconnectCode is a reconnect code as POST /v1/agents/{name}/reconnect returns it, once.
+type apiReconnectCode struct {
+	Agent     string    `json:"agent"`
+	Code      string    `json:"code"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+func (c apiClient) reconnectAgent(ctx context.Context, agent string) (apiReconnectCode, error) {
+	var out apiReconnectCode
+	_, err := c.call(ctx, http.MethodPost, "/v1/agents/"+pathSegment(agent)+"/reconnect", map[string]string{}, &out)
+	return out, err
+}
+
 func (c apiClient) connectCode(ctx context.Context, method, path string, in any) (apiConnectCode, error) {
 	var out apiConnectCode
 	_, err := c.call(ctx, method, path, in, &out)
@@ -149,6 +162,38 @@ func printConnectState(stdout io.Writer, state apiConnectCode) {
 		writef(stdout, "Registered agents: %d of %d\n", state.Agents, state.AgentLimit)
 	}
 	writef(stdout, "Refused codes: %d\n", state.Refused)
+}
+
+func agentReconnect(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
+	fs := flag.NewFlagSet("agent reconnect", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	configPath := fs.String("config", "", "config file")
+	asJSON := fs.Bool("json", false, "print JSON")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() != 1 {
+		writef(stderr, "usage: inbai agent reconnect [--config path] [--json] <agent>\n")
+		return 2
+	}
+	_, _, client, code := openAPI(configPath, stderr, getenv)
+	if code != 0 {
+		return code
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	got, err := client.reconnectAgent(ctx, fs.Arg(0))
+	if err != nil {
+		writef(stderr, "agent reconnect: %s\n", err)
+		return 1
+	}
+	if *asJSON {
+		emit(stdout, true, "", got)
+		return 0
+	}
+	writef(stdout, "Reconnect code for %s, shown once: %s\n", printable(got.Agent), got.Code)
+	writef(stdout, "It works once, until %s. Enter it where the connect code goes.\n", got.ExpiresAt.UTC().Format(time.RFC3339))
+	return 0
 }
 
 func agentList(args []string, stdout, stderr io.Writer, getenv func(string) string) int {

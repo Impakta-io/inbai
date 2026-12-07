@@ -58,6 +58,14 @@ func (p *Postgres) SaveAgentKey(ctx context.Context, key AgentKey, hash []byte, 
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := saveAgentKey(ctx, tx, key, hash, limit); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// saveAgentKey is SaveAgentKey inside tx. The lock it takes is held until tx ends.
+func saveAgentKey(ctx context.Context, tx pgx.Tx, key AgentKey, hash []byte, limit int) error {
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('agent_key'), hashtext($1))`, key.Agent); err != nil {
 		return err
 	}
@@ -68,12 +76,10 @@ func (p *Postgres) SaveAgentKey(ctx context.Context, key AgentKey, hash []byte, 
 	if held >= limit {
 		return ErrKeyLimit
 	}
-	if _, err := tx.Exec(ctx, `
+	_, err := tx.Exec(ctx, `
 INSERT INTO agent_key (id, agent, key_hash, label, created_at) VALUES ($1, $2, $3, $4, $5)`,
-		key.ID, key.Agent, hash, key.Label, key.Created); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+		key.ID, key.Agent, hash, key.Label, key.Created)
+	return err
 }
 
 // AgentKeyByHash returns the key whose hash is hash, revoked or not. ok is false when

@@ -125,6 +125,33 @@ func signInFlow(t *testing.T, authorize, mcpURL, client, connectCode, seed strin
 	return back.Get("code"), verifier
 }
 
+// reconnectCode issues a reconnect code for agent as the operator.
+func reconnectCode(t *testing.T, base, agent string) string {
+	t.Helper()
+	res := operatorJSON(t, base, http.MethodPost, "/v1/agents/"+agent+"/reconnect", "")
+	if res.StatusCode != http.StatusCreated || res.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("reconnect %d %s", res.StatusCode, readBody(t, res))
+	}
+	var got struct {
+		Agent string `json:"agent"`
+		Code  string `json:"code"`
+	}
+	mustJSON(t, res, &got)
+	if got.Agent != agent || len(got.Code) != 19 {
+		t.Fatalf("reconnect %+v", got)
+	}
+	return got.Code
+}
+
+func mustGet(t *testing.T, target string) *http.Response {
+	t.Helper()
+	res, err := browser.Get(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
 func codeForm(client, code, verifier, resource string) url.Values {
 	return url.Values{
 		"grant_type": {"authorization_code"}, "client_id": {client}, "code": {code},
@@ -177,6 +204,8 @@ func TestSignInEndToEnd(t *testing.T) {
 		if status, body := mcpStatus(t, srv.URL, first.Access); status != http.StatusOK || !strings.Contains(body, agent) {
 			t.Fatalf("%s: whoami %d %s", client, status, body)
 		}
+		own := "own-" + string(rune('a'+i))
+		mustSucceed(t, srv.URL, first.Access, "create_inbox", `{"name":"`+own+`"}`)
 		// The token is for /mcp only.
 		if res := agentGet(t, srv.URL, first.Access, "/v1/me"); res.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("%s: a connection token on /v1/me is %d", client, res.StatusCode)
@@ -241,10 +270,44 @@ func TestSignInEndToEnd(t *testing.T) {
 			t.Fatalf("%s: second sign-in %+v", client, third)
 		}
 		secrets = append(secrets, code, verifier, third.Access, third.Refresh)
+		otherBox := "other-" + string(rune('a'+i))
+		mustSucceed(t, srv.URL, third.Access, "create_inbox", `{"name":"`+otherBox+`"}`)
 		// The code again revokes the new connection.
 		expectGrantError(t, postToken(t, tokenURL, codeForm(client, code, verifier, "")), http.StatusBadRequest, "invalid_grant", "code replay")
 		if status, _ := mcpStatus(t, srv.URL, third.Access); status != http.StatusUnauthorized {
 			t.Fatalf("%s: a replayed code left its connection: %d", client, status)
+		}
+
+		// A reconnect code signs the client in as the first agent again, with its inbox.
+		reconnect := reconnectCode(t, srv.URL, agent)
+		code, verifier = signInFlow(t, authorize, mcpURL, client, reconnect, string(rune('m'+i)))
+		again, same := connectionOf(t, conn, client)
+		if same != agent || again == connection {
+			t.Fatalf("%s: the reconnect signed in %s on %s, want %s on a new connection", client, same, again, agent)
+		}
+		back := postToken(t, tokenURL, codeForm(client, code, verifier, mcpURL))
+		if back.Status != http.StatusOK {
+			t.Fatalf("%s: reconnect exchange %+v", client, back)
+		}
+		secrets = append(secrets, reconnect, strings.ReplaceAll(reconnect, "-", ""), code, verifier, back.Access, back.Refresh)
+		listed := mustSucceed(t, srv.URL, back.Access, "list_inboxes", `{}`)
+		if !strings.Contains(listed, "box-"+own) || strings.Contains(listed, otherBox) {
+			t.Fatalf("%s: the reconnected connection lists %s", client, listed)
+		}
+		// The code is used up.
+		_, challenge := pkce("z")
+		form := formOf(t, readBody(t, mustGet(t, authorize+"?"+authorizeQuery(srv.URL, client, challenge, nil).Encode())))
+		form.Set("code", reconnect)
+		res, err := browser.PostForm(authorize, form)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if page := readBody(t, res); res.StatusCode != http.StatusBadRequest || !strings.Contains(page, "That code is not right") {
+			t.Fatalf("%s: a used reconnect code %d %s", client, res.StatusCode, page)
+		}
+		audit := readBody(t, agentGet(t, srv.URL, "operator-token", "/v1/audit"))
+		if !strings.Contains(audit, `"actor":"`+agent+`","action":"agent.reconnect.use","target":"`+agent+` connection `+again+`"`) {
+			t.Fatalf("%s: audit %s", client, audit)
 		}
 	}
 	text := logs.String()

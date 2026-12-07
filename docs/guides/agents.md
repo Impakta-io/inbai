@@ -2,7 +2,7 @@ Status: current
 
 # Agent credentials
 
-This guide is for the operator. It covers issuing a client credential or an agent key to an AI agent, letting agents register themselves with a connect code, granting inboxes, letting an agent create its own, and suspending it. The agent's side, exchanging the credential and calling the API, is in [Agents that use inbAI](../agents/overview.md).
+This guide is for the operator. It covers issuing a client credential or an agent key to an AI agent, letting agents register themselves with a connect code, reconnecting a client to an existing agent, granting inboxes, letting an agent create its own, and suspending it. The agent's side, exchanging the credential and calling the API, is in [Agents that use inbAI](../agents/overview.md).
 
 Every command and route in this guide needs the operator token. Do not give that token to an agent.
 
@@ -128,7 +128,7 @@ A wrong code, and any code while registration is off, is `401`. There is no lock
 
 The audit log records `agent.register` with the new agent as the actor and its label, and `connect-code.rotate`, `connect-code.on`, `connect-code.off`, and `connect-code.limit` with the operator as the actor. It never records a code.
 
-`inbai agent list`, or `GET /v1/agents`, lists every agent with a client credential, a key, or a registration: its id, when it registered, whether it is suspended, how many inboxes it owns, and its label. The command escapes a label that holds a control character. A registered agent is suspended, resumed, granted, and revoked by its id like any other agent. Revoking its key with `inbai agent key revoke` stops it. Registering again with the code makes a new agent with a new id.
+`inbai agent list`, or `GET /v1/agents`, lists every agent with a client credential, a key, or a registration: its id, when it registered, whether it is suspended, how many inboxes it owns, and its label. The command escapes a label that holds a control character. A registered agent is suspended, resumed, granted, and revoked by its id like any other agent. Revoking its key with `inbai agent key revoke` stops it. Registering again with the connect code makes a new agent with a new id. To give the same agent a new key, use a [reconnect code](#reconnect-an-agent).
 
 The names `operator` and `anonymous`, and those that start with `agent-`, are reserved. `inbai agent create` refuses them.
 
@@ -143,9 +143,9 @@ Hosted MCP clients add a server by its URL and sign in in a browser. The decisio
 
 A redirect URI must be `https`, or `http` on `localhost`, `127.0.0.1`, or `[::1]`, and a sign-in sends the person back only to a URI the client listed, compared as the whole string. On a loopback host the port is not compared, because a desktop client picks a free one. `INBAI_OAUTH_REDIRECT_HOSTS` restricts the hosts, for example `INBAI_OAUTH_REDIRECT_HOSTS=claude.ai,chatgpt.com`. A loopback host must then be listed as well.
 
-The client then sends the person to `GET /oauth/authorize`, the sign-in page. The page asks for one thing, the connect code. It names the host of the client's metadata document URL, or says that the client registered with this server, and the host the person will be sent back to. It never shows a name the client chose. A request for an unknown client, or for a redirect URI the client did not list, gets an error page and sends the person nowhere. The client must use PKCE with `S256`.
+The client then sends the person to `GET /oauth/authorize`, the sign-in page. The page asks for one thing, the connect code or a [reconnect code](#reconnect-an-agent). It names the host of the client's metadata document URL, or says that the client registered with this server, and the host the person will be sent back to. It never shows a name the client chose. A request for an unknown client, or for a redirect URI the client did not list, gets an error page and sends the person nowhere. The client must use PKCE with `S256`.
 
-A correct connect code registers a new agent, as `POST /v1/register` does: a generated id, `inbox:create` on `*`, and the inbox limit in force. Its label is the client's host, such as `claude.ai`. It gets no agent key. The sign-in also creates a connection, which ties that client to that agent, and the person is sent back to the client with an authorization code that is single use and lives 60 seconds. Each sign-in is a new agent with its own inboxes. A wrong code shows the page again and is counted and audited as for `POST /v1/register`, with no lockout. At the agent limit the page says so. The audit log records `agent.register` and `connection.create` with the new agent as the actor.
+A correct connect code registers a new agent, as `POST /v1/register` does: a generated id, `inbox:create` on `*`, and the inbox limit in force. Its label is the client's host, such as `claude.ai`. It gets no agent key. The sign-in also creates a connection, which ties that client to that agent, and the person is sent back to the client with an authorization code that is single use and lives 60 seconds. Each sign-in with the connect code is a new agent with its own inboxes. A wrong code shows the page again and is counted and audited as for `POST /v1/register`, with no lockout. At the agent limit the page says so. The audit log records `agent.register` and `connection.create` with the new agent as the actor.
 
 The client exchanges the authorization code at `POST /oauth/token` for an access token and a refresh token. The access token lives ten minutes and works on `/mcp` only: on `/v1/*` it is `401`. It names the agent, never the operator. The refresh token lives 90 days and is replaced at each refresh, so a client that keeps working stays signed in, and one unused for 90 days signs in again. The server keeps only the SHA-256 hash of a code or a refresh token.
 
@@ -166,7 +166,32 @@ This has not been tested against the real Claude or ChatGPT clients yet. It foll
 3. In the client, add a custom connector or MCP server with the URL `https://api.example.com/mcp`. Leave the client id and secret fields empty.
 4. The client opens the sign-in page. Check that the page names the client you expect, such as `claude.ai` or `chatgpt.com`, enter the connect code, and continue.
 
-Claude sends the person back to `https://claude.ai/api/mcp/auth_callback`, and ChatGPT to `https://chatgpt.com/connector_platform_oauth_redirect`. To accept only those two clients, set `INBAI_OAUTH_REDIRECT_HOSTS=claude.ai,chatgpt.com`. Each connection is a new agent labelled with the client's host. `inbai agent list` and `inbai connection list` show it. Removing the connector in the client does not tell the server: revoke the connection with `inbai connection revoke`.
+Claude sends the person back to `https://claude.ai/api/mcp/auth_callback`, and ChatGPT to `https://chatgpt.com/connector_platform_oauth_redirect`. To accept only those two clients, set `INBAI_OAUTH_REDIRECT_HOSTS=claude.ai,chatgpt.com`. Each connection is a new agent labelled with the client's host. `inbai agent list` and `inbai connection list` show it. Removing the connector in the client does not tell the server: revoke the connection with `inbai connection revoke`. To add the connector again as the same agent, enter a reconnect code in step 4.
+
+## Reconnect an agent
+
+The connect code always makes a new agent. When a person removes a connector and adds it again, a client loses its agent key, or a restore deleted a client's refresh token, the next sign-in or registration with the connect code is a new agent without the old agent's inboxes. A reconnect code gives the new key or connection to the existing agent instead.
+
+```sh
+inbai agent reconnect agent-7k2m9x4q1d8f
+```
+
+The command prints the code once. `POST /v1/agents/{name}/reconnect` does the same and answers with `agent`, `code`, and `expiresAt`, with `Cache-Control: no-store`. Give the code to the person who sets up the client. They enter it where the connect code goes:
+
+- At `POST /v1/register` it returns the agent's id and a new agent key for it, labelled `reconnect`. The `label` in the request is ignored.
+- On the sign-in page it creates a connection for the agent.
+
+Either way no agent is created, and the agent keeps its id, grants, and inboxes.
+
+- The code has the connect code's format, works once, and expires 15 minutes after it was made. The server keeps only its SHA-256 hash. A used or expired code is refused like a wrong code, and counted the same way.
+- A new code for the same agent replaces an unused earlier one.
+- It works while registration is off and when the server is at its agent limit, and it adds no agent to the count. It still needs PostgreSQL and the Stalwart mail backend; without them the route answers `503`.
+- A client credential that is not the operator's, an agent key, a registration, or a connection must name the agent. Any other name is `404`.
+- A suspended agent gets no code: the route answers `409`. A code made before a suspension is refused while the agent is suspended.
+- At `POST /v1/register`, an agent that holds ten keys that are not revoked gets `429`. The code stays unused until it expires, so revoke a key and the same code works.
+- The agent's earlier keys and connections keep working. When the old client is gone because a device was lost or a key leaked, revoke them with `inbai agent key revoke` and `inbai connection revoke`.
+
+A reconnect code grants an existing agent's inboxes, so it is more sensitive than the connect code. Give it only to the person who runs that agent's client, over a channel others cannot read. `inbaid` never logs it, and a backup holds none. The audit log records `agent.reconnect.issue` with the operator as the actor and the agent as the target, and `agent.reconnect.use` with the agent as the actor and the key id or connection id it made. It never records the code.
 
 ## An agent's MCP setup
 

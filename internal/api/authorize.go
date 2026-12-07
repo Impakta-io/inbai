@@ -86,17 +86,17 @@ button { margin-top: 1rem; padding: .6rem 1.2rem; font-size: 1rem; }
 <p class="message" role="alert">{{.Message}}</p>
 {{- end}}
 {{- if .Form}}
-<p>{{if .ClientHost}}An app from <strong>{{.ClientHost}}</strong>{{else}}An app that registered with this server{{end}} asks to connect to the inbAI server at <strong>{{.ServerHost}}</strong>. The connection gets an agent of its own, with no access to any other agent's inboxes.</p>
+<p>{{if .ClientHost}}An app from <strong>{{.ClientHost}}</strong>{{else}}An app that registered with this server{{end}} asks to connect to the inbAI server at <strong>{{.ServerHost}}</strong>. With the connect code, the connection gets an agent of its own, with no access to any other agent's inboxes. With a reconnect code, it gets back the agent the code was made for.</p>
 <p>When you connect, you are sent back to <strong>{{.RedirectHost}}</strong>.</p>
 <form method="post" action="{{.Action}}">
 {{- range .Fields}}
 <input type="hidden" name="{{.Name}}" value="{{.Value}}">
 {{- end}}
-<label for="code">Connect code</label>
+<label for="code">Connect code or reconnect code</label>
 <input id="code" name="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="64" required autofocus>
 <button type="submit">Connect</button>
 </form>
-<p class="note">The person who runs this server gives out the connect code. Enter it only if you started this connection yourself.</p>
+<p class="note">The person who runs this server gives out both codes. Enter one only if you started this connection yourself.</p>
 {{- end}}
 </main>
 </body>

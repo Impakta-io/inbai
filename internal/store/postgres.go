@@ -175,6 +175,14 @@ CREATE TABLE IF NOT EXISTS oauth_refresh (
     workspace_id text NOT NULL DEFAULT 'default'
 );
 CREATE INDEX IF NOT EXISTS oauth_refresh_connection ON oauth_refresh (connection_id);
+CREATE TABLE IF NOT EXISTS reconnect_code (
+    code_hash bytea PRIMARY KEY,
+    agent text NOT NULL,
+    expires_at timestamptz NOT NULL,
+    used_at timestamptz,
+    workspace_id text NOT NULL DEFAULT 'default'
+);
+CREATE INDEX IF NOT EXISTS reconnect_code_agent ON reconnect_code (agent);
 CREATE TABLE IF NOT EXISTS audit_event (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     at timestamptz NOT NULL DEFAULT now(),
@@ -266,6 +274,7 @@ var workspaceTables = []string{
 	"oauth_connection",
 	"oauth_code",
 	"oauth_refresh",
+	"reconnect_code",
 	"audit_event",
 	"retention_policy",
 	"sender_allowlist",
@@ -1213,9 +1222,9 @@ func writeGrants(ctx context.Context, tx pgx.Tx, snap Snapshot) error {
 	}
 	// agent_key, registered_agent, and the sign-in tables are replaced with the other
 	// credentials, so a file written before they existed restores none rather than keeping rows
-	// its grants and suspensions know nothing about. Authorization codes and refresh tokens are
-	// never in a file.
-	if _, err := tx.Exec(ctx, `TRUNCATE access_grant, quota_counter, idempotency, bulk_job, agent_credential, agent_suspension, agent_key, registered_agent, oauth_client, oauth_connection, oauth_code, oauth_refresh`); err != nil {
+	// its grants and suspensions know nothing about. Authorization codes, refresh tokens, and
+	// reconnect codes are never in a file.
+	if _, err := tx.Exec(ctx, `TRUNCATE access_grant, quota_counter, idempotency, bulk_job, agent_credential, agent_suspension, agent_key, registered_agent, oauth_client, oauth_connection, oauth_code, oauth_refresh, reconnect_code`); err != nil {
 		return err
 	}
 	for _, row := range snap.Grants {

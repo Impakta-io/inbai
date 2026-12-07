@@ -70,7 +70,7 @@ func TestTopHelpListsEveryCommand(t *testing.T) {
 		}
 	}
 	lines := strings.Split(strings.TrimSuffix(want, "\n"), "\n")
-	if len(lines) > 50 {
+	if len(lines) > 52 {
 		t.Fatalf("top help has %d lines", len(lines))
 	}
 	for _, line := range lines {

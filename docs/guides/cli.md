@@ -116,6 +116,8 @@ Delivery to another server still depends on the DNS records from `domain add` an
 
 `inbai agent key create ada` issues an agent key for a client that cannot exchange a secret and prints it once. `--label` adds display text. `inbai agent key list ada` prints each key's id, creation time, last use, state, and label, never the key. `inbai agent key revoke <key-id>` revokes one key; the next request with it is refused. An agent holds at most ten keys that are not revoked. The key commands need `inbaid` to have a database and use the operator token. The REST equivalents, and how to hand the credential to an agent without giving it the operator token, are in [Agent credentials](agents.md).
 
+`inbai agent reconnect <agent>` prints a reconnect code once. Entered where the connect code goes, it gives that existing agent a new key or connection and makes no agent. It works once, for 15 minutes, also while registration is off. `--json` prints the API response. The command uses the operator token and needs what registration needs. When to use it is in [Agent credentials](agents.md#reconnect-an-agent).
+
 `inbai agent list` prints each agent's id, registration time, state, number of owned inboxes, and label, one per line. It lists agents with a client credential, a key, or a registration, and leaves out the operator. A label or id with a control character is printed quoted and escaped. `--limit` and `--cursor` page the list, and a line that starts with `next` is the cursor to pass back. It needs `inbaid` to have a database. `inbai agent create` refuses the names `operator` and those that start with `agent-`, which registration uses.
 
 ## connect-code

@@ -59,21 +59,31 @@ func (d *Directory) IssueKey(agent, label string, limit int) (store.AgentKey, st
 	if d.db == nil {
 		return store.AgentKey{}, "", ErrNoKeyStore
 	}
-	secret, err := randomToken(keyBytes)
+	record, key, hash, err := NewAgentKey(agent, label, d.now().UTC())
 	if err != nil {
 		return store.AgentKey{}, "", err
 	}
-	id, err := randomToken(12)
-	if err != nil {
-		return store.AgentKey{}, "", err
-	}
-	key := KeyPrefix + secret
-	sum := sha256.Sum256([]byte(key))
-	record := store.AgentKey{ID: id, Agent: agent, Label: label, Created: d.now().UTC()}
-	if err := d.db.SaveAgentKey(context.Background(), record, sum[:], limit); err != nil {
+	if err := d.db.SaveAgentKey(context.Background(), record, hash, limit); err != nil {
 		return store.AgentKey{}, "", err
 	}
 	return record, key, nil
+}
+
+// NewAgentKey makes an agent key for agent without storing it: its record, the key, and the
+// SHA-256 hash that is stored in its place. IssueKey stores one at once. A reconnect stores
+// one in the transaction that uses its code.
+func NewAgentKey(agent, label string, created time.Time) (store.AgentKey, string, []byte, error) {
+	secret, err := randomToken(keyBytes)
+	if err != nil {
+		return store.AgentKey{}, "", nil, err
+	}
+	id, err := randomToken(12)
+	if err != nil {
+		return store.AgentKey{}, "", nil, err
+	}
+	key := KeyPrefix + secret
+	sum := sha256.Sum256([]byte(key))
+	return store.AgentKey{ID: id, Agent: agent, Label: label, Created: created}, key, sum[:], nil
 }
 
 // VerifyKey looks an agent key up by its hash and returns the agent it names and the key's

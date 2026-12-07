@@ -73,6 +73,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /v1/connect-code/limit", s.setAgentLimit)
 	mux.HandleFunc("POST /v1/agents/{name}/suspend", s.suspendAgent)
 	mux.HandleFunc("POST /v1/agents/{name}/resume", s.resumeAgent)
+	mux.HandleFunc("POST /v1/agents/{name}/reconnect", s.reconnectAgent)
 	mux.HandleFunc("POST /v1/agents/{name}/keys", s.createAgentKey)
 	mux.HandleFunc("GET /v1/agents/{name}/keys", s.listAgentKeys)
 	mux.HandleFunc("DELETE /v1/keys/{id}", s.revokeAgentKey)

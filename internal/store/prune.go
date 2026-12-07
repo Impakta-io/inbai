@@ -33,8 +33,8 @@ type Pruned struct {
 	Deliveries int64
 	Events     int64
 	Quotas     int64
-	// SignIn counts sign-in rows: authorization codes, refresh tokens, connections, and
-	// registered clients.
+	// SignIn counts sign-in rows: authorization codes, refresh tokens, connections,
+	// registered clients, and reconnect codes.
 	SignIn int64
 }
 
@@ -126,11 +126,12 @@ DELETE FROM quota_counter WHERE bucket IN (
 }
 
 // pruneSignIn deletes authorization codes an hour after they expired, refresh tokens that
-// expired or were replaced over seven days ago, connections revoked over 30 days ago, and
+// expired or were replaced over seven days ago, connections revoked over 30 days ago,
 // registered clients that no sign-in used within a day of registering or that have no
-// connection that is not revoked and were last used over 30 days ago. It skips rows another
-// transaction holds, so it never waits on a sign-in grant and cannot take part in a deadlock
-// with one; a skipped row goes in a later prune.
+// connection that is not revoked and were last used over 30 days ago, and reconnect codes
+// that expired or were used. It skips rows another transaction holds, so it never waits on a
+// sign-in grant and cannot take part in a deadlock with one; a skipped row goes in a later
+// prune.
 func (p *Postgres) pruneSignIn(ctx context.Context, now time.Time) (int64, error) {
 	steps := []struct {
 		query string
@@ -149,6 +150,8 @@ func (p *Postgres) pruneSignIn(ctx context.Context, now time.Time) (int64, error
     WHERE client.last_used_at < $1
       AND NOT EXISTS (SELECT 1 FROM oauth_connection AS conn WHERE conn.client_id = client.client_id AND conn.revoked_at IS NULL)
     LIMIT $2 FOR UPDATE OF client SKIP LOCKED)`, []any{now.Add(-idleClientKeep)}},
+		{`DELETE FROM reconnect_code WHERE code_hash IN (
+    SELECT code_hash FROM reconnect_code WHERE expires_at < $1 OR used_at IS NOT NULL LIMIT $2 FOR UPDATE SKIP LOCKED)`, []any{now}},
 	}
 	var total int64
 	for _, step := range steps {

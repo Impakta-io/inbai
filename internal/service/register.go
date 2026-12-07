@@ -28,6 +28,9 @@ const MaxLabel = 60
 // registeredKeyLabel is the label of the agent key a registration issues.
 const registeredKeyLabel = "registration"
 
+// reconnectKeyLabel is the label of the agent key a reconnect code issues.
+const reconnectKeyLabel = "reconnect"
+
 // refusedActor is the audit actor for a refused connect code. The caller is not known.
 const refusedActor = "anonymous"
 
@@ -35,8 +38,9 @@ const refusedActor = "anonymous"
 // of two 60-bit ids is not expected, so more than one attempt means something is wrong.
 const nameAttempts = 3
 
-// ErrUnauthorized is returned when a presented connect code is wrong, or registration is off.
-// The two are not told apart.
+// ErrUnauthorized is returned when a presented connect code is wrong, or registration is off,
+// and when a reconnect code is wrong, used, expired, or its agent is suspended. None of these
+// is told apart.
 var ErrUnauthorized = errors.New("the connect code is wrong or registration is off")
 
 // ErrRegistrationUnavailable is returned when this server cannot register agents: it has no
@@ -80,6 +84,8 @@ const (
 	codeRefused codeKind = iota
 	// codeConnect is the server's connect code. It registers a new agent.
 	codeConnect
+	// codeReconnect is a reconnect code. It adds a key or a connection to an existing agent.
+	codeReconnect
 )
 
 // codeMatch is a checked code: its kind, and the hash of the code as it was presented.
@@ -88,25 +94,60 @@ type codeMatch struct {
 	hash []byte
 }
 
-// checkCode is the one place a presented code is checked. It hashes the code, reads the
-// stored code in one query that does not depend on the code, compares the hashes in
-// constant time, and only then decides. A wrong code and the right code while registration
-// is off take the same path: both are counted as refused and are ErrUnauthorized. A
-// refusal writes an audit row at most once a minute. See store.ConnectFailure.
+// checkCode is the one place a presented code is checked. It hashes the code, then reads the
+// connect code and looks the hash up among the reconnect codes in one query whose shape does
+// not depend on the code. It compares the connect code hash in constant time, and only then
+// decides. A wrong code, the right connect code while registration is off, and a reconnect
+// code that is used, expired, or whose agent is suspended take the same path: each is counted
+// as refused and is ErrUnauthorized. A refusal writes an audit row at most once a minute. See
+// store.ConnectFailure. A reconnect code works while registration is off: the operator issued
+// it for one agent.
 func (s *Service) checkCode(ctx context.Context, code string) (codeMatch, error) {
 	hash := auth.HashConnectCode(code)
-	state, err := s.db.ConnectState(ctx)
+	found, err := s.db.LookupCode(ctx, hash, s.now().UTC())
 	if err != nil {
 		return codeMatch{}, err
 	}
-	same := auth.SameCodeHash(hash, state.Hash)
-	if same && state.Enabled {
+	same := auth.SameCodeHash(hash, found.Connect.Hash)
+	switch {
+	case same && found.Connect.Enabled:
 		return codeMatch{kind: codeConnect, hash: hash}, nil
+	case found.Reconnect:
+		return codeMatch{kind: codeReconnect, hash: hash}, nil
 	}
+	s.countRefusal(ctx)
+	return codeMatch{kind: codeRefused, hash: hash}, ErrUnauthorized
+}
+
+// countRefusal counts one refused code, and writes its audit row when it is the first this minute.
+func (s *Service) countRefusal(ctx context.Context) {
 	if _, err := s.db.ConnectFailure(context.WithoutCancel(ctx), s.now(), refusedActor, "connect-code.refused"); err != nil {
 		s.logger().Warn("a refused connect code was not counted", "error", err.Error())
 	}
-	return codeMatch{kind: codeRefused, hash: hash}, ErrUnauthorized
+}
+
+// useReconnect uses a reconnect code that checkCode accepted, and returns its agent. A code
+// that another use took first, that expired since the check, or whose agent was suspended
+// since then is counted and is ErrUnauthorized, as checkCode refuses it. An agent at its key
+// limit is errKeyLimit, and the code stays unused.
+func (s *Service) useReconnect(ctx context.Context, use store.ReconnectUse) (string, error) {
+	agent, err := s.db.UseReconnectCode(ctx, use)
+	switch {
+	case errors.Is(err, store.ErrReconnectRefused):
+		s.countRefusal(ctx)
+		return "", ErrUnauthorized
+	case errors.Is(err, store.ErrKeyLimit):
+		return "", errKeyLimit{}
+	}
+	return agent, err
+}
+
+// recordReconnect writes the agent.reconnect.use audit row. made says what the use made, such
+// as "key" and its id. A failure to write is logged.
+func (s *Service) recordReconnect(ctx context.Context, agent, made string) {
+	if err := s.record(context.WithoutCancel(ctx), Caller{Agent: agent}, "agent.reconnect.use", agent+" "+made); err != nil {
+		s.logger().Warn("an agent reconnected, but its audit row was not written", "agent", agent, "error", err.Error())
+	}
 }
 
 // Registered is what a registration returns, once. Key is the agent key.
@@ -123,6 +164,11 @@ type Registered struct {
 // agent key, which is returned once. The audit row names the agent and its label, never
 // the code or the key.
 //
+// A reconnect code in place of the connect code registers no agent. It issues an agent key,
+// labelled reconnect, to the code's agent and returns that agent; a valid label is ignored. It works
+// while registration is off and at the agent limit. An agent that holds MaxAgentKeys keys is
+// ErrQuota, and the code stays unused. The audit row is agent.reconnect.use with the key id.
+//
 // A wrong code, or any code while registration is off, is ErrUnauthorized. A server that
 // registered as many agents as its limit is ErrForbidden. A server that cannot register is
 // ErrRegistrationUnavailable.
@@ -138,7 +184,11 @@ func (s *Service) Register(ctx context.Context, keys AgentKeys, code, label stri
 	if err != nil {
 		return Registered{}, err
 	}
-	if match.kind != codeConnect {
+	switch match.kind {
+	case codeConnect:
+	case codeReconnect:
+		return s.reconnectKey(ctx, match.hash)
+	default:
 		return Registered{}, ErrUnauthorized
 	}
 	agent, err := s.registerAgent(ctx, match.hash, label, nil)
@@ -160,6 +210,21 @@ func (s *Service) Register(ctx context.Context, keys AgentKeys, code, label stri
 	if err := s.record(context.WithoutCancel(ctx), Caller{Agent: agent}, "agent.register", target); err != nil {
 		s.logger().Warn("an agent registered, but its audit row was not written", "agent", agent, "error", err.Error())
 	}
+	return Registered{Agent: agent, KeyID: record.ID, Key: key}, nil
+}
+
+// reconnectKey uses a reconnect code to issue an agent key to the code's agent.
+func (s *Service) reconnectKey(ctx context.Context, hash []byte) (Registered, error) {
+	now := s.now().UTC()
+	record, key, keyHash, err := auth.NewAgentKey("", reconnectKeyLabel, now)
+	if err != nil {
+		return Registered{}, err
+	}
+	agent, err := s.useReconnect(ctx, store.ReconnectUse{Hash: hash, At: now, Key: &record, KeyHash: keyHash, KeyLimit: MaxAgentKeys})
+	if err != nil {
+		return Registered{}, err
+	}
+	s.recordReconnect(ctx, agent, "key "+record.ID)
 	return Registered{Agent: agent, KeyID: record.ID, Key: key}, nil
 }
 
@@ -218,6 +283,11 @@ type SignedIn struct {
 // authorization code bound to the request that lives auth.AuthorizationCodeTTL. No agent key
 // is issued. The audit log records agent.register and connection.create, never a code.
 //
+// A reconnect code in place of the connect code registers no agent. It creates the connection
+// and the authorization code for the code's agent, in the transaction that uses the code. It
+// works while registration is off and at the agent limit. The audit log records
+// agent.reconnect.use and connection.create.
+//
 // A wrong code, and any code while registration is off, is ErrUnauthorized and is counted as
 // Register counts it. A server at its agent limit is ErrForbidden. A server that cannot
 // register is ErrRegistrationUnavailable.
@@ -229,14 +299,8 @@ func (s *Service) SignIn(ctx context.Context, code string, req SignInRequest) (S
 	if err != nil {
 		return SignedIn{}, err
 	}
-	switch match.kind {
-	case codeConnect:
-	default:
+	if match.kind != codeConnect && match.kind != codeReconnect {
 		return SignedIn{}, ErrUnauthorized
-	}
-	label, err := registrationLabel(truncateRunes(req.ClientHost, MaxLabel))
-	if err != nil {
-		return SignedIn{}, err
 	}
 	connection, err := auth.NewConnectionID()
 	if err != nil {
@@ -247,21 +311,33 @@ func (s *Service) SignIn(ctx context.Context, code string, req SignInRequest) (S
 		return SignedIn{}, err
 	}
 	now := s.now().UTC()
-	agent, err := s.registerAgent(ctx, match.hash, label, &store.SignIn{
+	sign := &store.SignIn{
 		Connection: store.Connection{ID: connection, ClientID: req.ClientID, ClientHost: req.ClientHost, Created: now},
 		Code: store.AuthCode{
 			Hash: hash, ClientID: req.ClientID, RedirectURI: req.RedirectURI, Challenge: req.Challenge,
 			Resource: req.Resource, Expires: now.Add(auth.AuthorizationCodeTTL),
 		},
-	})
-	if err != nil {
-		return SignedIn{}, err
 	}
 	audit := context.WithoutCancel(ctx)
-	caller := Caller{Agent: agent}
-	if err := s.record(audit, caller, "agent.register", agent+" "+strconv.Quote(label)); err != nil {
-		s.logger().Warn("an agent signed in, but its audit row was not written", "agent", agent, "error", err.Error())
+	var agent string
+	if match.kind == codeReconnect {
+		if agent, err = s.useReconnect(ctx, store.ReconnectUse{Hash: match.hash, At: now, SignIn: sign}); err != nil {
+			return SignedIn{}, err
+		}
+		s.recordReconnect(ctx, agent, "connection "+connection)
+	} else {
+		label, err := registrationLabel(truncateRunes(req.ClientHost, MaxLabel))
+		if err != nil {
+			return SignedIn{}, err
+		}
+		if agent, err = s.registerAgent(ctx, match.hash, label, sign); err != nil {
+			return SignedIn{}, err
+		}
+		if err := s.record(audit, Caller{Agent: agent}, "agent.register", agent+" "+strconv.Quote(label)); err != nil {
+			s.logger().Warn("an agent signed in, but its audit row was not written", "agent", agent, "error", err.Error())
+		}
 	}
+	caller := Caller{Agent: agent}
 	if err := s.record(audit, caller, "connection.create", connection+" "+strconv.Quote(req.ClientHost)); err != nil {
 		s.logger().Warn("a connection was created, but its audit row was not written", "connection", connection, "error", err.Error())
 	}
@@ -421,6 +497,48 @@ func (s *Service) SetAgentLimit(ctx context.Context, caller Caller, keys AgentKe
 		return ConnectCode{}, err
 	}
 	return s.connectCode(ctx)
+}
+
+// ReconnectCode is a reconnect code as it is issued: the code, shown once, its agent, and
+// when it stops working.
+type ReconnectCode struct {
+	Agent   string    `json:"agent"`
+	Code    string    `json:"code"`
+	Expires time.Time `json:"expiresAt"`
+}
+
+// IssueReconnectCode makes a reconnect code for an existing agent and returns it, once. Only
+// an operator may do that. Presented in place of the connect code, at Register or SignIn, the
+// code adds an agent key or a connection to that agent and creates no agent. It works once,
+// for auth.ReconnectCodeTTL. A new code for the agent replaces an unused earlier one. The
+// server keeps only its hash. The code and the agent.reconnect.issue audit row, which names
+// the agent and never the code, are stored together.
+//
+// An agent that no client credential, agent key, registration, or connection names is
+// ErrNotFound, and a suspended agent is ErrConflict. It needs what registration needs, and
+// is ErrRegistrationUnavailable without it, but it works while registration is off.
+func (s *Service) IssueReconnectCode(ctx context.Context, caller Caller, keys AgentKeys, agent string) (ReconnectCode, error) {
+	if err := s.permitConnectCode(caller, keys); err != nil {
+		return ReconnectCode{}, err
+	}
+	if agent == "" {
+		return ReconnectCode{}, fmt.Errorf("%w: agent name is empty", ErrInvalid)
+	}
+	code, hash, err := auth.NewConnectCode()
+	if err != nil {
+		return ReconnectCode{}, err
+	}
+	expires := s.now().UTC().Add(auth.ReconnectCodeTTL)
+	err = s.db.IssueReconnectCode(ctx, agent, hash, expires, operatorActor, "agent.reconnect.issue")
+	switch {
+	case errors.Is(err, store.ErrUnknownAgent):
+		return ReconnectCode{}, fmt.Errorf("%w: no client credential, agent key, registration, or connection names agent %s", ErrNotFound, agent)
+	case errors.Is(err, store.ErrAgentSuspended):
+		return ReconnectCode{}, fmt.Errorf("%w: agent %s is suspended; resume it first", ErrConflict, agent)
+	case err != nil:
+		return ReconnectCode{}, err
+	}
+	return ReconnectCode{Agent: agent, Code: code, Expires: expires}, nil
 }
 
 // AgentInfo is one agent as the operator lists it. Label and CreatedAt are set only for an
