@@ -4,6 +4,30 @@ Status: current
 
 Versions follow semantic versioning. Pre-alpha releases are marked as such and callers should not depend on API stability yet. The release process is in [releasing.md](docs/contributing/releasing.md).
 
+## Unreleased
+
+Changes since `v0.1.0-alpha.5`. Read the **Upgrade** lines under Changed before upgrading.
+
+### Changed
+
+- **Upgrade:** MCP `initialize` answers with the revision the client asked for when it is `2025-11-25`, `2025-06-18`, or `2025-03-26`, and with `2025-11-25` otherwise. Before, every client was answered `2026-07-28`, which this server does not implement (it needs `server/discover` and no `initialize`). A client that pinned `2026-07-28` now negotiates `2025-11-25` (#106).
+- **Upgrade:** Over HTTP, a request other than `initialize` whose `MCP-Protocol-Version` header names another revision is `400` with a plain-text body. A request without the header is served as before (#106).
+- **Upgrade:** `/mcp` and `inbai mcp serve` accept a JSON-RPC batch of at most 50 messages. A longer batch is refused with error `-32600`. A JSON-RPC response sent by a client gets no reply (#106).
+- **Upgrade:** `inbai init --public` now serves the API over HTTPS at `https://api.<domain>` through a Caddy container (`caddy:2`, host networking, so public mode needs a Linux host). Stalwart's HTTPS listens on `127.0.0.1:8443` instead of public port 443, and `--public` rejects 80 and 443 for any of its port flags. Port 25 stays public. Run `inbai init --public` again on an existing public install: it rewrites the stack, moves Stalwart off public 443 and starts Caddy, and keeps the data, passwords, API key, and tokens. Then publish the A record it prints, open port 80, restart `inbaid serve` to read the new `publicUrl`, and run `inbai doctor`. Anything Stalwart served on public 443, such as an MTA-STS policy, is no longer reachable there. `--api-host` is optional and defaults to `api.<domain>`. A local install, one without `--public`, is unchanged (#109).
+- `inbai mcp serve` returns the same message fields as `/mcp`: `from`, `replyTo`, `receivedAt`, `messageId`, `inReplyTo`, `references`, the attachment `blobId`, and `authentication` and `senderAllowed`, which an agent uses to judge untrusted mail. An agent on stdio no longer sees an empty `authentication` object (#112).
+- `inbai doctor` checks that the public URL's host has an IPv4 address and a trusted certificate, instead of checking the mail host on port 443. Without a public URL it checks as before (#109).
+
+### Added
+
+- `INBAI_PUBLIC_URL`, or `publicUrl` in the config file, sets the base URL `inbaid` advertises as the OAuth issuer and in `resource_metadata`. Set it to the HTTPS URL of a reverse proxy so remote MCP clients accept the metadata. The variable wins, and IMAP mode reads only the variable. The value is `https`, or `http` on a loopback host, with no path, and a bad value stops `inbaid` with exit code 2. Unset, behavior is unchanged (#105).
+- `inbai init --api-host` sets the API host name for `--public` (#109).
+- `packaging/install.sh` installs `inbai` and `inbaid` from a release archive after it checks the SHA-256, and `packaging/systemd/inbaid.service` runs `inbaid serve` as a service. See [Install](docs/guides/install.md) (#107).
+
+### Project
+
+- Decision records 0012 to 0015 are accepted. They describe connect codes, agent keys, authorization code sign-in, and inbox ownership. None is built yet (#108).
+- Documentation corrections for the operator, agent, and contributor guides (#110, #111).
+
 ## v0.1.0-alpha.5 (2026-11-24)
 
 Pre-alpha release. Changes since `v0.1.0-alpha.4`. No upgrade steps.
