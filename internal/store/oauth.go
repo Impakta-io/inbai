@@ -208,12 +208,15 @@ type CodeState struct {
 	Suspended  bool
 }
 
-// RefreshState is a refresh token as RotateRefresh found it, with its connection.
+// RefreshState is a refresh token as RotateRefresh found it, with its connection. Recent is
+// how many refresh tokens were issued for the connection in the minute before the call, counted
+// while the connection is locked, so two calls cannot both see a count below a limit.
 type RefreshState struct {
 	Connection Connection
 	Expires    time.Time
 	Replaced   time.Time
 	Suspended  bool
+	Recent     int
 }
 
 // RedeemCode marks the authorization code with hash used, in the statement that reads it, and
@@ -263,6 +266,11 @@ RETURNING code.code_hash, code.client_id, code.redirect_uri, code.code_challenge
 // them to decide. On GrantIssue the token is marked replaced and next is stored for the same
 // connection; on GrantRevoke the connection is revoked. found is false when no refresh token
 // has the hash; decide is not called then. next.Issued is the time of the call.
+//
+// Locks are taken in one order everywhere: the connection, then its refresh tokens. The token
+// is first read without a lock to learn its connection, the connection is locked, and the token
+// is read again under a lock. RevokeConnection and RedeemCode lock the connection before any
+// refresh token too, so neither can wait for a token this holds while holding its connection.
 func (p *Postgres) RotateRefresh(ctx context.Context, hash []byte, next RefreshToken, decide func(RefreshState) GrantAction) (state RefreshState, action GrantAction, found bool, err error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -270,9 +278,20 @@ func (p *Postgres) RotateRefresh(ctx context.Context, hash []byte, next RefreshT
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var connection string
+	err = tx.QueryRow(ctx, `SELECT connection_id FROM oauth_refresh WHERE token_hash = $1`, hash).Scan(&connection)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return RefreshState{}, GrantRefuse, false, nil
+	}
+	if err != nil {
+		return RefreshState{}, GrantRefuse, false, err
+	}
+	if state.Connection, state.Suspended, err = lockConnection(ctx, tx, connection); err != nil {
+		return RefreshState{}, GrantRefuse, false, err
+	}
+	// A revocation between the two reads deleted the token: it is not found.
 	var replaced *time.Time
-	err = tx.QueryRow(ctx, `SELECT connection_id, expires_at, replaced_at FROM oauth_refresh WHERE token_hash = $1 FOR UPDATE`, hash).
-		Scan(&connection, &state.Expires, &replaced)
+	err = tx.QueryRow(ctx, `SELECT expires_at, replaced_at FROM oauth_refresh WHERE token_hash = $1 AND connection_id = $2 FOR UPDATE`, hash, connection).
+		Scan(&state.Expires, &replaced)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return RefreshState{}, GrantRefuse, false, nil
 	}
@@ -282,7 +301,9 @@ func (p *Postgres) RotateRefresh(ctx context.Context, hash []byte, next RefreshT
 	if replaced != nil {
 		state.Replaced = *replaced
 	}
-	if state.Connection, state.Suspended, err = lockConnection(ctx, tx, connection); err != nil {
+	err = tx.QueryRow(ctx, `SELECT count(*) FROM oauth_refresh WHERE connection_id = $1 AND issued_at > $2`, connection, next.Issued.Add(-time.Minute)).
+		Scan(&state.Recent)
+	if err != nil {
 		return RefreshState{}, GrantRefuse, false, err
 	}
 	action = decide(state)

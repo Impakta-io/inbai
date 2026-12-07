@@ -24,6 +24,11 @@ const (
 	// revoking its connection, so a client that lost the answer to a refresh and retries does not
 	// lose the connection. After it, presenting the replaced token revokes the connection.
 	RefreshReuseAllowance = 30 * time.Second
+	// RefreshesPerMinute is the most refresh tokens one connection is issued in a minute, the
+	// code exchange included. An access token lives ten minutes, so a client refreshes about
+	// once in ten; the limit stops a client that loops the grant from filling the table with
+	// replaced tokens, which are kept seven days for reuse detection.
+	RefreshesPerMinute = 30
 	// RefreshPrefix starts every refresh token, so a secret scanner can find one.
 	RefreshPrefix = "inbai_rt_"
 	// refreshBytes is the random part of a refresh token.
@@ -143,7 +148,8 @@ func (d *Directory) ExchangeCode(ctx context.Context, req CodeExchange) (Tokens,
 
 // Refresh exchanges a refresh token for an access token and a new refresh token, and the
 // presented one is replaced. The token must be unexpired and issued to clientID, its
-// connection not revoked, and its agent not suspended. A replaced token presented within
+// connection not revoked, and its agent not suspended. A connection that was issued
+// RefreshesPerMinute refresh tokens in the last minute is refused, and the token stays valid. A replaced token presented within
 // RefreshReuseAllowance of its replacement is refused; after that it revokes the connection,
 // and the answer is a RevokedError. Every other refusal is ErrGrant. err wraps ErrUnavailable
 // when the store cannot be read.
@@ -171,6 +177,8 @@ func (d *Directory) Refresh(ctx context.Context, token, clientID string) (Tokens
 			return store.GrantRevoke
 		case state.Connection.ClientID != clientID:
 			reason = "the refresh token was issued to another client"
+		case state.Recent >= RefreshesPerMinute:
+			reason = "this connection refreshed too often in the last minute; retry later with the same refresh token"
 		case !now.Before(state.Expires):
 			reason = "the refresh token expired"
 		case state.Suspended:

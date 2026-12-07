@@ -44,7 +44,9 @@ paths:
         redirect_uri the authorization request named, and code_verifier must be the PKCE S256 verifier of its
         code_challenge. A code presented a second time revokes the connection it made.
         A refresh token is replaced by the one in the answer. The replaced token presented again within 30
-        seconds is refused, and after that it revokes its connection.
+        seconds is refused, and after that it revokes its connection. A connection that was issued 30
+        refresh tokens in the last minute, the code exchange included, is refused; the token stays valid and
+        the client retries later with it.
         resource, when sent, is the public URL with /mcp, else 400 invalid_target. Every refused code or
         refresh token is 400 invalid_grant. Answers carry Cache-Control no-store.
       security: []

@@ -128,25 +128,27 @@ DELETE FROM quota_counter WHERE bucket IN (
 // pruneSignIn deletes authorization codes an hour after they expired, refresh tokens that
 // expired or were replaced over seven days ago, connections revoked over 30 days ago, and
 // registered clients that no sign-in used within a day of registering or that have no
-// connection that is not revoked and were last used over 30 days ago.
+// connection that is not revoked and were last used over 30 days ago. It skips rows another
+// transaction holds, so it never waits on a sign-in grant and cannot take part in a deadlock
+// with one; a skipped row goes in a later prune.
 func (p *Postgres) pruneSignIn(ctx context.Context, now time.Time) (int64, error) {
 	steps := []struct {
 		query string
 		args  []any
 	}{
 		{`DELETE FROM oauth_code WHERE code_hash IN (
-    SELECT code_hash FROM oauth_code WHERE expires_at < $1 LIMIT $2)`, []any{now.Add(-codeKeep)}},
+    SELECT code_hash FROM oauth_code WHERE expires_at < $1 LIMIT $2 FOR UPDATE SKIP LOCKED)`, []any{now.Add(-codeKeep)}},
 		{`DELETE FROM oauth_refresh WHERE token_hash IN (
-    SELECT token_hash FROM oauth_refresh WHERE expires_at < $1 OR replaced_at < $2 LIMIT $3)`, []any{now, now.Add(-replacedKeep)}},
+    SELECT token_hash FROM oauth_refresh WHERE expires_at < $1 OR replaced_at < $2 LIMIT $3 FOR UPDATE SKIP LOCKED)`, []any{now, now.Add(-replacedKeep)}},
 		{`DELETE FROM oauth_connection WHERE id IN (
-    SELECT id FROM oauth_connection WHERE revoked_at < $1 LIMIT $2)`, []any{now.Add(-revokedKeep)}},
+    SELECT id FROM oauth_connection WHERE revoked_at < $1 LIMIT $2 FOR UPDATE SKIP LOCKED)`, []any{now.Add(-revokedKeep)}},
 		{`DELETE FROM oauth_client WHERE client_id IN (
-    SELECT client_id FROM oauth_client WHERE last_used_at IS NULL AND created_at < $1 LIMIT $2)`, []any{now.Add(-unusedClientKeep)}},
+    SELECT client_id FROM oauth_client WHERE last_used_at IS NULL AND created_at < $1 LIMIT $2 FOR UPDATE SKIP LOCKED)`, []any{now.Add(-unusedClientKeep)}},
 		{`DELETE FROM oauth_client WHERE client_id IN (
     SELECT client.client_id FROM oauth_client AS client
     WHERE client.last_used_at < $1
       AND NOT EXISTS (SELECT 1 FROM oauth_connection AS conn WHERE conn.client_id = client.client_id AND conn.revoked_at IS NULL)
-    LIMIT $2)`, []any{now.Add(-idleClientKeep)}},
+    LIMIT $2 FOR UPDATE OF client SKIP LOCKED)`, []any{now.Add(-idleClientKeep)}},
 	}
 	var total int64
 	for _, step := range steps {

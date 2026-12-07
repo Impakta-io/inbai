@@ -49,6 +49,9 @@ const (
 	documentMaxTTL = 24 * time.Hour
 	// documentFailTTL is how long a failed fetch is remembered.
 	documentFailTTL = time.Minute
+	// documentStaleMax is how long after its last successful fetch a document is still served
+	// when a later fetch fails or the fetch budget is spent.
+	documentStaleMax = 7 * 24 * time.Hour
 	// documentCacheSize is the most documents and failures remembered at once.
 	documentCacheSize = 1000
 	// fetchesPerHost and fetchesPerMinute bound document fetches in one minute, to one host
@@ -105,10 +108,22 @@ type Clients struct {
 	all     []time.Time
 }
 
+// cachedDocument is what is known about one client id. client is the last document fetched
+// successfully, fresh until until; its ID is empty when no fetch has succeeded. err is the last
+// failed fetch, remembered until failUntil. used is the last lookup that returned client.
 type cachedDocument struct {
-	client Client
-	err    error
-	until  time.Time
+	client    Client
+	fetched   time.Time
+	until     time.Time
+	err       error
+	failUntil time.Time
+	used      time.Time
+}
+
+// usable reports whether the entry holds a document that may still be served at now, fresh or
+// stale: one fetched successfully at most documentStaleMax ago.
+func (e cachedDocument) usable(now time.Time) bool {
+	return e.client.ID != "" && now.Sub(e.fetched) <= documentStaleMax
 }
 
 // NewClients returns client identification over db. fetch gets metadata documents: give it a
@@ -238,6 +253,17 @@ func CheckClientIDURL(raw string) error {
 }
 
 // document returns the client a metadata document describes, from the cache or by a fetch.
+//
+// A document that was fetched successfully is served fresh until its max-age runs out. After
+// that it is fetched again, and when that fetch fails, or the fetch budget is spent, the last
+// good document is served for up to documentStaleMax after it was fetched. A failure is
+// remembered for documentFailTTL. A client id that was never fetched successfully is refused
+// with ErrBusy while the budget is spent: that is accepted, because the budget is what bounds
+// the fetches anyone can cause.
+//
+// The fetch does not end when the caller's request does, so a caller that hangs up cannot turn
+// a good document into a remembered failure. A failure is not remembered when the caller's
+// context ended during the fetch.
 func (c *Clients) document(ctx context.Context, id string) (Client, error) {
 	if err := CheckClientIDURL(id); err != nil {
 		return Client{}, err
@@ -246,24 +272,56 @@ func (c *Clients) document(ctx context.Context, id string) (Client, error) {
 	host := strings.ToLower(u.Hostname())
 	now := c.now()
 	c.mu.Lock()
-	if cached, ok := c.cache[id]; ok && now.Before(cached.until) {
+	entry, ok := c.cache[id]
+	switch {
+	case ok && entry.client.ID != "" && now.Before(entry.until):
+		client := c.served(id, entry, now)
 		c.mu.Unlock()
-		return cached.client, cached.err
+		return client, nil
+	case ok && entry.err != nil && now.Before(entry.failUntil):
+		c.mu.Unlock()
+		return c.staleOr(id, now, entry.err)
 	}
 	if !c.allowFetch(host, now) {
 		c.mu.Unlock()
-		return Client{}, ErrBusy
+		return c.staleOr(id, now, ErrBusy)
 	}
 	c.mu.Unlock()
 
-	client, ttl, err := c.fetchDocument(ctx, id, host)
-	if err != nil {
-		ttl = documentFailTTL
-	}
+	client, ttl, err := c.fetchDocument(context.WithoutCancel(ctx), id, host)
+	now = c.now()
 	c.mu.Lock()
-	c.remember(id, cachedDocument{client: client, err: err, until: c.now().Add(ttl)})
-	c.mu.Unlock()
-	return client, err
+	defer c.mu.Unlock()
+	entry = c.cache[id]
+	if err == nil {
+		c.remember(id, cachedDocument{client: client, fetched: now, until: now.Add(ttl), used: now})
+		return client, nil
+	}
+	if ctx.Err() == nil {
+		entry.err, entry.failUntil = err, now.Add(documentFailTTL)
+		c.remember(id, entry)
+	}
+	if entry.usable(now) {
+		return c.served(id, entry, now), nil
+	}
+	return Client{}, err
+}
+
+// staleOr returns the last good document for id when it may still be served, and err otherwise.
+func (c *Clients) staleOr(id string, now time.Time, err error) (Client, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if entry, ok := c.cache[id]; ok && entry.usable(now) {
+		return c.served(id, entry, now), nil
+	}
+	return Client{}, err
+}
+
+// served records that entry's document was returned at now and returns it. c.mu is held.
+func (c *Clients) served(id string, entry cachedDocument, now time.Time) Client {
+	entry.used = now
+	c.cache[id] = entry
+	return entry.client
 }
 
 // allowFetch counts a fetch from host at now, unless the host or all hosts reached their limit
@@ -295,22 +353,26 @@ func (c *Clients) allowFetch(host string, now time.Time) bool {
 	return true
 }
 
-// remember keeps a fetched document or a failure, and makes room when the cache is full:
-// expired entries go first, then any. c.mu is held.
+// remember keeps what is known about a client id, and makes room when the cache is full. It
+// removes one entry: an entry with no document that may be served goes first, the one whose
+// failure is oldest; then the document that has gone longest without a lookup. So made-up
+// client ids push out other failures, not documents that sign-ins use. c.mu is held.
 func (c *Clients) remember(id string, entry cachedDocument) {
 	if _, ok := c.cache[id]; !ok && len(c.cache) >= documentCacheSize {
 		now := c.now()
+		victim, victimUsable := "", false
+		var victimAt time.Time
 		for key, cached := range c.cache {
-			if !now.Before(cached.until) {
-				delete(c.cache, key)
+			usable := cached.usable(now)
+			at := cached.failUntil
+			if usable {
+				at = cached.used
+			}
+			if victim == "" || (victimUsable && !usable) || (usable == victimUsable && at.Before(victimAt)) {
+				victim, victimUsable, victimAt = key, usable, at
 			}
 		}
-		for key := range c.cache {
-			if len(c.cache) < documentCacheSize {
-				break
-			}
-			delete(c.cache, key)
-		}
+		delete(c.cache, victim)
 	}
 	c.cache[id] = entry
 }
@@ -328,6 +390,7 @@ type documentBody struct {
 // others are dropped. It has no client secret and does not ask to authenticate with one. ttl
 // is how long the document may be kept.
 func (c *Clients) fetchDocument(ctx context.Context, id, host string) (Client, time.Duration, error) {
+	// ctx carries no cancellation from the request: documentTimeout alone bounds the fetch.
 	if c.fetch == nil {
 		return Client{}, 0, ErrClient
 	}

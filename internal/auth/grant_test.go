@@ -74,6 +74,11 @@ func (f *fakeGrants) RotateRefresh(_ context.Context, hash []byte, next store.Re
 	}
 	state := store.RefreshState{Connection: f.conns[row.token.Connection], Expires: row.token.Expires, Replaced: row.replaced}
 	state.Suspended = f.suspended[state.Connection.Agent]
+	for _, other := range f.refresh {
+		if other.token.Connection == row.token.Connection && other.token.Issued.After(next.Issued.Add(-time.Minute)) {
+			state.Recent++
+		}
+	}
 	action := decide(state)
 	f.apply(action, row.token.Connection, hash, next)
 	return state, action, true, nil
@@ -522,5 +527,40 @@ func TestValidPKCE(t *testing.T) {
 		if ValidPKCE(value) != want {
 			t.Errorf("%q: want %v", value, want)
 		}
+	}
+}
+
+func TestRefreshesPerMinuteAreLimited(t *testing.T) {
+	env := newGrantEnv(t)
+	ctx := context.Background()
+	tokens, err := env.dir.ExchangeCode(ctx, env.request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The code exchange issued one token; RefreshesPerMinute-1 refreshes in the same minute
+	// reach the limit and all succeed.
+	start := *env.clock
+	for i := range RefreshesPerMinute - 1 {
+		*env.clock = start.Add(time.Duration(i) * time.Second)
+		if tokens, err = env.dir.Refresh(ctx, tokens.Refresh, grantClient); err != nil {
+			t.Fatalf("refresh %d: %v", i+1, err)
+		}
+	}
+	// The next one is refused, without revoking, and the same token works a minute later.
+	*env.clock = start.Add(59 * time.Second)
+	_, err = env.dir.Refresh(ctx, tokens.Refresh, grantClient)
+	var revoked *RevokedError
+	if !errors.Is(err, ErrGrant) || errors.As(err, &revoked) || !strings.Contains(err.Error(), "retry later") {
+		t.Fatalf("past the limit: %v", err)
+	}
+	if !env.db.conns["conn-a"].Revoked.IsZero() {
+		t.Fatal("the limit revoked the connection")
+	}
+	if _, _, err := env.dir.VerifyMCP(ctx, tokens.Access); err != nil {
+		t.Fatalf("the access token stopped: %v", err)
+	}
+	*env.clock = start.Add(time.Minute + time.Second)
+	if _, err := env.dir.Refresh(ctx, tokens.Refresh, grantClient); err != nil {
+		t.Fatalf("a minute later: %v", err)
 	}
 }
