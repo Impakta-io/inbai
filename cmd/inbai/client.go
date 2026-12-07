@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Impakta-io/inbai/internal/mailbackend"
+	"github.com/Impakta-io/inbai/internal/mcp"
 )
 
 // apiClient is the operator CLI's handwritten client for the inbaid HTTP API.
@@ -29,8 +30,9 @@ type apiClient struct {
 }
 
 type apiInbox struct {
-	ID      string `json:"id"`
-	Address string `json:"address"`
+	ID          string   `json:"id"`
+	Address     string   `json:"address"`
+	Permissions []string `json:"permissions,omitempty"`
 }
 
 type apiMessage struct {
@@ -162,13 +164,43 @@ func (c apiClient) runRetention(ctx context.Context) (int, error) {
 }
 
 func (c apiClient) createInbox(ctx context.Context, local string, quotaBytes int64) (apiInbox, error) {
+	return c.createInboxKeyed(ctx, local, quotaBytes, "")
+}
+
+// createInboxKeyed sends key as the Idempotency-Key when it is not empty.
+func (c apiClient) createInboxKeyed(ctx context.Context, local string, quotaBytes int64, key string) (apiInbox, error) {
 	body := map[string]any{"localPart": local}
 	if quotaBytes > 0 {
 		body["quotaBytes"] = quotaBytes
 	}
+	var header http.Header
+	if key != "" {
+		header = http.Header{"Idempotency-Key": {key}}
+	}
 	var out apiInbox
-	_, err := c.call(ctx, http.MethodPost, "/v1/inboxes", body, &out)
+	_, raw, err := c.callRawHeader(ctx, header, http.MethodPost, "/v1/inboxes", body)
+	if err != nil {
+		return out, err
+	}
+	return out, json.Unmarshal(raw, &out)
+}
+
+type apiMe = mcp.Me
+
+func (c apiClient) whoAmI(ctx context.Context) (apiMe, error) {
+	var out apiMe
+	_, err := c.call(ctx, http.MethodGet, "/v1/me", nil, &out)
 	return out, err
+}
+
+func (c apiClient) share(ctx context.Context, inbox, agent, permission string) error {
+	_, err := c.call(ctx, http.MethodPost, "/v1/inboxes/"+pathSegment(inbox)+"/shares", map[string]string{"agent": agent, "permission": permission}, nil)
+	return err
+}
+
+func (c apiClient) unshare(ctx context.Context, inbox, agent, permission string) error {
+	_, err := c.call(ctx, http.MethodDelete, "/v1/inboxes/"+pathSegment(inbox)+"/shares/"+pathSegment(agent)+"/"+pathSegment(permission), nil, nil)
+	return err
 }
 
 type apiStorageQuota struct {
@@ -376,6 +408,11 @@ func (c apiClient) call(ctx context.Context, method, path string, in, out any) (
 }
 
 func (c apiClient) callRaw(ctx context.Context, method, path string, in any) (int, []byte, error) {
+	return c.callRawHeader(ctx, nil, method, path, in)
+}
+
+// callRawHeader is callRaw with extra request headers.
+func (c apiClient) callRawHeader(ctx context.Context, header http.Header, method, path string, in any) (int, []byte, error) {
 	token := c.token
 	if c.src != nil {
 		var err error
@@ -383,13 +420,13 @@ func (c apiClient) callRaw(ctx context.Context, method, path string, in any) (in
 			return 0, nil, err
 		}
 	}
-	status, raw, err := c.doRequest(ctx, method, path, in, token)
+	status, raw, err := c.doRequest(ctx, header, method, path, in, token)
 	if status == http.StatusUnauthorized && c.src != nil {
 		fresh, rerr := c.src.rejected(ctx, token)
 		if rerr != nil {
 			return 0, nil, rerr
 		}
-		return c.doRequest(ctx, method, path, in, fresh)
+		return c.doRequest(ctx, header, method, path, in, fresh)
 	}
 	return status, raw, err
 }
@@ -398,7 +435,7 @@ func (c apiClient) callRaw(ctx context.Context, method, path string, in any) (in
 // legitimate download is never cut short. A larger response is an error.
 const maxResponseBytes = 32 << 20
 
-func (c apiClient) doRequest(ctx context.Context, method, path string, in any, token string) (int, []byte, error) {
+func (c apiClient) doRequest(ctx context.Context, header http.Header, method, path string, in any, token string) (int, []byte, error) {
 	var body io.Reader
 	if in != nil {
 		raw, err := json.Marshal(in)
@@ -410,6 +447,9 @@ func (c apiClient) doRequest(ctx context.Context, method, path string, in any, t
 	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.base, "/")+path, body)
 	if err != nil {
 		return 0, nil, err
+	}
+	for name, values := range header {
+		req.Header[name] = values
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	if in != nil {
