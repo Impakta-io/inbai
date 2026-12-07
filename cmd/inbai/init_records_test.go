@@ -41,6 +41,7 @@ func useMailRecords(t *testing.T, read func(call int) (mailRecords, error)) *int
 }
 
 func TestInitPublicPrintsTheMailRecordsAndWhatToDoNext(t *testing.T) {
+	fakeCompose(t, "")
 	calls := useMailRecords(t, func(int) (mailRecords, error) { return fakeMailRecords(), nil })
 	code, stdout, stderr, _ := publicInit(t)
 	if code != 0 {
@@ -62,6 +63,7 @@ func TestInitPublicPrintsTheMailRecordsAndWhatToDoNext(t *testing.T) {
 }
 
 func TestInitPublicReadsTheZoneAgainAndThenGivesUpWithoutFailing(t *testing.T) {
+	fakeCompose(t, "")
 	calls := useMailRecords(t, func(call int) (mailRecords, error) {
 		if call < 3 {
 			return mailRecords{}, errors.New("stalwart is restarting")
@@ -91,6 +93,7 @@ func TestInitPublicReadsTheZoneAgainAndThenGivesUpWithoutFailing(t *testing.T) {
 }
 
 func TestInitPublicJSONAddsTheMailRecords(t *testing.T) {
+	fakeCompose(t, "")
 	useMailRecords(t, func(int) (mailRecords, error) { return fakeMailRecords(), nil })
 	code, stdout, stderr, _ := publicInit(t, "--json")
 	if code != 0 {
