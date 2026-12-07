@@ -249,3 +249,40 @@ func TestRunKeepsTheMailHostTLSCheckWithoutAnHTTPSPublicURL(t *testing.T) {
 		}
 	}
 }
+
+func TestReverseDNS(t *testing.T) {
+	ip := net.ParseIP("192.0.2.10")
+	for _, tc := range []struct {
+		name      string
+		ptr       map[string][]string
+		wantMatch bool
+		wantNames []string
+	}{
+		{"match", map[string][]string{"192.0.2.10": {"Mail.Example.com."}}, true, []string{"mail.example.com"}},
+		{"mismatch", map[string][]string{"192.0.2.10": {"static.example.net."}}, false, []string{"static.example.net"}},
+		{"missing", nil, false, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			names, match, err := ReverseDNS(context.Background(), "mail.example.com", ip, &fakeProbe{ptr: tc.ptr})
+			if err != nil || match != tc.wantMatch || strings.Join(names, ",") != strings.Join(tc.wantNames, ",") {
+				t.Fatalf("names %v match %v err %v", names, match, err)
+			}
+		})
+	}
+}
+
+func TestIPv4Addresses(t *testing.T) {
+	probe := &fakeProbe{ip: map[string][]net.IP{
+		"dual.example.com": {net.ParseIP("2001:db8::1"), net.ParseIP("192.0.2.1")},
+		"six.example.com":  {net.ParseIP("2001:db8::1")},
+	}}
+	got, err := IPv4Addresses(context.Background(), "dual.example.com", probe)
+	if err != nil || len(got) != 1 || got[0].String() != "192.0.2.1" {
+		t.Fatalf("dual: %v %v", got, err)
+	}
+	for _, host := range []string{"six.example.com", "none.example.com"} {
+		if got, err := IPv4Addresses(context.Background(), host, probe); err != nil || len(got) != 0 {
+			t.Fatalf("%s: %v %v", host, got, err)
+		}
+	}
+}

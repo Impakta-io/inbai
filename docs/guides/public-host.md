@@ -99,6 +99,14 @@ Add `--api-host <name>` for another API host name, or `--hostname <name>` for an
 
 `init` writes a Docker Compose stack, pulls images, starts PostgreSQL, Stalwart (the mail server), and Caddy, creates the domain and its accounts, and writes `config.json`. The first run takes several minutes. Docker's progress goes to standard error.
 
+Before it writes or starts anything, `init --public` checks the host and prints one line per check to standard error:
+
+- **Ports 25, 80, and 443 are free.** `init` connects to each port on `127.0.0.1`. If something answers, `init` names the port, prints `sudo ss -ltnp 'sport = :25'` (with that port) so you can see what holds it, and stops without writing anything. With `--smtp-port`, it checks that port instead of 25. A rerun on a host that already runs a public install skips this check, because the stack's own containers hold the ports.
+- **Outbound port 25 is open.** `init` opens a connection to a public mail server on port 25 and closes it at once. If that fails, `init` warns and goes on. Mail to other servers is not delivered until your provider opens the port or you set a relay; see [If outbound port 25 is blocked](#if-outbound-port-25-is-blocked).
+- **Reverse DNS.** `init` looks up the mail host name and the PTR record of its address. A name that does not resolve yet, or a PTR that is missing or is not the mail host name, gives a warning. Receivers such as Gmail reject or junk mail from a host without matching reverse DNS. Fix it at your VPS provider; `inbai doctor` checks it again in step 7.
+
+The checks together take at most 15 seconds. Pass `--skip-preflight` to skip them. `--json` adds a `preflight` array to the final output, with `name`, `status` (`ok`, `warning`, or `skipped`), and `detail` for each check.
+
 Expected: output that ends like this:
 
 ```text
@@ -125,7 +133,7 @@ Write the connect code down now. `init` shows it once and stores only its hash. 
 
 If it fails:
 
-- **A port is already in use:** something else holds port 25, 80, or 443. Stop it, then run `init` again. It is safe to run again with the same domain.
+- **A port is already in use:** the port check above found something on port 25, 80, or 443. Stop it, then run `init` again. It is safe to run again with the same domain. See [Troubleshooting](troubleshooting.md#init-says-port-25-80-or-443-is-in-use).
 - **A timeout with Stalwart and PostgreSQL logs:** see [Init times out](troubleshooting.md#init-times-out).
 - **`config already records domain ...`:** this user already ran `init` for another domain, for example the quickstart's `inbai.test`. Use a different user, or a different `--config` path, or remove the old config as described in [Install](install.md#config-directory).
 
@@ -150,7 +158,7 @@ Public mode changes which ports the stack publishes. This is the one list of por
 | PostgreSQL | `127.0.0.1:5433` | `127.0.0.1:5433` | The inbAI database and Stalwart's database. |
 | `inbaid` | `127.0.0.1:8787` | `127.0.0.1:8787` | The REST API and MCP. `inbaid serve` runs on the host. In public mode Caddy proxies to it. |
 
-`--pg-port`, `--https-port`, `--smtp-port`, and `--recovery-port` change the ports in the table. With `--public`, none of them may be 80 or 443. Agents send through the inbAI API, so the stack publishes no SMTP submission port. Stalwart also listens on port 465 inside its container, and that port is not published.
+`--pg-port`, `--https-port`, `--smtp-port`, and `--recovery-port` change the ports in the table. With `--public`, none of them may be 80 or 443. Agents send through the inbAI API, so the stack publishes no SMTP submission port. Stalwart also listens on port 465 inside its container, and that port is not published. `init --public` checks the SMTP port, 80, and 443 before it starts the stack, as described in step 4.
 
 Caddy proxies `/mcp`, `/v1/*`, `/oauth/*`, `/.well-known/*`, and `/healthz`, and answers `404` for every other path. That keeps `/metrics`, `/readyz`, and `/v1/hooks/ingest` reachable from the host only. `/healthz` is public and returns a fixed answer. Caddy's admin API is off, so restart the `caddy` container after you edit `<config-dir>/stack/Caddyfile`. A rerun of `init` replaces that file.
 

@@ -13,11 +13,13 @@ import (
 )
 
 // TestMain keeps init from opening a database at the URL a test's config names. A test that
-// checks the connect code replaces firstConnectCode itself.
+// checks the connect code replaces firstConnectCode itself. It also points the init
+// preflight at fakes, so no test dials a real port or name server.
 func TestMain(m *testing.M) {
 	firstConnectCode = func(context.Context, string) (string, bool, error) {
 		return "", false, errors.New("no database in this test")
 	}
+	installPreflightFakes()
 	os.Exit(m.Run())
 }
 

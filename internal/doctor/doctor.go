@@ -229,17 +229,49 @@ func hostLines(ctx context.Context, host string, checkTLS bool, probe Probe) []L
 
 func ptrLine(ctx context.Context, host string, ip net.IP, probe Probe) Line {
 	addr := ip.String()
-	names, err := probe.LookupAddr(ctx, addr)
-	text := fmt.Sprintf("PTR %s: fix: set the reverse DNS to %s", addr, host)
-	if err != nil && !notFound(err) {
+	_, match, err := ReverseDNS(ctx, host, ip, probe)
+	if err != nil {
 		return Line{Text: fmt.Sprintf("PTR %s: fix: the lookup failed", addr)}
 	}
-	for _, name := range names {
-		if normalize(name) == host {
-			return Line{OK: true, Text: fmt.Sprintf("PTR %s: ok", addr)}
+	if match {
+		return Line{OK: true, Text: fmt.Sprintf("PTR %s: ok", addr)}
+	}
+	return Line{Text: fmt.Sprintf("PTR %s: fix: set the reverse DNS to %s", addr, host)}
+}
+
+// ReverseDNS looks up the PTR names of ip and reports whether one of them is
+// host. A missing PTR record is no error: names is empty and match is false.
+// err is set only when the lookup itself failed.
+func ReverseDNS(ctx context.Context, host string, ip net.IP, probe Probe) (names []string, match bool, err error) {
+	names, err = probe.LookupAddr(ctx, ip.String())
+	if err != nil && !notFound(err) {
+		return nil, false, err
+	}
+	host = normalize(host)
+	for i, name := range names {
+		names[i] = normalize(name)
+		if names[i] == host {
+			match = true
 		}
 	}
-	return Line{Text: text}
+	return names, match, nil
+}
+
+// IPv4Addresses resolves host to its IPv4 addresses. A name that does not
+// resolve, or has no IPv4 address, gives an empty list and no error. err is
+// set only when the lookup itself failed.
+func IPv4Addresses(ctx context.Context, host string, probe Probe) ([]net.IP, error) {
+	ips, err := probe.LookupIP(ctx, host)
+	if err != nil && !notFound(err) {
+		return nil, err
+	}
+	var v4 []net.IP
+	for _, ip := range ips {
+		if ip.To4() != nil {
+			v4 = append(v4, ip)
+		}
+	}
+	return v4, nil
 }
 
 func blocklistLines(ctx context.Context, ip net.IP, probe Probe) []Line {
