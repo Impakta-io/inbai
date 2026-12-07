@@ -38,7 +38,7 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
-		writef(stderr, "usage: inbai init --domain name [--public [--api-host name]] [--no-docker] [--url url] [--api-url url] [--hostname name] [--stalwart-url url] [--stack-dir dir] [--config path] [--json]\n")
+		writef(stderr, "usage: inbai init --domain name [--public [--api-host name] [--skip-preflight]] [--no-docker] [--url url] [--api-url url] [--hostname name] [--stalwart-url url] [--stack-dir dir] [--config path] [--json]\n")
 		fs.PrintDefaults()
 	}
 	url := fs.String("url", "http://127.0.0.1:8080", "Stalwart recovery API, reachable on the host (skips local Docker setup)")
@@ -56,6 +56,7 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 	// --submission-port is kept so existing scripts still parse. It does nothing.
 	fs.Int("submission-port", 0, "deprecated and ignored: inbAI does not publish SMTP submission")
 	recoveryPort := fs.Int("recovery-port", 8080, "Stalwart recovery port in Docker mode")
+	skipPreflight := fs.Bool("skip-preflight", false, "with --public, do not check ports 25, 80 and 443, outbound port 25 and reverse DNS first")
 	noDocker := fs.Bool("no-docker", false, "connect to an already-running Stalwart instead of starting Docker Compose")
 	asJSON := fs.Bool("json", false, "print JSON")
 	if err := fs.Parse(args); err != nil {
@@ -147,6 +148,7 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 		finalStackDir    = existing.StackDir
 		operatorPassword = existing.OperatorPassword
 		usedDockerMode   = !useExternal
+		preflight        []preflightResult
 	)
 	if useExternal {
 		finalStalwart = *stalwartURL
@@ -185,6 +187,30 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 		var progressOut io.Writer
 		if !*asJSON {
 			progressOut = stderr
+		}
+		if *public {
+			if *skipPreflight {
+				preflight = skippedPreflight()
+			} else {
+				mailHost := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(*hostname), "."))
+				if mailHost == "" {
+					mailHost = "mail." + strings.ToLower(strings.TrimSuffix(*domain, "."))
+				}
+				smtp := *smtpPort
+				if smtp == 0 {
+					smtp = 25
+				}
+				preflight, err = runPreflight(context.Background(), preflightOptions{
+					Hostname:      mailHost,
+					SMTPPort:      smtp,
+					AlreadyPublic: alreadyPublicInstall(existing.File, dir),
+					Progress:      progressOut,
+				})
+				if err != nil {
+					writef(stderr, "init: %s\n", err)
+					return 1
+				}
+			}
 		}
 		// A config from an older inbai has no operator password. Make one and
 		// set it on the operator account, which may already exist.
@@ -297,6 +323,9 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 			"config":         path,
 		}
 		if usedDockerMode {
+			if preflight != nil {
+				payload["preflight"] = preflight
+			}
 			payload["stackDir"] = cfg.StackDir
 			payload["stalwartUrl"] = cfg.StalwartURL
 			payload["next"] = "Run inbaid serve to start the API server."
