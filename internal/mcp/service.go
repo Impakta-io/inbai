@@ -5,6 +5,7 @@ package mcp
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/Impakta-io/inbai/internal/mailbackend"
@@ -20,6 +21,10 @@ type ServiceBox struct {
 	// unexpected backend error can name hosts and accounts. The HTTP
 	// transport sets it so MCP hides what REST hides.
 	Public func(error) error
+	// Domain is the server's mail domain, which gives a new inbox its address.
+	Domain string
+	// Identities names the agents a share may point at. It is nil when credentials are not configured.
+	Identities service.Identities
 }
 
 func (s ServiceBox) public(err error) error {
@@ -80,4 +85,58 @@ func (s ServiceBox) Wait(ctx context.Context, inbox string, after *int64, timeou
 		from = record.ID
 	}
 	return out, from, nil
+}
+
+func (s ServiceBox) WhoAmI(ctx context.Context) (Me, error) {
+	me, err := s.Service.WhoAmI(ctx, s.Caller)
+	return me, s.public(err)
+}
+
+func (s ServiceBox) Inboxes(ctx context.Context, cursor string) ([]Inbox, string, error) {
+	inboxes, next, err := s.Service.ListInboxes(ctx, s.Caller, s.Domain, mailbackend.Page{After: cursor})
+	return inboxes, next, s.public(err)
+}
+
+// CreateInbox does what POST /v1/inboxes does: it creates the account, then binds the address
+// the inbox has on the server's domain.
+func (s ServiceBox) CreateInbox(ctx context.Context, local, idempotencyKey string) (Inbox, error) {
+	id, err := s.Service.CreateInbox(ctx, s.Caller, mailbackend.InboxSpec{Local: local}, idempotencyKey)
+	if err != nil {
+		return Inbox{}, s.public(err)
+	}
+	address := strings.ToLower(strings.TrimSpace(local)) + "@" + s.Domain
+	if err := s.Service.BindInbox(ctx, id, address); err != nil {
+		return Inbox{}, s.public(err)
+	}
+	return Inbox{ID: id, Address: address}, nil
+}
+
+func (s ServiceBox) DeleteInbox(ctx context.Context, inbox string) error {
+	return s.public(s.Service.DeleteInbox(ctx, s.Caller, inbox))
+}
+
+func (s ServiceBox) Share(ctx context.Context, inbox, agent, permission string) error {
+	return s.public(s.Service.Share(ctx, s.Caller, s.Identities, inbox, agent, service.Permission(permission)))
+}
+
+func (s ServiceBox) Unshare(ctx context.Context, inbox, agent, permission string) error {
+	return s.public(s.Service.Unshare(ctx, s.Caller, inbox, agent, service.Permission(permission)))
+}
+
+func (s ServiceBox) Allowlist(ctx context.Context, inbox string) ([]string, bool, error) {
+	senders, set, err := s.Service.Allowlist(ctx, s.Caller, inbox)
+	return senders, set, s.public(err)
+}
+
+// SetAllowlist replaces the list and returns what is stored, as PUT /v1/inboxes/{id}/allowlist does.
+func (s ServiceBox) SetAllowlist(ctx context.Context, inbox string, senders []string) ([]string, bool, error) {
+	if err := s.Service.SetAllowlist(ctx, s.Caller, inbox, senders); err != nil {
+		return nil, false, s.public(err)
+	}
+	return s.Allowlist(ctx, inbox)
+}
+
+func (s ServiceBox) Quota(ctx context.Context, inbox string) (mailbackend.StorageQuota, error) {
+	quota, err := s.Service.GetStorageQuota(ctx, s.Caller, inbox)
+	return quota, s.public(err)
 }

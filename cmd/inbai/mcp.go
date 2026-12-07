@@ -20,6 +20,7 @@ import (
 	"github.com/Impakta-io/inbai/internal/config"
 	"github.com/Impakta-io/inbai/internal/mailbackend"
 	"github.com/Impakta-io/inbai/internal/mcp"
+	"github.com/Impakta-io/inbai/internal/service"
 )
 
 func mcpCmd(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string) int {
@@ -235,6 +236,54 @@ func (b apiBox) Wait(ctx context.Context, inbox string, after *int64, timeout ti
 		out[i] = mailbackend.Message{ID: record.MessageID, Subject: record.Kind}
 	}
 	return out, next, nil
+}
+
+func (b apiBox) WhoAmI(ctx context.Context) (mcp.Me, error) {
+	return b.client.whoAmI(ctx)
+}
+
+func (b apiBox) Inboxes(ctx context.Context, cursor string) ([]mcp.Inbox, string, error) {
+	inboxes, next, err := b.client.listInboxes(ctx, cursor, 0)
+	out := make([]mcp.Inbox, len(inboxes))
+	for i, inbox := range inboxes {
+		out[i] = mcp.Inbox{ID: inbox.ID, Address: inbox.Address}
+		for _, perm := range inbox.Permissions {
+			out[i].Permissions = append(out[i].Permissions, service.Permission(perm))
+		}
+	}
+	return out, next, err
+}
+
+func (b apiBox) CreateInbox(ctx context.Context, local, idempotencyKey string) (mcp.Inbox, error) {
+	inbox, err := b.client.createInboxKeyed(ctx, local, 0, idempotencyKey)
+	return mcp.Inbox{ID: inbox.ID, Address: inbox.Address}, err
+}
+
+func (b apiBox) DeleteInbox(ctx context.Context, inbox string) error {
+	return b.client.deleteInbox(ctx, inbox)
+}
+
+func (b apiBox) Share(ctx context.Context, inbox, agent, permission string) error {
+	return b.client.share(ctx, inbox, agent, permission)
+}
+
+func (b apiBox) Unshare(ctx context.Context, inbox, agent, permission string) error {
+	return b.client.unshare(ctx, inbox, agent, permission)
+}
+
+func (b apiBox) Allowlist(ctx context.Context, inbox string) ([]string, bool, error) {
+	list, err := b.client.allowlist(ctx, inbox)
+	return list.Senders, list.Set, err
+}
+
+func (b apiBox) SetAllowlist(ctx context.Context, inbox string, senders []string) ([]string, bool, error) {
+	list, err := b.client.setAllowlist(ctx, inbox, senders)
+	return list.Senders, list.Set, err
+}
+
+func (b apiBox) Quota(ctx context.Context, inbox string) (mailbackend.StorageQuota, error) {
+	quota, err := b.client.storageQuota(ctx, inbox)
+	return mailbackend.StorageQuota{LimitBytes: quota.LimitBytes, UsedBytes: quota.UsedBytes}, err
 }
 
 // waitEvents long-polls the event feed. A nil after asks the server to start at the newest event,

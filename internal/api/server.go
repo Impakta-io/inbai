@@ -108,9 +108,11 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 	mcp.ServeHTTP(w, r, mcp.ServiceBox{
-		Service: s.Service,
-		Caller:  s.requestCaller(r),
-		Public:  func(err error) error { return toolError(w, err) },
+		Service:    s.Service,
+		Caller:     s.requestCaller(r),
+		Public:     func(err error) error { return toolError(w, err) },
+		Domain:     s.Domain,
+		Identities: s.identities(),
 	})
 }
 

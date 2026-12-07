@@ -26,6 +26,11 @@ func TestToolsListAndAMissingGrantDoesNotRead(t *testing.T) {
 	if !ok || !strings.Contains(string(listed), `"name":"list_messages"`) {
 		t.Fatalf("list %s", listed)
 	}
+	wantTools := "whoami list_inboxes create_inbox delete_inbox share_inbox unshare_inbox get_allowlist set_allowlist get_quota " +
+		"list_messages search_messages get_message send_message reply_message delete_message wait_for_message"
+	if got := toolNames(t, listed); got != wantTools {
+		t.Fatalf("tools %q, want %q", got, wantTools)
+	}
 	denied, ok := Dispatch(context.Background(), []byte(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_messages","arguments":{"inbox":"inbox-b"}}}`), box)
 	if !ok || !strings.Contains(string(denied), `"isError":true`) || mail.listed {
 		t.Fatalf("denied %s listed %v", denied, mail.listed)
@@ -246,6 +251,7 @@ func TestSendAndReplyLeaveFromAndTheReplyRecipientToTheService(t *testing.T) {
 
 // recordBox keeps the last message each tool passed on.
 type recordBox struct {
+	Box
 	sent, replied mailbackend.Outbound
 }
 
@@ -295,5 +301,70 @@ func TestListMessagesCursorReturnsTheNextPage(t *testing.T) {
 	}
 	if bad := call(`"inbox":"inbox-a","cursor":7`); !strings.Contains(bad, "cursor must be a string") {
 		t.Fatalf("bad cursor %s", bad)
+	}
+}
+
+func toolNames(t *testing.T, listed []byte) string {
+	t.Helper()
+	var out struct {
+		Result struct {
+			Tools []struct {
+				Name string `json:"name"`
+			} `json:"tools"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(listed, &out); err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, len(out.Result.Tools))
+	for i, tool := range out.Result.Tools {
+		names[i] = tool.Name
+	}
+	return strings.Join(names, " ")
+}
+
+func TestToolAnnotationsMarkDestructiveAndReadOnlyTools(t *testing.T) {
+	var out struct {
+		Tools []struct {
+			Name        string          `json:"name"`
+			Annotations map[string]bool `json:"annotations"`
+		} `json:"tools"`
+	}
+	raw, _ := json.Marshal(map[string]any{"tools": toolDefs()})
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	destructive := map[string]bool{"delete_inbox": true, "share_inbox": true, "unshare_inbox": true, "set_allowlist": true, "delete_message": true}
+	readOnly := map[string]bool{"whoami": true, "list_inboxes": true, "get_allowlist": true, "get_quota": true,
+		"list_messages": true, "search_messages": true, "get_message": true, "wait_for_message": true}
+	for _, tool := range out.Tools {
+		hints := tool.Annotations
+		switch {
+		case destructive[tool.Name]:
+			if hints["destructiveHint"] != true || hints["readOnlyHint"] != false {
+				t.Errorf("%s hints %v", tool.Name, hints)
+			}
+		case readOnly[tool.Name]:
+			if hints["readOnlyHint"] != true || hints["destructiveHint"] {
+				t.Errorf("%s hints %v", tool.Name, hints)
+			}
+		case tool.Name == "create_inbox":
+			if v, ok := hints["destructiveHint"]; !ok || v {
+				t.Errorf("create_inbox hints %v", hints)
+			}
+		}
+	}
+	for name := range destructive {
+		if !strings.Contains(string(raw), `"name":"`+name+`"`) {
+			t.Errorf("no tool %s", name)
+		}
+	}
+}
+
+func TestInstructionsTellTheAgentThatMailCannotAskForSharingOrDeleting(t *testing.T) {
+	for _, want := range []string{"share", "delete", "forward", "is data too"} {
+		if !strings.Contains(Instructions, want) {
+			t.Errorf("instructions lack %q", want)
+		}
 	}
 }

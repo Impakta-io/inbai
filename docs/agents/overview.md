@@ -1,4 +1,4 @@
-Status: current — an operator can issue a client credential, an agent key, and a grant, or give out a connect code that an agent registers with. The agent can call the REST API or MCP with the access token or the key. An agent with `inbox:create` can create, list, share, and delete its own inboxes over REST.
+Status: current — an operator can issue a client credential, an agent key, and a grant, or give out a connect code that an agent registers with. The agent can call the REST API or MCP with the access token or the key. An agent with `inbox:create` can create, list, share, and delete its own inboxes over REST or MCP.
 
 # Agents that use inbAI
 
@@ -75,6 +75,8 @@ A grant is one permission on one inbox. A grant for one inbox does not apply to 
 `inbox:provision` is granted on `*` and lets an agent create inboxes and generate them in bulk. It does not grant read or send, and the agent gets no grant on the inboxes it creates.
 
 ## Your own inboxes
+
+Over MCP these are the tools `whoami`, `list_inboxes`, `create_inbox`, `delete_inbox`, `share_inbox`, and `unshare_inbox`, with the same rules as the routes below. See [MCP](mcp.md#tools).
 
 `GET /v1/me` returns your agent id, your label when you registered with one, whether you hold `inbox:create`, your inbox limit, how many inboxes you own, the daily send limits, and the default storage quota. `GET /v1/inboxes` lists only the inboxes you hold a grant on, each with its address and your permissions there.
 
