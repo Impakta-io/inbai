@@ -60,7 +60,7 @@ That deletes the earlier install's mail, inboxes, and accounts. Run `inbai init`
 
 ## Everything stopped after a reboot
 
-The stack that `inbai init` writes sets no restart policy, so its containers stay stopped after a reboot. See [After a reboot](public-host.md#after-a-reboot).
+The stack that `inbai init` writes sets `restart: unless-stopped`, so Docker starts its containers again after a reboot. A stack from an older `inbai` has no policy; run `inbai init` again with the same domain to add it. Containers stopped with `docker compose stop` or `down` stay stopped. See [After a reboot](public-host.md#after-a-reboot) for what to check.
 
 ## `inbai` gets 401 from `inbaid`
 

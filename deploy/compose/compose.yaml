@@ -3,6 +3,7 @@ name: inbai
 services:
   postgres:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: stalwart
       POSTGRES_PASSWORD: ${PG_PASSWORD:?set PG_PASSWORD to a random database password, for example openssl rand -hex 24}
@@ -17,6 +18,7 @@ services:
       retries: 30
   stalwart:
     image: stalwartlabs/stalwart:v1
+    restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
@@ -40,6 +42,7 @@ services:
     tmpfs:
       - /etc/stalwart:uid=2000,gid=2000
   inbaid:
+    restart: unless-stopped
     build:
       context: ../..
       dockerfile: deploy/compose/Dockerfile

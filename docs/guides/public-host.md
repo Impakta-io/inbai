@@ -238,13 +238,20 @@ Outbound mail can go through an authenticated SMTP relay that your provider allo
 
 ## After a reboot
 
-The Compose file that `init` writes sets no restart policy for its containers. After a reboot, PostgreSQL, Stalwart, and Caddy stay stopped, and `inbaid` cannot do its work. Start the containers again, then `inbaid`:
+The Compose file that `init` writes sets `restart: unless-stopped` on PostgreSQL, Stalwart, and Caddy. After a reboot or a Docker restart, Docker starts them again by itself, and `inbaid` starts through its systemd unit (see [Run inbaid as a service](install.md#run-inbaid-as-a-service)). A container you stopped yourself with `docker compose stop` or `docker compose down` stays stopped.
+
+If something is down after a reboot, check these in order:
 
 ```sh
+sudo systemctl is-enabled docker
 cd <config-dir>/stack
-docker compose up -d
-sudo systemctl restart inbaid
+docker compose ps
+sudo systemctl status inbaid
 ```
+
+Docker must start at boot, so `docker` must be enabled. If a container is stopped because someone stopped it, run `docker compose up -d`. The unit does not wait for the containers to be ready. If `inbaid` gave up before they answered, run `sudo systemctl restart inbaid`.
+
+An install made by an older `inbai` has no restart policy. Run `inbai init` again with the same domain and the same flags to add it.
 
 ## Upgrade
 

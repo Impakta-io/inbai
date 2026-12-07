@@ -137,7 +137,7 @@ Do this after `inbai init` has written `config.json`, because the unit reads tha
 
 `inbaid` does not call Docker. It reads `config.json` and connects to Stalwart and PostgreSQL on `127.0.0.1`. systemd starts it after the Docker service, but Docker does not wait for the containers to be ready.
 
-The Compose file that `inbai init` writes sets no restart policy for its containers. After a reboot the containers stay stopped until you start them (see [After a reboot](public-host.md#after-a-reboot)). The unit does not start them.
+The Compose file that `inbai init` writes sets `restart: unless-stopped` on its containers, so Docker starts them again after a reboot. The unit does not start them. See [After a reboot](public-host.md#after-a-reboot), including what to do for an install made by an older `inbai`.
 
 ## Upgrade
 

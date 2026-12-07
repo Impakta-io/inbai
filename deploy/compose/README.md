@@ -124,6 +124,10 @@ This file pins `stalwartlabs/stalwart:v1`.
 
 3. Check `inbai doctor`, and `curl http://127.0.0.1:8787/healthz` and `curl http://127.0.0.1:8787/readyz` on the host.
 
+## Restart after a reboot
+
+All three services set `restart: unless-stopped`. After a reboot or a Docker restart, Docker starts them again if the Docker service starts at boot. They stay stopped after `docker compose stop` or `docker compose down`. A container keeps the environment it was created with, so a reboot between step 2 and step 4 starts Stalwart in recovery mode again. Finish step 4 first.
+
 ## Stop and remove
 
 With the same three variables exported, stop the containers and keep the data:

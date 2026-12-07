@@ -1,6 +1,9 @@
+# Every service restarts after a reboot or a Docker restart, and stays stopped
+# after docker compose stop or down.
 services:
   postgres:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: stalwart
       POSTGRES_PASSWORD: ${PG_PASSWORD:?set PG_PASSWORD}
@@ -17,6 +20,7 @@ services:
       retries: 30
   stalwart:
     image: stalwartlabs/stalwart:v1
+    restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
@@ -46,6 +50,7 @@ services:
   # and binds ports 80 and 443 on the host. It needs a Linux host.
   caddy:
     image: caddy:2
+    restart: unless-stopped
     profiles: ["public"]
     network_mode: host
     # Starts after Stalwart, so a stack from an older inbai has released the

@@ -396,6 +396,38 @@ func TestInitDockerStackPublishesNoSubmissionPort(t *testing.T) {
 	}
 }
 
+// TestStackComposeServicesRestart keeps the restart policy on every service.
+// Without it the containers stay stopped after a reboot or a Docker restart.
+func TestStackComposeServicesRestart(t *testing.T) {
+	services := map[string]bool{}
+	current, inServices := "", false
+	for _, line := range strings.Split(string(stackCompose), "\n") {
+		trimmed := strings.TrimSpace(line)
+		indent := len(line) - len(strings.TrimLeft(line, " "))
+		switch {
+		case trimmed == "" || strings.HasPrefix(trimmed, "#"):
+		case indent == 0:
+			inServices = trimmed == "services:"
+			current = ""
+		case inServices && indent == 2 && strings.HasSuffix(trimmed, ":"):
+			current = strings.TrimSuffix(trimmed, ":")
+			services[current] = false
+		case inServices && current != "" && indent == 4 && trimmed == "restart: unless-stopped":
+			services[current] = true
+		}
+	}
+	for _, name := range []string{"postgres", "stalwart", "caddy"} {
+		if _, ok := services[name]; !ok {
+			t.Errorf("compose.yaml has no %s service", name)
+		}
+	}
+	for name, ok := range services {
+		if !ok {
+			t.Errorf("service %s has no restart: unless-stopped", name)
+		}
+	}
+}
+
 func TestInitDockerIgnoresSubmissionPort(t *testing.T) {
 	recovery := fakeRecovery(t, &recoveryState{keySecret: "shown-once"})
 	https := fakeHTTPS(t, func(string) int { return http.StatusOK }, nil)
