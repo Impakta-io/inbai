@@ -10,6 +10,15 @@ This repository is pre-alpha. The current version is on [GitHub Releases](https:
 
 ## Install
 
+### Install script (Linux VPS)
+
+```sh
+curl --fail --location --proto '=https' --tlsv1.2 -o install.sh https://raw.githubusercontent.com/Impakta-io/inbai/main/packaging/install.sh
+sh install.sh
+```
+
+The script verifies the release's SHA-256 before it installs `inbai` and `inbaid` into `/usr/local/bin`. `--dry-run` prints the plan. [Install](docs/guides/install.md#install-script) lists the flags and the systemd service.
+
 ### Homebrew (macOS and Linux)
 
 ```sh

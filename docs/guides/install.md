@@ -6,6 +6,63 @@ The supported server is one Linux host with Docker Engine, a public IPv4 address
 
 The stack file is [deploy/compose](../../deploy/compose/README.md). It starts PostgreSQL, Stalwart, and `inbaid`. `inbaid` waits until `inbai init` has written `config.json`, then listens on `127.0.0.1:8787`.
 
+## Install script
+
+On a fresh Linux VPS (`amd64` or `arm64`), one command installs `inbai` and `inbaid` from [GitHub Releases](https://github.com/Impakta-io/inbai/releases). The script also installs the binaries on macOS, and nothing else there.
+
+```sh
+curl --fail --location --proto '=https' --tlsv1.2 -o install.sh https://raw.githubusercontent.com/Impakta-io/inbai/main/packaging/install.sh
+less install.sh
+sh install.sh
+```
+
+Read the script before you run it. It installs the newest release into `/usr/local/bin`. Flags:
+
+| Flag | Environment variable | Effect |
+| --- | --- | --- |
+| `--version X.Y.Z` | `INBAI_VERSION` | Install that release instead of the newest. |
+| `--prefix DIR` | `INBAI_PREFIX` | Install into `DIR` instead of `/usr/local/bin`. |
+| `--docker` | | On Linux, install Docker Engine with Docker's official convenience script when Docker is missing. |
+| `--dry-run` | | Print every action without downloading, writing, or running anything privileged. |
+
+The script:
+
+- Stops on an unsupported operating system or architecture.
+- Downloads the archive `inbai_<version>_<os>_<arch>.tar.gz` and `checksums.txt` over HTTPS (TLS 1.2 or newer).
+- Compares the archive's SHA-256 with its line in `checksums.txt` before extracting. A mismatch, or a missing line, stops the install and installs nothing.
+- Uses `sudo` only when the install directory is not writable.
+- Checks for Docker Engine and the Compose plugin. When they are missing, it prints the next step and still installs the binaries. It installs Docker only with `--docker`, and then it downloads Docker's script to a temporary file and runs that file.
+
+It ends by printing `inbai init --public --domain <your-domain>`. The checksum file comes from the same release as the archive, so it detects a damaged or incomplete download, not a compromised release.
+
+### Run inbaid as a service
+
+`packaging/systemd/inbaid.service` runs `inbaid serve` after Docker and the network, restarts it on failure, and hardens the process. Run `inbai init` first, as the Linux user that will own the config, because the unit reads that user's `config.json`:
+
+```sh
+inbai init --public --domain example.com
+sudo curl --fail --location --proto '=https' --tlsv1.2 -o /etc/systemd/system/inbaid.service https://raw.githubusercontent.com/Impakta-io/inbai/main/packaging/systemd/inbaid.service
+sudo systemctl edit inbaid
+```
+
+In the editor, set the user and the absolute config path. The unit's defaults are `User=inbai` and `/home/inbai/.config/inbai/config.json`. For a user named `ops`, the override is:
+
+```ini
+[Service]
+User=ops
+Environment=INBAI_CONFIG=/home/ops/.config/inbai/config.json
+```
+
+The user who runs `inbai init` needs Docker access for init. `inbaid` itself does not call Docker. It only reads `config.json` and reaches Stalwart and PostgreSQL on loopback. The unit is ordered after Docker, which does not wait for the containers to be ready. Then enable and start the unit:
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now inbaid
+systemctl status inbaid
+```
+
+The unit sets `ProtectHome=read-only`, so `inbaid` can read the config under `/home` and cannot write there. If you change `--prefix`, change the path in `ExecStart` as well.
+
 ## CLI binary
 
 Install `inbai` and `inbaid` with Homebrew on macOS or Linux:
