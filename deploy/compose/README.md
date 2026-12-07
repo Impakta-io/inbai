@@ -62,12 +62,15 @@ Service account is service@example.com.
 Message retention is 30 days.
 API URL is http://127.0.0.1:8787.
 Wrote /home/you/.config/inbai/config.json
+No connect code yet: init has no inbAI database URL. After inbaid starts, run: inbai connect-code rotate
 Set STALWART_RECOVERY_MODE=0 and start the stack again before sending mail.
 ```
 
 `init` creates the domain, the login `operator@example.com`, and a service account, and writes the service API key to `config.json`. It does not print the key. Message retention defaults to 30 days.
 
 `init` has one password input, so the operator login starts with the same value as `STALWART_RECOVERY_ADMIN_PASSWORD`. It never equals `PG_PASSWORD`. Change the operator password in Stalwart afterwards if you want the two to differ.
+
+The line about the connect code is expected here. In this stack only the `inbaid` container knows the inbAI database, so `init` cannot make the code that lets agents register themselves. After step 4, `inbai connect-code rotate` makes one and prints it once. See [Connect code](../../docs/guides/agents.md#connect-code).
 
 If it fails with a connection error, step 2 is not finished. Run `docker compose ps` and wait until `stalwart` is running.
 

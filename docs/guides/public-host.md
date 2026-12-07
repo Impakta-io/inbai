@@ -2,7 +2,7 @@ Status: current
 
 # Run inbAI on a public host
 
-This guide sets up inbAI on a Linux server with a real domain, so that agents can send mail to the internet and receive mail from it. You finish when `inbai doctor` passes.
+This guide sets up inbAI on a Linux server with a real domain, so that agents can send mail to the internet and receive mail from it. The server is ready when `inbai doctor` passes in step 7. The last step connects an agent.
 
 For a trial on your own computer, with no domain, use the [Quickstart](quickstart.md) instead.
 
@@ -108,6 +108,8 @@ Service account is service@agents.example.com.
 Message retention is 30 days.
 API URL is http://127.0.0.1:8787.
 Wrote /home/ops/.config/inbai/config.json
+Connect code, shown once: XXXX-XXXX-XXXX-XXXX
+An agent registers with it at POST https://api.agents.example.com/v1/register. inbai connect-code rotate replaces it.
 The operator password is stored in /home/ops/.config/inbai/config.json.
 Stack files are in /home/ops/.config/inbai/stack
 Public URL is https://api.agents.example.com.
@@ -118,6 +120,8 @@ MCP connector URL: https://api.agents.example.com/mcp
 Start the server with: inbaid serve
 Stop the stack with: docker compose -f "/home/ops/.config/inbai/stack/compose.yaml" down
 ```
+
+Write the connect code down now. `init` shows it once and stores only its hash. An agent uses it to register itself in [step 9](#9-connect-an-agent). If you lose it, `inbai connect-code rotate` makes a new one once `inbaid` runs. A rerun of `init` keeps the code and does not show it again.
 
 If it fails:
 
@@ -230,7 +234,25 @@ inbai message send --from support@agents.example.com --to you@example.net --subj
 
 Expected: `Sent hello to you@example.net`. Whether the receiving provider accepts it depends on the DNS records and the server's reputation. If it lands in spam, or does not arrive, see [Deliverability](domain-setup.md#deliverability).
 
-You are done. To let an agent use an inbox, follow [Agent credentials](agents.md). The MCP connector URL is the one `init` printed: `https://api.agents.example.com/mcp`. To use the CLI from another machine, see [login](cli.md#login).
+## 9. Connect an agent
+
+An agent registers itself with the connect code from step 4. You do not create it first. Give the agent, or the person who sets it up, two things: the connect code and the server's address, `https://api.agents.example.com`.
+
+The agent sends the code once. To try it yourself from any machine:
+
+```sh
+curl -X POST https://api.agents.example.com/v1/register \
+  -H 'Content-Type: application/json' \
+  -d '{"code":"XXXX-XXXX-XXXX-XXXX","label":"my first agent"}'
+```
+
+Expected: status `201` and a JSON answer with three fields. `agent` is the id the server gave this agent, such as `agent-7k2m9x4q1d8f`. `key` is its agent key, shown once. `mcpUrl` is `https://api.agents.example.com/mcp`. The agent then sends the key as `Authorization: Bearer <key>` to the MCP URL or the REST API.
+
+Each registration is a separate agent. It can create and own its own inboxes, 10 unless you set another limit, and it cannot see the inboxes of any other agent, including `support` from step 8. A wrong code is `401`.
+
+On the server, `inbai agent list` shows who registered, and `inbai connect-code status` shows whether registration is on and how many agents registered. `inbai connect-code off` stops new registrations. The limits, the audit rows, and how to suspend an agent are in [Agent credentials](agents.md#connect-code). That page also covers the other way, where you create an agent and grant it an inbox yourself.
+
+You are done. To use the CLI from another machine, see [login](cli.md#login).
 
 ## If outbound port 25 is blocked
 

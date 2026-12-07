@@ -48,11 +48,15 @@ Service account is service@inbai.test.
 Message retention is 30 days.
 API URL is http://127.0.0.1:8787.
 Wrote /home/you/.config/inbai/config.json
+Connect code, shown once: XXXX-XXXX-XXXX-XXXX
+An agent registers with it at POST http://127.0.0.1:8787/v1/register. inbai connect-code rotate replaces it.
 The operator password is stored in /home/you/.config/inbai/config.json.
 Stack files are in /home/you/.config/inbai/stack
 Start the server with: inbaid serve
 Stop the stack with: docker compose -f "/home/you/.config/inbai/stack/compose.yaml" down
 ```
+
+The connect code lets an agent register itself with this server. You do not need it for the rest of this page. `init` shows it once, so note it if you want to try that later. See [Connect code](agents.md#connect-code).
 
 If it fails:
 
@@ -106,6 +110,6 @@ To start the trial again without `-v`, run `inbai init --domain inbai.test` and 
 
 ## Next
 
-- To let an agent use an inbox, issue it a credential as in [Agent credentials](agents.md). Do not give an agent the operator token.
+- To let an agent use the server, give it the connect code so it registers itself, or issue it a credential yourself. Both are in [Agent credentials](agents.md). Do not give an agent the operator token.
 - To run a real mail server, follow [Run inbAI on a public host](public-host.md).
 - Every command is in the [CLI guide](cli.md).
