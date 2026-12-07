@@ -59,4 +59,8 @@ A redirect URI is `https`, or `http` on `localhost`, `127.0.0.1`, or `[::1]`. It
 
 A client can skip registration: its `client_id` is then the `https` URL of a client ID metadata document. That document's `client_id` is its own URL, it lists `redirect_uris`, and it has no client secret.
 
-Client registration needs PostgreSQL, the Stalwart backend, and a public URL that is `https` or `http` on a loopback host. Without them `POST /oauth/register` is `503`, and the metadata names neither `registration_endpoint` nor `client_id_metadata_document_supported`.
+`GET /oauth/authorize` is the sign-in page of the authorization code grant. A request needs `response_type=code`, `client_id`, `redirect_uri`, `code_challenge`, and `code_challenge_method=S256`, and may carry `state` and `resource`. `resource`, when present, is the public URL followed by `/mcp`. `scope` is ignored: scopes carry no permission. When the client or the redirect URI cannot be trusted, or a parameter is repeated, or `state` is over 1000 characters, the answer is an error page and no redirect. Any other fault is a `303` to the redirect URI with `error`, `state`, and `iss`: `unsupported_response_type`, `invalid_request` for missing or bad PKCE, or `invalid_target`. The page posts the connect code to `POST /oauth/authorize`, and a correct code is a `303` to the redirect URI with `code`, `state`, and `iss`. `iss` is the public URL.
+
+Sign-in needs PostgreSQL, the Stalwart backend, and a public URL that is `https` or `http` on a loopback host. Without them `POST /oauth/register` is `503`, the page says sign-in is not available, and the metadata names no `authorization_endpoint` or `registration_endpoint`.
+
+`/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp` both name the public URL followed by `/mcp` as `resource`. A `401` on `/mcp` points at the second in `WWW-Authenticate`, and a `401` on `/v1/*` at the first.

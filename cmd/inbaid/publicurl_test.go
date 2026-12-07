@@ -138,18 +138,22 @@ func TestIMAPServeAdvertisesPublicURL(t *testing.T) {
 				Resource string   `json:"resource"`
 				Servers  []string `json:"authorization_servers"`
 			}
-			getJSON(t, base+"/.well-known/oauth-protected-resource", &rm)
-			if rm.Resource != want || len(rm.Servers) != 1 || rm.Servers[0] != want {
-				t.Fatalf("resource metadata %+v, want %s", rm, want)
+			for _, path := range []string{"/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"} {
+				getJSON(t, base+path, &rm)
+				if rm.Resource != want+"/mcp" || len(rm.Servers) != 1 || rm.Servers[0] != want {
+					t.Fatalf("%s: resource metadata %+v, want %s", path, rm, want)
+				}
 			}
-			resp, err := http.Get(base + "/v1/inboxes")
-			if err != nil {
-				t.Fatal(err)
-			}
-			_ = resp.Body.Close()
-			wantHeader := `Bearer resource_metadata="` + want + `/.well-known/oauth-protected-resource"`
-			if got := resp.Header.Get("WWW-Authenticate"); got != wantHeader {
-				t.Fatalf("WWW-Authenticate %q, want %q", got, wantHeader)
+			for path, metadata := range map[string]string{"/v1/inboxes": "/.well-known/oauth-protected-resource", "/mcp": "/.well-known/oauth-protected-resource/mcp"} {
+				resp, err := http.Get(base + path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_ = resp.Body.Close()
+				wantHeader := `Bearer resource_metadata="` + want + metadata + `"`
+				if got := resp.Header.Get("WWW-Authenticate"); got != wantHeader {
+					t.Fatalf("%s: WWW-Authenticate %q, want %q", path, got, wantHeader)
+				}
 			}
 		})
 	}

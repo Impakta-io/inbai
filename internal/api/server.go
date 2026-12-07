@@ -46,8 +46,11 @@ func (s *Server) Handler() http.Handler {
 	public := http.NewServeMux()
 	public.HandleFunc("POST /oauth/token", s.oauthToken)
 	public.HandleFunc("POST /oauth/register", s.oauthRegister)
+	public.HandleFunc("GET /oauth/authorize", s.authorizePage)
+	public.HandleFunc("POST /oauth/authorize", s.authorizeSubmit)
 	public.HandleFunc("GET /.well-known/oauth-authorization-server", s.authorizationMetadata)
 	public.HandleFunc("GET /.well-known/oauth-protected-resource", s.resourceMetadata)
+	public.HandleFunc("GET /.well-known/oauth-protected-resource/mcp", s.resourceMetadata)
 	public.HandleFunc("GET /healthz", s.health)
 	public.HandleFunc("GET /readyz", s.ready)
 	public.HandleFunc("GET /metrics", s.metrics)
@@ -128,14 +131,14 @@ func (s *Server) requestCaller(r *http.Request) service.Caller {
 func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (service.Caller, bool) {
 	got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok || got == "" {
-		s.writeUnauthorized(w)
+		s.writeUnauthorized(w, r)
 		return service.Caller{}, false
 	}
 	if s.Token != "" && subtle.ConstantTimeCompare([]byte(got), []byte(s.Token)) == 1 {
 		return service.Caller{Operator: true}, true
 	}
 	if s.Directory == nil {
-		s.writeUnauthorized(w)
+		s.writeUnauthorized(w, r)
 		return service.Caller{}, false
 	}
 	// A value with the key prefix is checked as a key only. It never falls through to a
@@ -147,7 +150,7 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (service.C
 			return service.Caller{}, false
 		}
 		if err != nil {
-			s.writeUnauthorized(w)
+			s.writeUnauthorized(w, r)
 			return service.Caller{}, false
 		}
 		return service.Caller{Agent: agent, Key: keyID}, true
@@ -158,7 +161,7 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (service.C
 		return service.Caller{}, false
 	}
 	if err != nil {
-		s.writeUnauthorized(w)
+		s.writeUnauthorized(w, r)
 		return service.Caller{}, false
 	}
 	if operator {
@@ -167,9 +170,15 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (service.C
 	return service.Caller{Agent: subject}, true
 }
 
-func (s *Server) writeUnauthorized(w http.ResponseWriter) {
+// writeUnauthorized answers 401. On /mcp the WWW-Authenticate header points at the protected
+// resource metadata for the MCP URL, where a client that signs in starts.
+func (s *Server) writeUnauthorized(w http.ResponseWriter, r *http.Request) {
 	if s.Issuer != "" {
-		w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+s.Issuer+`/.well-known/oauth-protected-resource"`)
+		metadata := s.issuer() + "/.well-known/oauth-protected-resource"
+		if r.URL.Path == "/mcp" {
+			metadata += "/mcp"
+		}
+		w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+metadata+`"`)
 	}
 	writeProblem(w, http.StatusUnauthorized, "Unauthorized", "bearer token is missing or rejected. "+
 		"An agent with a connect code gets an agent key with POST "+s.issuer()+"/v1/register")
@@ -232,16 +241,22 @@ func (s *Server) authorizationMetadata(w http.ResponseWriter, r *http.Request) {
 		"response_types_supported":              []string{},
 	}
 	if s.signIn() {
+		body["authorization_endpoint"] = issuer + "/oauth/authorize"
 		body["registration_endpoint"] = issuer + "/oauth/register"
 		body["client_id_metadata_document_supported"] = true
+		body["response_types_supported"] = []string{"code"}
+		body["code_challenge_methods_supported"] = []string{"S256"}
+		body["authorization_response_iss_parameter_supported"] = true
 	}
 	writeJSON(w, http.StatusOK, body)
 }
 
+// resourceMetadata is the protected resource metadata, RFC 9728, at the root and under /mcp.
+// The resource is the MCP URL, the one a person pastes into a client.
 func (s *Server) resourceMetadata(w http.ResponseWriter, r *http.Request) {
 	issuer := s.issuer()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"resource":                 issuer,
+		"resource":                 issuer + "/mcp",
 		"authorization_servers":    []string{issuer},
 		"bearer_methods_supported": []string{"header"},
 	})

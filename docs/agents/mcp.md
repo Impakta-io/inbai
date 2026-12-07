@@ -2,7 +2,7 @@ Status: current — `inbaid` serves the mail and inbox tools over Streamable HTT
 
 # MCP
 
-`inbaid` serves MCP at `POST /mcp`. The transport has no protocol session and never sets `MCP-Session-Id`: each request is one JSON-RPC message, or a batch under `2025-03-26`, and the response is `application/json`. `GET /mcp` is `405`. A client that already holds an access token or an [agent key](overview.md#agent-key) sends it as `Authorization: Bearer`. A key suits a client that is configured with one fixed header, because it does not expire. A missing or rejected token or key is `401`, with `WWW-Authenticate` pointing at `/.well-known/oauth-protected-resource` and a `detail` that names `POST /v1/register`, where an agent with a [connect code](overview.md#register-with-a-connect-code) gets a key. If the server cannot read the key or whether the agent is suspended, the answer is `503`, as on REST.
+`inbaid` serves MCP at `POST /mcp`. The transport has no protocol session and never sets `MCP-Session-Id`: each request is one JSON-RPC message, or a batch under `2025-03-26`, and the response is `application/json`. `GET /mcp` is `405`. A client that already holds an access token or an [agent key](overview.md#agent-key) sends it as `Authorization: Bearer`. A key suits a client that is configured with one fixed header, because it does not expire. A missing or rejected token or key is `401`, with `WWW-Authenticate` pointing at `/.well-known/oauth-protected-resource/mcp` and a `detail` that names `POST /v1/register`, where an agent with a [connect code](overview.md#register-with-a-connect-code) gets a key. If the server cannot read the key or whether the agent is suspended, the answer is `503`, as on REST.
 
 ## Protocol revisions
 

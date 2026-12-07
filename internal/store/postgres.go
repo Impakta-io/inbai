@@ -142,6 +142,30 @@ CREATE TABLE IF NOT EXISTS oauth_client (
     last_used_at timestamptz,
     workspace_id text NOT NULL DEFAULT 'default'
 );
+CREATE TABLE IF NOT EXISTS oauth_connection (
+    id text PRIMARY KEY,
+    agent text NOT NULL,
+    client_id text NOT NULL,
+    client_host text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    last_used_at timestamptz,
+    revoked_at timestamptz,
+    workspace_id text NOT NULL DEFAULT 'default'
+);
+CREATE INDEX IF NOT EXISTS oauth_connection_agent ON oauth_connection (agent);
+CREATE INDEX IF NOT EXISTS oauth_connection_client ON oauth_connection (client_id);
+CREATE TABLE IF NOT EXISTS oauth_code (
+    code_hash bytea PRIMARY KEY,
+    client_id text NOT NULL,
+    redirect_uri text NOT NULL,
+    code_challenge text NOT NULL,
+    resource text NOT NULL,
+    agent text NOT NULL,
+    connection_id text NOT NULL,
+    expires_at timestamptz NOT NULL,
+    used_at timestamptz,
+    workspace_id text NOT NULL DEFAULT 'default'
+);
 CREATE TABLE IF NOT EXISTS audit_event (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     at timestamptz NOT NULL DEFAULT now(),
@@ -230,6 +254,8 @@ var workspaceTables = []string{
 	"registered_agent",
 	"connect_code",
 	"oauth_client",
+	"oauth_connection",
+	"oauth_code",
 	"audit_event",
 	"retention_policy",
 	"sender_allowlist",

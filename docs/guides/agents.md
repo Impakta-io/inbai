@@ -143,7 +143,11 @@ Hosted MCP clients add a server by its URL and sign in in a browser. The decisio
 
 A redirect URI must be `https`, or `http` on `localhost`, `127.0.0.1`, or `[::1]`, and a sign-in sends the person back only to a URI the client listed, compared as the whole string. On a loopback host the port is not compared, because a desktop client picks a free one. `INBAI_OAUTH_REDIRECT_HOSTS` restricts the hosts, for example `INBAI_OAUTH_REDIRECT_HOSTS=claude.ai,chatgpt.com`. A loopback host must then be listed as well.
 
-Client registration needs PostgreSQL, the Stalwart mail backend, and `INBAI_PUBLIC_URL` set to an `https` URL, or `http` on a loopback host.
+The client then sends the person to `GET /oauth/authorize`, the sign-in page. The page asks for one thing, the connect code. It names the host of the client's metadata document URL, or says that the client registered with this server, and the host the person will be sent back to. It never shows a name the client chose. A request for an unknown client, or for a redirect URI the client did not list, gets an error page and sends the person nowhere. The client must use PKCE with `S256`.
+
+A correct connect code registers a new agent, as `POST /v1/register` does: a generated id, `inbox:create` on `*`, and the inbox limit in force. Its label is the client's host, such as `claude.ai`. It gets no agent key. The sign-in also creates a connection, which ties that client to that agent, and the person is sent back to the client with an authorization code that is single use and lives 60 seconds. Each sign-in is a new agent with its own inboxes. A wrong code shows the page again and is counted and audited as for `POST /v1/register`, with no lockout. At the agent limit the page says so. The audit log records `agent.register` and `connection.create` with the new agent as the actor.
+
+Sign-in needs PostgreSQL, the Stalwart mail backend, and `INBAI_PUBLIC_URL` set to an `https` URL, or `http` on a loopback host. Without them the page says that sign-in is not available, and the metadata does not offer it.
 
 ## An agent's MCP setup
 

@@ -58,7 +58,7 @@ The inbox is the isolation boundary. A grant is a tuple of agent, inbox, and per
 
 Every row in the inbAI database stores `workspace_id`. This server has one workspace, `default`. There is no workspace command. The column is an inbAI value and does not use a Stalwart tenant.
 
-Human sign-in through an external OIDC provider is not part of this design yet.
+Hosted MCP clients sign in with the authorization code grant and PKCE. There are no user accounts, no passwords, and no external identity provider: the sign-in page asks for the connect code. A correct code registers a new agent in the same transaction as registration with `POST /v1/register`, and that transaction also writes a connection, which ties the client to the agent, and an authorization code. The code is 32 random bytes; PostgreSQL stores its SHA-256 hash with the client, redirect URI, PKCE challenge, and resource it is bound to, and an expiry 60 seconds away. The page is server-rendered HTML with no script. Its form carries a token, an HMAC under a key derived from the signing key, over the exact request parameters and an expiry ten minutes away, so a post can approve only the request the page showed. The decision is in [ADR 0014](adr/0014-authorization-code-sign-in.md).
 
 ## Mail
 
