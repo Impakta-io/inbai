@@ -145,10 +145,10 @@ INBAI_RECOVERY_PASSWORD=... inbai init --url http://127.0.0.1:8080 --domain exam
 Check DNS, reverse DNS, port 25, TLS, and blocklists.
 
 ```text
-inbai doctor [--domain name] [--config path] [--tls-insecure] [--json]
+inbai doctor [--domain name] [--config path] [--tls-insecure] [--wait duration] [--json]
 ```
 
-doctor checks the MX and TXT records Stalwart publishes, reverse DNS, port 25, TLS on port 443, and the Spamhaus ZEN and SpamCop blocklists. With publicUrl in the config, the TLS check is on the public URL's host, which must also resolve to an IPv4 address, instead of on the mail host. It exits 0 when every check passes and 1 when one needs a fix.
+doctor checks the MX and TXT records Stalwart publishes, reverse DNS, port 25, TLS on port 443, and the Spamhaus ZEN and SpamCop blocklists. With publicUrl in the config, the TLS check is on the public URL's host, which must also resolve to an IPv4 address, instead of on the mail host. It exits 0 when every check passes and 1 when one needs a fix. With --wait 30m it checks again every 20 seconds until every check passes or the time runs out, and prints only the lines that changed.
 
 Flags:
 
@@ -161,12 +161,15 @@ Flags:
     	print JSON
   -tls-insecure
     	skip TLS verification for a server that is not on localhost
+  -wait duration
+    	keep checking every 20 seconds until every check is ok or this long has passed, such as 30m (0 checks once)
 ```
 
 Examples:
 
 ```sh
 inbai doctor
+inbai doctor --wait 30m
 inbai doctor --json
 ```
 

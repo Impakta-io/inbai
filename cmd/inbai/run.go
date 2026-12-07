@@ -339,6 +339,11 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 					payload["next"] = "inbaid runs as the systemd service inbaid and starts at boot."
 				}
 			}
+			if installing {
+				if mail, ok := readInitMailRecords(cfg); ok {
+					payload["mailDnsRecords"] = mail.jsonChecks()
+				}
+			}
 			if apiHost != "" {
 				payload["publicUrl"] = cfg.PublicURL
 				payload["mcpUrl"] = cfg.PublicURL + "/mcp"
@@ -389,10 +394,59 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 			writef(stdout, "Start the server with: inbaid serve\n")
 		}
 		writef(stdout, "Stop the stack with: docker compose -f %q down\n", filepath.Join(cfg.StackDir, "compose.yaml"))
+		if installing {
+			if mail, ok := readInitMailRecords(cfg); ok {
+				writef(stdout, "\nPublish these mail DNS records at your DNS provider:\n")
+				mail.print(stdout)
+			} else {
+				writef(stdout, "The mail DNS records could not be read yet. Run inbai domain add to see them.\n")
+			}
+			writef(stdout, "Next: publish the mail records and the API A record at your DNS provider, then run: inbai doctor --wait 30m\n")
+		}
 		return 0
 	}
 	writef(stdout, "Set STALWART_RECOVERY_MODE=0 and start the stack again before sending mail.\n")
 	return 0
+}
+
+// initMailRecordsRead reads the mail DNS records of the domain init just set up. Tests replace
+// it. It only reads: unlike inbai domain add, it never creates the domain.
+var initMailRecordsRead = func(ctx context.Context, client *stalwart.Client, name string) (mailRecords, error) {
+	report, _, err := loadMailRecords(ctx, client, name, false)
+	return report, err
+}
+
+// initMailRecordsPause waits between attempts to read the records. Tests replace it.
+var initMailRecordsPause = func(d time.Duration) { time.Sleep(d) }
+
+const (
+	initMailRecordsAttempts = 4
+	initMailRecordsGap      = 6 * time.Second
+)
+
+// readInitMailRecords reads the mail DNS records for a public init. Stalwart may still be
+// restarting out of recovery mode, so it tries a few times over about 20 seconds. It never
+// fails init: ok is false when the records could not be read.
+func readInitMailRecords(cfg config.File) (mailRecords, bool) {
+	if cfg.APIKey == "" || cfg.StalwartURL == "" {
+		return mailRecords{}, false
+	}
+	client := &stalwart.Client{BaseURL: cfg.StalwartURL, APIKey: cfg.APIKey}
+	if loopback(cfg.StalwartURL) {
+		client.HTTP = insecureHTTP()
+	}
+	for attempt := 1; attempt <= initMailRecordsAttempts; attempt++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		report, err := initMailRecordsRead(ctx, client, cfg.Domain)
+		cancel()
+		if err == nil {
+			return report, true
+		}
+		if attempt < initMailRecordsAttempts {
+			initMailRecordsPause(initMailRecordsGap)
+		}
+	}
+	return mailRecords{}, false
 }
 
 // initService is what init did about the systemd service.

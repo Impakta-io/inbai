@@ -63,43 +63,68 @@ func domainAdd(args []string, stdout, stderr io.Writer) int {
 	if *tlsInsecure || loopback(cfg.StalwartURL) {
 		client.HTTP = insecureHTTP()
 	}
-	created := false
+	report, created, err := loadMailRecords(ctx, client, name, true)
+	if err != nil {
+		writef(stderr, "domain add: %s\n", err)
+		return 1
+	}
+	if *asJSON {
+		emit(stdout, true, "", map[string]any{"zone": report.Zone, "created": created, "checks": report.jsonChecks()})
+		return 0
+	}
+	if created {
+		writef(stdout, "Created domain %s in Stalwart.\n\n", name)
+	}
+	report.print(stdout)
+	return 0
+}
+
+// mailRecords is the zone Stalwart computed for a domain and what public DNS says about each
+// MX and TXT record in it.
+type mailRecords struct {
+	Zone     string
+	Findings []stalwart.Finding
+}
+
+// loadMailRecords reads the zone and compares its records with public DNS. With create it
+// first creates the domain in Stalwart when Stalwart has none, and says so in created. Without
+// create it only reads.
+func loadMailRecords(ctx context.Context, client *stalwart.Client, name string, create bool) (report mailRecords, created bool, err error) {
 	zone, err := stalwart.ZoneFile(ctx, client, name)
-	if errors.Is(err, stalwart.ErrDomainNotConfigured) {
+	if create && errors.Is(err, stalwart.ErrDomainNotConfigured) {
 		if err = stalwart.CreateDomain(ctx, client, name); err == nil {
 			created = true
 			zone, err = stalwart.ZoneFile(ctx, client, name)
 		}
 	}
 	if err != nil {
-		writef(stderr, "domain add: %s\n", err)
-		return 1
+		return mailRecords{}, false, err
 	}
 	records, err := stalwart.ParseZone(zone)
 	if err != nil {
-		writef(stderr, "domain add: %s\n", err)
-		return 1
+		return mailRecords{}, false, err
 	}
 	if !strings.HasSuffix(zone, "\n") {
 		zone += "\n"
 	}
-	findings := stalwart.Check(ctx, records, lookupDNS)
-	if *asJSON {
-		checks := make([]map[string]string, len(findings))
-		for i, finding := range findings {
-			checks[i] = map[string]string{"name": finding.Name, "type": finding.Type, "status": finding.Status}
-		}
-		emit(stdout, true, "", map[string]any{"zone": zone, "created": created, "checks": checks})
-		return 0
+	return mailRecords{Zone: zone, Findings: stalwart.Check(ctx, records, lookupDNS)}, created, nil
+}
+
+// print writes the zone, then one status line per record.
+func (m mailRecords) print(w io.Writer) {
+	writef(w, "%s\n", m.Zone)
+	for _, finding := range m.Findings {
+		writef(w, "%s %s: %s\n", finding.Name, finding.Type, finding.Status)
 	}
-	if created {
-		writef(stdout, "Created domain %s in Stalwart.\n\n", name)
+}
+
+// jsonChecks is the per-record array domain add --json prints as checks.
+func (m mailRecords) jsonChecks() []map[string]string {
+	checks := make([]map[string]string, len(m.Findings))
+	for i, finding := range m.Findings {
+		checks[i] = map[string]string{"name": finding.Name, "type": finding.Type, "status": finding.Status}
 	}
-	writef(stdout, "%s\n", zone)
-	for _, finding := range findings {
-		writef(stdout, "%s %s: %s\n", finding.Name, finding.Type, finding.Status)
-	}
-	return 0
+	return checks
 }
 
 func loopback(raw string) bool {

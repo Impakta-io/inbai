@@ -67,11 +67,12 @@ var commands = []cli.Command{
 	{
 		Name:    "doctor",
 		Summary: "Check DNS, reverse DNS, port 25, TLS, and blocklists",
-		Usage:   []string{"inbai doctor [--domain name] [--config path] [--tls-insecure] [--json]"},
+		Usage:   []string{"inbai doctor [--domain name] [--config path] [--tls-insecure] [--wait duration] [--json]"},
 		Description: "doctor checks the MX and TXT records Stalwart publishes, reverse DNS, port 25, TLS on port 443, " +
 			"and the Spamhaus ZEN and SpamCop blocklists. With publicUrl in the config, the TLS check is on the public URL's host, " +
-			"which must also resolve to an IPv4 address, instead of on the mail host. It exits 0 when every check passes and 1 when one needs a fix.",
-		Examples: []string{"inbai doctor", "inbai doctor --json"},
+			"which must also resolve to an IPv4 address, instead of on the mail host. It exits 0 when every check passes and 1 when one needs a fix. " +
+			"With --wait 30m it checks again every 20 seconds until every check passes or the time runs out, and prints only the lines that changed.",
+		Examples: []string{"inbai doctor", "inbai doctor --wait 30m", "inbai doctor --json"},
 		Run: func(args []string, stdout, stderr io.Writer, _ func(string) string) int {
 			return doctorCmd(args, stdout, stderr)
 		},

@@ -10,6 +10,9 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Impakta-io/inbai/internal/mailbackend/stalwart"
 )
 
 // TestMain keeps init from opening a database at the URL a test's config names. A test that
@@ -23,6 +26,12 @@ func TestMain(m *testing.M) {
 	// No test installs a service or runs a command on the host. A test that checks the
 	// service replaces serviceEnv with fakeServiceHost.
 	serviceEnv = fakeServiceHostValue("plan9", nil)
+	// No test reads a zone from Stalwart or looks up DNS during init. A test that checks the
+	// records replaces initMailRecordsRead.
+	initMailRecordsRead = func(context.Context, *stalwart.Client, string) (mailRecords, error) {
+		return fakeMailRecords(), nil
+	}
+	initMailRecordsPause = func(time.Duration) {}
 	os.Exit(m.Run())
 }
 
