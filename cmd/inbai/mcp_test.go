@@ -37,7 +37,7 @@ func TestMCPServeExchangesAClientCredential(t *testing.T) {
 	defer srv.Close()
 	path := writeOperatorConfig(t, srv.URL)
 	stdin := strings.NewReader(strings.Join([]string{
-		`{"jsonrpc":"2.0","id":1,"method":"initialize"}`,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_messages","arguments":{"inbox":"inbox-a"}}}`,
 	}, "\n"))
 	var stdout, stderr bytes.Buffer
@@ -54,7 +54,7 @@ func TestMCPServeExchangesAClientCredential(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("code %d %s", code, stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "2026-07-28") || !strings.Contains(stdout.String(), "secret") || !strings.Contains(stdout.String(), "externalContent") {
+	if !strings.Contains(stdout.String(), `"protocolVersion":"2025-06-18"`) || !strings.Contains(stdout.String(), "secret") || !strings.Contains(stdout.String(), "externalContent") {
 		t.Fatalf("stdout %s", stdout.String())
 	}
 	if gotAuth != "Bearer agent-token" {

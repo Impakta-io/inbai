@@ -4,17 +4,39 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/Impakta-io/inbai/internal/mailbackend"
 )
 
-// ProtocolVersion is the Model Context Protocol revision this server speaks.
-const ProtocolVersion = "2026-07-28"
+// ProtocolVersions are the Model Context Protocol revisions this server speaks, newest first.
+// Each starts with the initialize handshake. Revision 2026-07-28 removed that handshake
+// and needs server/discover and per-request metadata, so it is not listed.
+var ProtocolVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26"}
+
+// SupportsProtocolVersion reports whether version is in ProtocolVersions.
+func SupportsProtocolVersion(version string) bool {
+	return slices.Contains(ProtocolVersions, version)
+}
+
+// negotiate answers an initialize request: the requested revision when this server
+// speaks it, otherwise the newest one it speaks.
+func negotiate(params json.RawMessage) string {
+	var init struct {
+		ProtocolVersion string `json:"protocolVersion"`
+	}
+	_ = json.Unmarshal(params, &init)
+	if SupportsProtocolVersion(init.ProtocolVersion) {
+		return init.ProtocolVersion
+	}
+	return ProtocolVersions[0]
+}
 
 // Instructions is the server-level guidance the initialize result gives an MCP client.
 // It repeats the rules in docs/agents/overview.md.
@@ -45,16 +67,59 @@ type rpcRequest struct {
 	ID      json.RawMessage `json:"id"`
 	Method  string          `json:"method"`
 	Params  json.RawMessage `json:"params"`
+	Result  json.RawMessage `json:"result"`
+	Error   json.RawMessage `json:"error"`
 }
 
-// Dispatch handles one JSON-RPC message.
-// The boolean is false when the message is a notification and has no response.
+// MaxBatch is the most messages one batch may hold. A batch runs its calls one after
+// another, and wait_for_message long-polls, so an unbounded batch could hold one
+// request or stdio read for a very long time.
+const MaxBatch = 50
+
+// Dispatch handles one JSON-RPC message, or a batch of them as revision 2025-03-26 allows.
+// The boolean is false when nothing needs a response: a notification, a response,
+// or a batch of only those.
 func Dispatch(ctx context.Context, raw []byte, box Box) ([]byte, bool) {
-	var req rpcRequest
-	if err := json.Unmarshal(raw, &req); err != nil {
+	trimmed := bytes.TrimLeft(raw, " \t\r\n")
+	if len(trimmed) == 0 || trimmed[0] != '[' {
+		return dispatchOne(ctx, raw, box)
+	}
+	var batch []json.RawMessage
+	if err := json.Unmarshal(trimmed, &batch); err != nil {
 		return respond(nil, nil, &rpcError{Code: -32700, Message: "parse error"}), true
 	}
+	if len(batch) == 0 {
+		return respond(nil, nil, &rpcError{Code: -32600, Message: "invalid request"}), true
+	}
+	if len(batch) > MaxBatch {
+		return respond(nil, nil, &rpcError{Code: -32600, Message: fmt.Sprintf("batch has more than %d messages", MaxBatch)}), true
+	}
+	var out []json.RawMessage
+	for _, item := range batch {
+		if resp, ok := dispatchOne(ctx, item, box); ok {
+			out = append(out, resp)
+		}
+	}
+	if len(out) == 0 {
+		return nil, false
+	}
+	resp, _ := json.Marshal(out)
+	return resp, true
+}
+
+func dispatchOne(ctx context.Context, raw []byte, box Box) ([]byte, bool) {
+	if !json.Valid(raw) {
+		return respond(nil, nil, &rpcError{Code: -32700, Message: "parse error"}), true
+	}
+	var req rpcRequest
+	if err := json.Unmarshal(raw, &req); err != nil {
+		return respond(nil, nil, &rpcError{Code: -32600, Message: "invalid request"}), true
+	}
 	if len(req.ID) == 0 || string(req.ID) == "null" {
+		return nil, false
+	}
+	if req.Method == "" && (len(req.Result) > 0 || len(req.Error) > 0) {
+		// A response to a server request. This server sends none, so there is nothing to match.
 		return nil, false
 	}
 	if req.JSONRPC != "" && req.JSONRPC != "2.0" {
@@ -63,7 +128,7 @@ func Dispatch(ctx context.Context, raw []byte, box Box) ([]byte, bool) {
 	switch req.Method {
 	case "initialize":
 		return respond(req.ID, map[string]any{
-			"protocolVersion": ProtocolVersion,
+			"protocolVersion": negotiate(req.Params),
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "inbai", "version": "0.0.0-dev"},
 			"instructions":    Instructions,

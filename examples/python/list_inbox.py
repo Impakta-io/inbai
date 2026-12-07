@@ -10,6 +10,8 @@ import os
 import sys
 import urllib.request
 
+PROTOCOL_VERSION = "2025-11-25"
+
 
 def rpc(base, token, payload):
     req = urllib.request.Request(
@@ -18,6 +20,7 @@ def rpc(base, token, payload):
         headers={
             "Authorization": "Bearer " + token,
             "Content-Type": "application/json",
+            "MCP-Protocol-Version": PROTOCOL_VERSION,
         },
         method="POST",
     )
@@ -43,7 +46,7 @@ def main():
             "id": 1,
             "method": "initialize",
             "params": {
-                "protocolVersion": "2026-07-28",
+                "protocolVersion": PROTOCOL_VERSION,
                 "capabilities": {},
                 "clientInfo": {"name": "inbai-example", "version": "0"},
             },
