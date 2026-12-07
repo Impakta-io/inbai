@@ -116,6 +116,9 @@ func (s *Service) Generate(ctx context.Context, caller Caller, req GenerateReque
 	if req.QuotaBytes < 0 {
 		return GenerateResult{}, fmt.Errorf("%w: quotaBytes must be zero or greater", ErrInvalid)
 	}
+	if req.QuotaBytes != 0 && !s.quotaAllowed(caller, req.QuotaBytes) {
+		return GenerateResult{}, fmt.Errorf("%w: an agent may not set quotaBytes above the server default of %d", ErrForbidden, s.storageQuota)
+	}
 	// The key is bound to the caller only. Prefix and count are in the hash, so the same
 	// key with another prefix or count is ErrKeyReused instead of a separate request.
 	hold, saved, done, err := s.reserve(ctx, kindGenerate, idempotencyKey(caller, "", idemKey), generateHash(s.mail, prefix, req))

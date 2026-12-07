@@ -422,6 +422,30 @@ func TestOwnerCannotCreateAboveTheDefaultQuota(t *testing.T) {
 	})
 }
 
+// The storage cap rule holds for every caller that is not the operator, so an agent with
+// inbox:provision cannot get around it with a create or a bulk generate.
+func TestProvisionerCannotCreateAboveTheDefaultQuota(t *testing.T) {
+	ownBackends(t, func(t *testing.T, env ownEnv) {
+		ctx := context.Background()
+		ada := env.agent("ada")
+		env.grant(t, ada, "*", PermProvision)
+		big := DefaultStorageQuotaBytes + 1
+		if _, err := env.svc.CreateInbox(ctx, ada, mailbackend.InboxSpec{Local: "ada-big", QuotaBytes: big}, ""); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("create above the default err %v", err)
+		}
+		req := GenerateRequest{Domain: "example.com", Prefix: "bulk", Count: 2, QuotaBytes: big}
+		if _, err := env.svc.Generate(ctx, ada, req, ""); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("generate above the default err %v", err)
+		}
+		if creates, _, _ := env.mail.state(); creates != 0 {
+			t.Fatal("the mail server was called")
+		}
+		if _, err := env.svc.CreateInbox(ctx, ada, mailbackend.InboxSpec{Local: "ada-fits", QuotaBytes: DefaultStorageQuotaBytes}, ""); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
 // sharedActions runs the action each share permission allows, as caller on inbox.
 func sharedActions(svc *Service, caller Caller, inbox string) map[Permission]error {
 	ctx := context.Background()

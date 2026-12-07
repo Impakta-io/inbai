@@ -238,7 +238,7 @@ paths:
         An agent with inbox:create becomes the inbox's owner: it receives owner, read, send, reply, delete, and manage on it,
         or no send and reply when the operator turned that off. It may own at most its inbox limit, 10 unless the operator set another.
         Its localPart is 3 to 40 of a-z, 0-9, '.', '-', and '_', starts and ends with a letter or digit, and is not a role name such as postmaster.
-        Its quotaBytes may not be above the server default.
+        No agent may ask for quotaBytes above the server default, with inbox:create or with inbox:provision.
         When the mail server created the account but the grants were not written, a repeat with the same Idempotency-Key writes them.
         An agent with only inbox:provision gets no grant on the inbox it creates.
       parameters:

@@ -404,6 +404,7 @@ func (s *Service) Audit(ctx context.Context, caller Caller, after int64, limit i
 // CreateInbox creates an address. An operator may do that.
 // An agent that holds inbox:create on * creates an inbox it then owns. See createOwned.
 // Otherwise an agent may do that when it holds inbox:provision on *, and it gets no grant on the inbox.
+// Either way an agent may not ask for a storage cap above the server default. See quotaAllowed.
 // idemKey is the Idempotency-Key. A repeat of a completed key returns the same account id.
 // See reserve for a repeat that is still running or names a different request.
 func (s *Service) CreateInbox(ctx context.Context, caller Caller, spec mailbackend.InboxSpec, idemKey string) (string, error) {
@@ -419,6 +420,9 @@ func (s *Service) CreateInbox(ctx context.Context, caller Caller, spec mailbacke
 	}
 	if spec.QuotaBytes < 0 {
 		return "", fmt.Errorf("%w: quotaBytes must be zero or greater", ErrInvalid)
+	}
+	if spec.QuotaBytes != 0 && !s.quotaAllowed(caller, spec.QuotaBytes) {
+		return "", fmt.Errorf("%w: an agent may not set quotaBytes above the server default of %d", ErrForbidden, s.storageQuota)
 	}
 	hash := createHash(s.mail, spec, false)
 	if spec.QuotaBytes == 0 && s.storageQuota > 0 {

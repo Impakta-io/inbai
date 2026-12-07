@@ -51,7 +51,7 @@ Permissions on an inbox are `read`, `send`, `reply`, `delete`, `manage`, and `ow
 - An agent owns at most 10 inboxes. `INBAI_AGENT_INBOX_LIMIT` sets another limit for every agent. Zero stops agents from creating any. The existing send limits apply to these inboxes too.
 - `INBAI_OWNER_SENDS=false` gives new owners no `send` and no `reply`. Inboxes created before the change keep their grants.
 - The agent's inbox name is 3 to 40 characters of lowercase letters, digits, `.`, `-`, and `_`, and starts and ends with a letter or a digit. Role names such as `postmaster`, `abuse`, `admin`, and `security` are refused. The operator can still create any name.
-- The agent cannot ask for a storage quota above the server default.
+- The agent cannot ask for a storage quota above the server default. The same holds for an agent with `inbox:provision`.
 
 An owner can delete its inbox, and can share `read`, `send`, `reply`, or `delete` on it with another agent and take that back. It cannot share `owner` or `manage`, or anything on `*`. Shares are audited as `inbox.share` and `inbox.unshare`. Revoking a share yourself works as for any grant. Revoking `owner` takes the inbox away from the agent, and a repeat of its create request does not give it back.
 
