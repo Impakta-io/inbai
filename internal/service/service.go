@@ -66,9 +66,12 @@ const (
 
 // Caller is who is asking. An operator is the human running the CLI.
 // An agent is named and may act only where a grant allows it.
+// Key is the id of the agent key the request carried, and empty for any other credential.
+// It changes no grant: an agent is the same caller with a key or with an access token.
 type Caller struct {
 	Operator bool
 	Agent    string
+	Key      string
 }
 
 type grant struct {
@@ -179,8 +182,8 @@ func (s *Service) reserved(id, name, domain string) bool {
 }
 
 // Identities creates, suspends, and resumes agent credentials. The token still only names the caller.
-// Suspend and Resume report found as false when no credential names the agent.
-// Exists reports whether a credential names the agent.
+// Suspend and Resume report found as false when no client credential or agent key names the agent.
+// Exists reports whether a client credential or agent key names the agent.
 type Identities interface {
 	Create(agent string, operator bool) (id, secret string, err error)
 	Suspend(agent string) (found bool, err error)
@@ -277,7 +280,7 @@ func (s *Service) ProvisionAgent(caller Caller, identities Identities, agent str
 
 // SuspendAgent stops an agent. Only an operator may do that.
 // The audit row is written after the suspension is stored.
-// An agent that no credential names is ErrNotFound.
+// An agent that no client credential or agent key names is ErrNotFound.
 func (s *Service) SuspendAgent(caller Caller, identities Identities, agent string) error {
 	if !caller.Operator {
 		return ErrForbidden
@@ -290,7 +293,7 @@ func (s *Service) SuspendAgent(caller Caller, identities Identities, agent strin
 		return fmt.Errorf("suspend %s: %w", agent, err)
 	}
 	if !found {
-		return fmt.Errorf("%w: agent %s has no credential", ErrNotFound, agent)
+		return fmt.Errorf("%w: agent %s has no credential or key", ErrNotFound, agent)
 	}
 	return s.record(context.Background(), caller, "agent.suspend", agent)
 }
@@ -298,7 +301,7 @@ func (s *Service) SuspendAgent(caller Caller, identities Identities, agent strin
 // ResumeAgent lifts a suspension. Only an operator may do that.
 // The audit row is written after the change is stored. An agent that is not suspended
 // is still a success and still writes the row, as Revoke does for a grant that is gone.
-// An agent that no credential names is ErrNotFound.
+// An agent that no client credential or agent key names is ErrNotFound.
 // Grants are unchanged, and a webhook the suspension disabled stays disabled.
 func (s *Service) ResumeAgent(caller Caller, identities Identities, agent string) error {
 	if !caller.Operator {
@@ -312,7 +315,7 @@ func (s *Service) ResumeAgent(caller Caller, identities Identities, agent string
 		return fmt.Errorf("resume %s: %w", agent, err)
 	}
 	if !found {
-		return fmt.Errorf("%w: agent %s has no credential", ErrNotFound, agent)
+		return fmt.Errorf("%w: agent %s has no credential or key", ErrNotFound, agent)
 	}
 	return s.record(context.Background(), caller, "agent.resume", agent)
 }

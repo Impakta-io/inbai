@@ -20,9 +20,8 @@ var program = &cli.Program{
 		{Title: "Setup", Names: []string{"init", "doctor", "domain add", "domain relay"}},
 		{Title: "Inboxes", Names: []string{"inbox create", "inbox list", "inbox delete", "inbox generate", "inbox allowlist", "inbox quota"}},
 		{Title: "Mail", Names: []string{"message send", "message list", "message get", "message reply", "message delete", "message attachment"}},
-		{Title: "Agents and access", Names: []string{"agent create", "agent grant", "agent revoke", "agent suspend", "agent resume", "login"}},
+		{Title: "Agents and access", Names: []string{"agent create", "agent grant", "agent revoke", "agent suspend", "agent resume", "agent key", "login", "mcp serve"}},
 		{Title: "Server data", Names: []string{"retention", "backup", "restore", "audit"}},
-		{Title: "Integration", Names: []string{"mcp serve"}},
 		{Title: "Other", Names: []string{"version", "help"}},
 	},
 	Footer: `Configuration:
@@ -286,7 +285,7 @@ var commands = []cli.Command{
 	},
 	{
 		Name:       "agent suspend",
-		Summary:    "Stop an agent from getting or using tokens",
+		Summary:    "Stop an agent from getting or using tokens and keys",
 		Usage:      []string{"inbai agent suspend <name>"},
 		Examples:   []string{"inbai agent suspend ada"},
 		Positional: true,
@@ -294,11 +293,46 @@ var commands = []cli.Command{
 	},
 	{
 		Name:       "agent resume",
-		Summary:    "Let a suspended agent get and use tokens again",
+		Summary:    "Let a suspended agent get and use tokens and keys again",
 		Usage:      []string{"inbai agent resume <name>"},
 		Examples:   []string{"inbai agent resume ada"},
 		Positional: true,
 		Run:        agentResume,
+	},
+	{
+		Name:    "agent key",
+		Summary: "Issue, list, and revoke an agent's keys",
+		Description: "An agent key is one fixed bearer token that names an agent, for a client that cannot exchange a secret. " +
+			"It starts with inbai_ak_, does not expire, and works until it is revoked or its agent is suspended. " +
+			"It carries the agent's grants and never the operator's. An agent holds at most 10 keys that are not revoked. " +
+			"Keys need PostgreSQL.",
+	},
+	{
+		Name:    "agent key create",
+		Summary: "Issue a key for an agent and print it once",
+		Usage:   []string{"inbai agent key create [--label text] [--config path] [--json] <agent>"},
+		Description: "The server keeps only a hash of the key. The agent need not exist yet: a key alone makes an agent, " +
+			"with no grants until agent grant adds them.",
+		Examples:   []string{"inbai agent key create ada", "inbai agent key create --label 'hosted client' ada"},
+		Positional: true,
+		Run:        agentKeyCreate,
+	},
+	{
+		Name:       "agent key list",
+		Summary:    "List an agent's keys without the keys themselves",
+		Usage:      []string{"inbai agent key list [--config path] [--json] <agent>"},
+		Examples:   []string{"inbai agent key list ada"},
+		Positional: true,
+		Run:        agentKeyList,
+	},
+	{
+		Name:        "agent key revoke",
+		Summary:     "Revoke a key by its id",
+		Usage:       []string{"inbai agent key revoke [--config path] [--json] <key-id>"},
+		Description: "The next request with the key is refused.",
+		Examples:    []string{"inbai agent key revoke <key-id>"},
+		Positional:  true,
+		Run:         agentKeyRevoke,
 	},
 	{
 		Name:    "login",

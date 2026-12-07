@@ -152,6 +152,9 @@ type Snapshot struct {
 	Allowlists    []AllowlistRow   `json:"allowlists"`
 	SigningKey    []byte           `json:"signingKey"`
 	Queue         []QueueJob       `json:"queue"`
+	// Keys are agent keys by hash, never the keys. They are replaced with Clients and
+	// Suspensions, so a file that has those but no keys leaves no key.
+	Keys []KeyRow `json:"keys"`
 	// EventSequence is the last event id handed out. Pruning can remove the newest events of
 	// an idle server, so a restore starts new ids after this, never below a consumer's cursor.
 	// An older file has none and the restore uses the highest event id in the file.
@@ -361,6 +364,16 @@ func (s Snapshot) check() error {
 			return fmt.Errorf("suspension is incomplete")
 		}
 	}
+	seenKeys := map[string]struct{}{}
+	for _, key := range s.Keys {
+		if key.ID == "" || key.Agent == "" || len(key.Hash) != 32 || key.Created.IsZero() {
+			return fmt.Errorf("agent key %s is incomplete", key.ID)
+		}
+		if _, dup := seenKeys[key.ID]; dup {
+			return fmt.Errorf("agent key %s is duplicated", key.ID)
+		}
+		seenKeys[key.ID] = struct{}{}
+	}
 	seenAudit := map[int64]struct{}{}
 	for _, row := range s.Audits {
 		if row.ID <= 0 || row.Actor == "" || row.Action == "" || row.Target == "" || row.At.IsZero() {
@@ -408,6 +421,7 @@ func emptySnapshot() Snapshot {
 		Jobs:          []JobSnap{},
 		Clients:       []ClientRow{},
 		Suspensions:   []string{},
+		Keys:          []KeyRow{},
 		Audits:        []AuditRow{},
 		Retention:     []RetentionRow{},
 		Allowlists:    []AllowlistRow{},

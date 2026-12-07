@@ -139,7 +139,7 @@ func checkForget(t *testing.T, log Log) {
 }
 
 func reset(ctx context.Context, db *Postgres) error {
-	_, err := db.pool.Exec(ctx, `TRUNCATE webhook_delivery, webhook_subscription, mail_event, inbox_cursor, suppression, access_grant, quota_counter, idempotency, bulk_job, agent_credential, agent_suspension, audit_event, retention_policy, sender_allowlist, signing_key, job_queue`)
+	_, err := db.pool.Exec(ctx, `TRUNCATE webhook_delivery, webhook_subscription, mail_event, inbox_cursor, suppression, access_grant, quota_counter, idempotency, bulk_job, agent_credential, agent_suspension, agent_key, audit_event, retention_policy, sender_allowlist, signing_key, job_queue`)
 	return err
 }
 

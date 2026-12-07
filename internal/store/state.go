@@ -256,10 +256,13 @@ SELECT agent, secret_hash, operator FROM agent_credential WHERE id = $1`, id).Sc
 	return agent, hash, operator, err == nil, err
 }
 
-// AgentExists reports whether a stored credential names the agent.
+// AgentExists reports whether a stored client credential or agent key names the agent.
+// A revoked key still counts, so an agent whose keys are all revoked can be resumed.
 func (p *Postgres) AgentExists(ctx context.Context, agent string) (bool, error) {
 	var ok bool
-	err := p.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agent_credential WHERE agent = $1)`, agent).Scan(&ok)
+	err := p.pool.QueryRow(ctx, `
+SELECT EXISTS(SELECT 1 FROM agent_credential WHERE agent = $1)
+    OR EXISTS(SELECT 1 FROM agent_key WHERE agent = $1)`, agent).Scan(&ok)
 	return ok, err
 }
 

@@ -40,8 +40,12 @@ Operator CLI for inbAI, self-hosted email for AI agents.
 | [`inbai agent create`](#inbai-agent-create) | Create an agent and print its secret once |
 | [`inbai agent grant`](#inbai-agent-grant) | Grant an agent one permission on an inbox |
 | [`inbai agent revoke`](#inbai-agent-revoke) | Revoke one permission from an agent |
-| [`inbai agent suspend`](#inbai-agent-suspend) | Stop an agent from getting or using tokens |
-| [`inbai agent resume`](#inbai-agent-resume) | Let a suspended agent get and use tokens again |
+| [`inbai agent suspend`](#inbai-agent-suspend) | Stop an agent from getting or using tokens and keys |
+| [`inbai agent resume`](#inbai-agent-resume) | Let a suspended agent get and use tokens and keys again |
+| [`inbai agent key`](#inbai-agent-key) | Issue, list, and revoke an agent's keys |
+| [`inbai agent key create`](#inbai-agent-key-create) | Issue a key for an agent and print it once |
+| [`inbai agent key list`](#inbai-agent-key-list) | List an agent's keys without the keys themselves |
+| [`inbai agent key revoke`](#inbai-agent-key-revoke) | Revoke a key by its id |
 | [`inbai login`](#inbai-login) | Check credentials and save them in the config file |
 | [`inbai retention`](#inbai-retention) | Print or set how many days mail is kept |
 | [`inbai retention run`](#inbai-retention-run) | Delete mail older than the retention period now |
@@ -770,7 +774,7 @@ inbai agent revoke ada <inbox-id> read
 
 ### inbai agent suspend
 
-Stop an agent from getting or using tokens.
+Stop an agent from getting or using tokens and keys.
 
 ```text
 inbai agent suspend <name>
@@ -795,7 +799,7 @@ inbai agent suspend ada
 
 ### inbai agent resume
 
-Let a suspended agent get and use tokens again.
+Let a suspended agent get and use tokens and keys again.
 
 ```text
 inbai agent resume <name>
@@ -816,6 +820,96 @@ Examples:
 
 ```sh
 inbai agent resume ada
+```
+
+### inbai agent key
+
+Issue, list, and revoke an agent's keys.
+
+An agent key is one fixed bearer token that names an agent, for a client that cannot exchange a secret. It starts with inbai_ak_, does not expire, and works until it is revoked or its agent is suspended. It carries the agent's grants and never the operator's. An agent holds at most 10 keys that are not revoked. Keys need PostgreSQL.
+
+Run `inbai help agent key <command>` for one of its subcommands.
+
+### inbai agent key create
+
+Issue a key for an agent and print it once.
+
+```text
+inbai agent key create [--label text] [--config path] [--json] <agent>
+```
+
+The server keeps only a hash of the key. The agent need not exist yet: a key alone makes an agent, with no grants until agent grant adds them.
+
+Flags:
+
+```text
+  -config string
+    	config file
+  -json
+    	print JSON
+  -label string
+    	text that says where the key is used
+```
+
+Flags go before arguments. Flag parsing stops at the first argument.
+
+Examples:
+
+```sh
+inbai agent key create ada
+inbai agent key create --label 'hosted client' ada
+```
+
+### inbai agent key list
+
+List an agent's keys without the keys themselves.
+
+```text
+inbai agent key list [--config path] [--json] <agent>
+```
+
+Flags:
+
+```text
+  -config string
+    	config file
+  -json
+    	print JSON
+```
+
+Flags go before arguments. Flag parsing stops at the first argument.
+
+Examples:
+
+```sh
+inbai agent key list ada
+```
+
+### inbai agent key revoke
+
+Revoke a key by its id.
+
+```text
+inbai agent key revoke [--config path] [--json] <key-id>
+```
+
+The next request with the key is refused.
+
+Flags:
+
+```text
+  -config string
+    	config file
+  -json
+    	print JSON
+```
+
+Flags go before arguments. Flag parsing stops at the first argument.
+
+Examples:
+
+```sh
+inbai agent key revoke <key-id>
 ```
 
 ### inbai login

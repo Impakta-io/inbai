@@ -4,9 +4,9 @@ Status: partial — `inbai backup` and `inbai restore` copy the inbAI database. 
 
 inbAI state and mail live in different places. A backup of one does not include the other.
 
-The inbAI database holds inbox cursors, the event feed, webhook subscriptions and their secrets, webhook deliveries, the job queue, the suppression list, grants, client credentials, send quotas, idempotency keys, bulk jobs, the audit log, retention periods, sender allowlists, and the signing key. `inbai backup` writes those tables to one file. The file does not contain message bodies. Rows the hourly prune deleted are not in the file. The file records when each event was logged and the last event id, so a restore keeps both.
+The inbAI database holds inbox cursors, the event feed, webhook subscriptions and their secrets, webhook deliveries, the job queue, the suppression list, grants, client credentials, agent key hashes, send quotas, idempotency keys, bulk jobs, the audit log, retention periods, sender allowlists, and the signing key. `inbai backup` writes those tables to one file. The file does not contain message bodies. Rows the hourly prune deleted are not in the file. The file records when each event was logged and the last event id, so a restore keeps both.
 
-A file written by an earlier version restores too. A table that file does not include is left as it is. Its idempotency keys restore as completed, so a repeat of any request with such a key returns its first result. Its events count as logged at the restore, and new event ids start after the highest one in the file.
+A file written by an earlier version restores too. A table that file does not include is left as it is, except agent keys. They are replaced together with client credentials and suspensions, so a file that has those but no keys restores no key. Its idempotency keys restore as completed, so a repeat of any request with such a key returns its first result. Its events count as logged at the restore, and new event ids start after the highest one in the file.
 
 Stalwart holds messages and attachments in its own database and volume. Copy those with the tools that administer Stalwart. inbAI does not read Stalwart's tables.
 

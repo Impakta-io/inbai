@@ -4,18 +4,22 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Impakta-io/inbai/internal/auth"
 	"github.com/Impakta-io/inbai/internal/mailbackend"
 	"github.com/Impakta-io/inbai/internal/service"
+	"github.com/Impakta-io/inbai/internal/store"
 )
 
 const mcpList = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_messages","arguments":{"inbox":"inbox-a"}}}`
@@ -233,13 +237,25 @@ type credentialStore struct {
 	clients    map[string]string
 	hashes     map[string][]byte
 	suspended  map[string]bool
+	keys       map[string]store.AgentKey
+	keyHashes  map[string][]byte
 	suspendErr error
 	resumeErr  error
 	readErr    error
+	keyErr     error
 }
 
 func newCredentialStore() *credentialStore {
-	return &credentialStore{clients: map[string]string{}, hashes: map[string][]byte{}, suspended: map[string]bool{}}
+	return &credentialStore{
+		clients: map[string]string{}, hashes: map[string][]byte{}, suspended: map[string]bool{},
+		keys: map[string]store.AgentKey{}, keyHashes: map[string][]byte{},
+	}
+}
+
+func (c *credentialStore) setKeyError(err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.keyErr = err
 }
 
 func (c *credentialStore) setErrors(suspend, read error) {
@@ -276,6 +292,11 @@ func (c *credentialStore) AgentExists(_ context.Context, agent string) (bool, er
 			return true, nil
 		}
 	}
+	for _, key := range c.keys {
+		if key.Agent == agent {
+			return true, nil
+		}
+	}
 	return false, nil
 }
 
@@ -306,4 +327,71 @@ func (c *credentialStore) AgentSuspended(_ context.Context, agent string) (bool,
 		return false, c.readErr
 	}
 	return c.suspended[agent], nil
+}
+
+func (c *credentialStore) SaveAgentKey(_ context.Context, key store.AgentKey, hash []byte, limit int) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	held := 0
+	for _, k := range c.keys {
+		if k.Agent == key.Agent && k.Revoked.IsZero() {
+			held++
+		}
+	}
+	if held >= limit {
+		return store.ErrKeyLimit
+	}
+	c.keys[key.ID], c.keyHashes[key.ID] = key, hash
+	return nil
+}
+
+func (c *credentialStore) AgentKeyByHash(_ context.Context, hash []byte) (store.AgentKey, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.keyErr != nil {
+		return store.AgentKey{}, false, c.keyErr
+	}
+	for id, h := range c.keyHashes {
+		if bytes.Equal(h, hash) {
+			return c.keys[id], true, nil
+		}
+	}
+	return store.AgentKey{}, false, nil
+}
+
+func (c *credentialStore) AgentKeys(_ context.Context, agent string) ([]store.AgentKey, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []store.AgentKey
+	for _, k := range c.keys {
+		if k.Agent == agent {
+			out = append(out, k)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Created.Before(out[j].Created) })
+	return out, nil
+}
+
+func (c *credentialStore) RevokeAgentKey(_ context.Context, id string, at time.Time) (store.AgentKey, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	k, ok := c.keys[id]
+	if !ok {
+		return store.AgentKey{}, false, nil
+	}
+	if k.Revoked.IsZero() {
+		k.Revoked = at
+		c.keys[id] = k
+	}
+	return k, true, nil
+}
+
+func (c *credentialStore) TouchAgentKey(_ context.Context, id string, at, since time.Time) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if k, ok := c.keys[id]; ok && (k.LastUsed.IsZero() || k.LastUsed.Before(since)) {
+		k.LastUsed = at
+		c.keys[id] = k
+	}
+	return nil
 }
