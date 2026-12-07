@@ -2,7 +2,7 @@ Status: current
 
 # ADR 0006: OAuth 2.1 client credentials
 
-- Status: accepted, replaced in part by [0011](0011-static-operator-token.md)
+- Status: accepted, replaced in part by [0011](0011-static-operator-token.md) and [0014](0014-authorization-code-sign-in.md)
 - Date: 2026-11-23
 
 ## Context

@@ -17,9 +17,6 @@ Records are accepted, proposed, or replaced. The process is in [proposals.md](..
 - [0009 One impersonating service account](0009-impersonating-service-account.md)
 - [0010 Event cursors, with webhooks as hints](0010-event-cursors.md)
 - [0011 Static operator token](0011-static-operator-token.md)
-
-## Proposed
-
 - [0012 Connect code and self-registered agents](0012-connect-code-registration.md)
 - [0013 Agent keys](0013-agent-keys.md)
 - [0014 Authorization code sign-in for MCP clients](0014-authorization-code-sign-in.md)

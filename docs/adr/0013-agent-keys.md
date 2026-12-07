@@ -2,8 +2,8 @@ Status: current
 
 # ADR 0013: Agent keys
 
-- Status: proposed
-- Date: 2026-12-05
+- Status: accepted
+- Date: 2026-12-07
 
 ## Context
 
