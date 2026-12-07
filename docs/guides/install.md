@@ -100,9 +100,21 @@ Expected: one line each, such as `inbai 0.1.0-alpha.5`. A build from source prin
 
 ## Run inbaid as a service
 
-On a public host, `inbaid` must keep running and start again after a reboot. The unit file `packaging/systemd/inbaid.service` does that on a Linux host with systemd. It runs `inbaid serve` after Docker and the network, restarts it five seconds after a failure, and restricts what the process can do.
+On a public host, `inbaid` must keep running and start again after a reboot. On a Linux host with systemd, `inbai service install` does that. `inbai init --public` already runs it, so after `init` you usually have nothing to do. Run it yourself when `init` said it could not install the service, or after you moved `inbaid`.
 
-Do this after `inbai init` has written `config.json`, because the unit reads that file. Run these steps as a user who can use `sudo`.
+Run it as the user that ran `inbai init`, after `init` has written `config.json`. That user must be root or able to use `sudo`:
+
+```sh
+inbai service install
+```
+
+It installs the unit file `packaging/systemd/inbaid.service` unchanged, writes a drop-in that sets `User=`, `INBAI_CONFIG`, and `ExecStart=` when `inbaid` is not at `/usr/local/bin/inbaid`, runs `systemctl daemon-reload` and `systemctl enable --now inbaid`, and waits up to 30 seconds for `inbaid` to answer on `/healthz`. The unit runs `inbaid serve` after Docker and the network, restarts it five seconds after a failure, and restricts what the process can do. Add `--dry-run` to see the files and commands without changing anything. The options are in [the CLI guide](cli.md#service).
+
+Expected: `inbaid runs as the systemd service inbaid and starts at boot.` If it prints that `inbaid` did not answer, read the log with `journalctl -u inbaid -e`. The usual causes are the PostgreSQL and Stalwart containers not running, and a config that is missing a service API key (the message says to run `inbai init`).
+
+### By hand
+
+Use this on a host where you cannot run `inbai service install`, or to see what it does. Run these steps as a user who can use `sudo`.
 
 1. Download the unit:
 
@@ -134,6 +146,8 @@ Do this after `inbai init` has written `config.json`, because the unit reads tha
    ```
 
    Expected: `Active: active (running)`. If the unit is `failed`, read its output with `journalctl -u inbaid -e`. The usual causes are a wrong `User=` or `INBAI_CONFIG` (the message is `INBAI_OPERATOR_TOKEN is required` or says the config is missing a service API key and to run `inbai init`), or the PostgreSQL and Stalwart containers not running.
+
+An override you made with `systemctl edit` is `override.conf`. It is read after the `10-inbai.conf` that `inbai service install` writes, so it wins. Remove it with `sudo systemctl revert inbaid` if you switch to `inbai service install`. Keep your own changes in such an override and not in `inbaid.service` itself: `inbai service install`, and every later `inbai init --public`, replaces that file with the packaged unit.
 
 `inbaid` does not call Docker. It reads `config.json` and connects to Stalwart and PostgreSQL on `127.0.0.1`. systemd starts it after the Docker service, but Docker does not wait for the containers to be ready.
 

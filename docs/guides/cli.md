@@ -31,7 +31,28 @@ Running init again reuses the domain, the roles, the accounts, the PostgreSQL pa
 
 After writing `config.json`, init makes the server's first [connect code](agents.md#connect-code) when it can reach the inbAI database, as it can in Docker mode. It prints the code once, with the URL agents register at, and writes it to no file and no log. `--json` returns it as `connectCode`. A rerun keeps the code and says one is set (`connectCodeSet` in JSON). When init has no database URL or cannot reach the database, it prints why and the command to run once `inbaid` is up, `inbai connect-code rotate` (`connectCodeNext` in JSON).
 
+With `--public` in Docker mode, init ends by running [`inbai service install`](#service) when the host is Linux with systemd, so `inbaid` runs as a service and starts at boot. It does this after it has printed the connect code, because `sudo` may prompt for a password and the health check may take 30 seconds. `--no-service` skips it. If the service cannot be installed (no systemd, not Linux, `sudo` missing or refused, `inbaid` not found), init still succeeds, prints one line that says why, and then prints `Start the server with: inbaid serve` and `or run: inbai service install`. With `--json`, init does not prompt: it installs the service only when it is root or `sudo -n true` succeeds, and it adds a `service` object (`installed`, `detail`) to the output. Local init and external mode never touch systemd.
+
 In Docker mode, a rerun also checks the saved API key against Stalwart. If Stalwart answers 401 or 403, as it does after `docker compose down -v`, init issues a new key and saves it. If the check fails any other way, init keeps the key and says so.
+
+## service
+
+`inbai service install` makes `inbaid` run as a systemd service that starts at boot. Run it as the user that ran `inbai init`, after `init` has written `config.json`. `inbai init --public` already runs it.
+
+```sh
+inbai service install
+```
+
+On Linux with systemd, it:
+
+1. Finds the user (the current user), the absolute path of `config.json` (`--config`, else the default path), and the absolute path of `inbaid` (`--inbaid`, else the `inbaid` next to `inbai`, else the one on `PATH`). It stops with a message if the config file does not exist or `inbaid` is not found. It refuses a user name or path that has whitespace, `%`, `$`, a quote, or a backslash, because it does not escape them for systemd.
+2. Writes the packaged unit, unchanged, to `/etc/systemd/system/inbaid.service`, and a drop-in, `/etc/systemd/system/inbaid.service.d/10-inbai.conf`, that sets `User=`, `Environment=INBAI_CONFIG=`, and, when `inbaid` is not at `/usr/local/bin/inbaid`, `ExecStart=`.
+3. Runs `systemctl daemon-reload` and `systemctl enable --now inbaid`, and `systemctl restart inbaid` when the service was already running, so a changed drop-in takes effect.
+4. Waits up to 30 seconds for `GET <apiUrl>/healthz` to answer 200. On a timeout it prints `journalctl -u inbaid -e` and exits 1.
+
+When the user is not root, each privileged step runs through `sudo`, which may prompt. If `sudo` is not installed, the command prints the commands to run as root. `--dry-run` prints the two files and every command and changes nothing. `--json` prints the result. On macOS, Windows, or a Linux host without systemd, it changes nothing and exits 1.
+
+`inbai service status` prints whether the service is active and enabled and whether `/healthz` answers, and exits 1 unless it is active and answering. `inbai service uninstall` stops and disables the service and removes the unit and the drop-in. It leaves `config.json` and the containers alone.
 
 ## login
 

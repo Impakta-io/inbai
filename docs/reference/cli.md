@@ -17,6 +17,10 @@ Operator CLI for inbAI, self-hosted email for AI agents.
 | [`inbai domain`](#inbai-domain) | Publish the domain and route outbound mail |
 | [`inbai domain add`](#inbai-domain-add) | Print the domain's DNS records and check them |
 | [`inbai domain relay`](#inbai-domain-relay) | Send mail for other domains through an SMTP relay |
+| [`inbai service`](#inbai-service) | Run inbaid as a systemd service |
+| [`inbai service install`](#inbai-service-install) | Install, enable, and start the inbaid systemd service |
+| [`inbai service status`](#inbai-service-status) | Show whether the inbaid service is active and answering |
+| [`inbai service uninstall`](#inbai-service-uninstall) | Stop, disable, and remove the inbaid systemd service |
 | [`inbai inbox`](#inbai-inbox) | Create, list, and configure inboxes |
 | [`inbai inbox create`](#inbai-inbox-create) | Create one inbox address |
 | [`inbai inbox list`](#inbai-inbox-list) | List inboxes and their account ids |
@@ -73,12 +77,12 @@ Operator CLI for inbAI, self-hosted email for AI agents.
 Set up Stalwart, PostgreSQL, the domain, and config.json.
 
 ```text
-inbai init --domain name [--public [--api-host name] [--skip-preflight]] [--no-docker] [--url url] [--api-url url] [--hostname name] [--stalwart-url url] [--stack-dir dir] [--config path] [--json]
+inbai init --domain name [--public [--api-host name] [--skip-preflight] [--no-service]] [--no-docker] [--url url] [--api-url url] [--hostname name] [--stalwart-url url] [--stack-dir dir] [--config path] [--json]
 ```
 
 With Docker Compose, init writes a stack into &lt;config-dir&gt;/stack, starts PostgreSQL and Stalwart, bootstraps the domain, and writes config.json with mode 0600. Ports bind to loopback unless --public is given.
 
---public publishes SMTP on port 25 and adds a Caddy container on ports 80 and 443 that obtains a certificate for --api-host (default api.&lt;domain&gt;) and proxies it to inbaid on 127.0.0.1:8787. Stalwart's HTTPS stays on loopback. init writes publicUrl https://&lt;api-host&gt; and prints the A record to publish. Public mode needs a Linux host. Before it writes anything, --public checks that ports 25, 80 and 443 are free (an error), that outbound port 25 is open, and that the mail host's reverse DNS matches (warnings); --skip-preflight skips these checks.
+--public publishes SMTP on port 25 and adds a Caddy container on ports 80 and 443 that obtains a certificate for --api-host (default api.&lt;domain&gt;) and proxies it to inbaid on 127.0.0.1:8787. Stalwart's HTTPS stays on loopback. init writes publicUrl https://&lt;api-host&gt; and prints the A record to publish. Public mode needs a Linux host. Before it writes anything, --public checks that ports 25, 80 and 443 are free (an error), that outbound port 25 is open, and that the mail host's reverse DNS matches (warnings); --skip-preflight skips these checks. On a Linux host with systemd, init then runs inbai service install, using sudo when the user is not root, so inbaid runs as a service and starts at boot. --no-service skips that. If the service cannot be installed, init still succeeds and says why. With --json, init does not prompt: it installs the service only when it is root or sudo needs no password.
 
 With --url or --no-docker, init bootstraps a Stalwart that is already running, using INBAI_RECOVERY_PASSWORD. Running init again keeps the domain, accounts, passwords, tokens, and retention already saved.
 
@@ -101,6 +105,8 @@ Flags:
     	print JSON
   -no-docker
     	connect to an already-running Stalwart instead of starting Docker Compose
+  -no-service
+    	with --public, do not install inbaid as a systemd service
   -pg-port int
     	local PostgreSQL port in Docker mode (default 5433)
   -public
@@ -251,6 +257,95 @@ Examples:
 ```sh
 INBAI_RELAY_PASSWORD=... inbai domain relay --host smtp.example.net --user mailer
 inbai domain relay --off
+```
+
+### inbai service
+
+Run inbaid as a systemd service.
+
+Run `inbai help service <command>` for one of its subcommands.
+
+### inbai service install
+
+Install, enable, and start the inbaid systemd service.
+
+```text
+inbai service install [--config path] [--inbaid path] [--dry-run] [--json]
+```
+
+On a Linux host with systemd, install writes the packaged unit unchanged to /etc/systemd/system/inbaid.service and a drop-in, /etc/systemd/system/inbaid.service.d/10-inbai.conf, that sets User= to the current user, INBAI_CONFIG to the config path, and ExecStart= when inbaid is not at /usr/local/bin/inbaid. It runs systemctl daemon-reload and systemctl enable --now inbaid, restarts the service when it was already running, and waits up to 30 seconds for the API's /healthz. A user name or path with whitespace, %, $, quotes, or a backslash is refused. When the user is not root, each privileged step runs through sudo and may prompt. Run it as the user that ran inbai init. It exits 1 when the service does not answer. --dry-run prints the files and commands and changes nothing.
+
+Flags:
+
+```text
+  -config string
+    	config file written by inbai init
+  -dry-run
+    	print the files and commands and change nothing
+  -inbaid string
+    	path of inbaid (default: next to inbai, else on PATH)
+  -json
+    	print JSON
+```
+
+Examples:
+
+```sh
+inbai service install
+inbai service install --dry-run
+inbai service install --inbaid /opt/inbai/bin/inbaid
+```
+
+### inbai service status
+
+Show whether the inbaid service is active and answering.
+
+```text
+inbai service status [--config path] [--json]
+```
+
+status asks systemctl whether inbaid is active and enabled, and calls /healthz on the stored API URL. It exits 1 unless the service is active and answers.
+
+Flags:
+
+```text
+  -config string
+    	config file written by inbai init
+  -json
+    	print JSON
+```
+
+Examples:
+
+```sh
+inbai service status
+```
+
+### inbai service uninstall
+
+Stop, disable, and remove the inbaid systemd service.
+
+```text
+inbai service uninstall [--dry-run] [--json]
+```
+
+uninstall runs systemctl disable --now inbaid, removes the unit and the drop-in that service install wrote, and reloads systemd. It does not touch config.json or the containers.
+
+Flags:
+
+```text
+  -config string
+    	config file written by inbai init
+  -dry-run
+    	print the files and commands and change nothing
+  -json
+    	print JSON
+```
+
+Examples:
+
+```sh
+inbai service uninstall
 ```
 
 ### inbai inbox

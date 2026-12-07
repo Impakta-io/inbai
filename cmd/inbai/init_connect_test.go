@@ -20,6 +20,9 @@ func TestMain(m *testing.M) {
 		return "", false, errors.New("no database in this test")
 	}
 	installPreflightFakes()
+	// No test installs a service or runs a command on the host. A test that checks the
+	// service replaces serviceEnv with fakeServiceHost.
+	serviceEnv = fakeServiceHostValue("plan9", nil)
 	os.Exit(m.Run())
 }
 

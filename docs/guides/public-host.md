@@ -125,7 +125,7 @@ Publish this DNS record so Caddy can obtain a certificate for the API:
   api.agents.example.com. A <this server's public IPv4 address>
 Inbound TCP ports 25, 80, and 443 must be open.
 MCP connector URL: https://api.agents.example.com/mcp
-Start the server with: inbaid serve
+inbaid runs as the systemd service inbaid and starts at boot.
 Stop the stack with: docker compose -f "/home/ops/.config/inbai/stack/compose.yaml" down
 ```
 
@@ -176,13 +176,17 @@ The `A` record for the API host is the one `init` printed in step 4. Step 2 alre
 
 ## 6. Start inbaid
 
-`inbaid` is the API server. Run it as a service so it survives logouts and reboots, as described in [Run inbaid as a service](install.md#run-inbaid-as-a-service). To try it first, run it in a terminal:
+`inbaid` is the API server. On a Linux host with systemd, `init` in step 4 installed it as the systemd service `inbaid`, started it, and enabled it at boot. Check it:
 
 ```sh
-inbaid serve
+systemctl status inbaid
 ```
 
-Expected: `listening on 127.0.0.1:8787`. From another machine, check the public path:
+Expected: `Active: active (running)`.
+
+If `init` said that the service was not installed, it also said why. Fix that, then run `inbai service install`. See [Run inbaid as a service](install.md#run-inbaid-as-a-service). To try `inbaid` in a terminal first, or on a host without systemd, run `inbaid serve` and expect `listening on 127.0.0.1:8787`.
+
+From another machine, check the public path:
 
 ```sh
 curl https://api.agents.example.com/healthz
