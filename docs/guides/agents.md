@@ -134,6 +134,17 @@ The names `operator` and `anonymous`, and those that start with `agent-`, are re
 
 `inbai backup` stores each registration and the hash of the code, so a restore keeps registered agents and the current code.
 
+## Sign-in clients
+
+Hosted MCP clients add a server by its URL and sign in in a browser. The decision is in [ADR 0014](../adr/0014-authorization-code-sign-in.md). Such a client first identifies itself in one of two ways:
+
+- Its `client_id` is the `https` URL of a client ID metadata document. `inbaid` fetches the document under the rules for webhook targets: public addresses only, checked when it connects, no redirects, no proxy, at most 64 KiB, and 5 seconds. It keeps a document for its `Cache-Control` max-age, at least 5 minutes and at most a day, and a failed fetch for a minute. Each process fetches from one host at most 10 times a minute and from all hosts at most 60 times. `INBAI_WEBHOOK_ALLOW_PRIVATE` does not apply to these fetches.
+- It registers at `POST /oauth/register` and gets a `client_id`, with no secret. The server accepts 20 registrations a minute and 1000 a day across all callers, and keeps at most 10000 registered clients.
+
+A redirect URI must be `https`, or `http` on `localhost`, `127.0.0.1`, or `[::1]`, and a sign-in sends the person back only to a URI the client listed, compared as the whole string. On a loopback host the port is not compared, because a desktop client picks a free one. `INBAI_OAUTH_REDIRECT_HOSTS` restricts the hosts, for example `INBAI_OAUTH_REDIRECT_HOSTS=claude.ai,chatgpt.com`. A loopback host must then be listed as well.
+
+Client registration needs PostgreSQL, the Stalwart mail backend, and `INBAI_PUBLIC_URL` set to an `https` URL, or `http` on a loopback host.
+
 ## An agent's MCP setup
 
 `inbai mcp serve` uses the first credential that is set, in the order in [MCP](../agents/mcp.md#stdio). That order includes the operator token so that the operator can run the tools with the operator's own credential. An agent's MCP entry sets `INBAI_CLIENT_ID` and `INBAI_CLIENT_SECRET` to the agent's credential, or `INBAI_ACCESS_TOKEN` to its access token or its agent key. Without them, `inbai mcp serve` falls back to `INBAI_OPERATOR_TOKEN` and then to the credentials in `config.json`. On the operator's host, the agent then acts as the operator. Do not put the operator token in an MCP client's config.

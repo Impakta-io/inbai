@@ -1404,6 +1404,7 @@ Environment:
 | `INBAI_STORAGE_QUOTA_BYTES` | Limits and quotas: storage per new inbox | 104857600 |
 | `INBAI_AGENT_INBOX_LIMIT` | Limits and quotas: inboxes one agent may own | 10 |
 | `INBAI_OWNER_SENDS` | Limits and quotas: false gives new owners no send or reply | true |
+| `INBAI_OAUTH_REDIRECT_HOSTS` | Sign-in: hosts, comma-separated, a sign-in may return to | any host |
 | `INBAI_WEBHOOK_WORKERS` | Webhooks: concurrent posts, 1 to 256 | 16 |
 | `INBAI_WEBHOOK_ALLOW_PRIVATE` | Webhooks: true allows http and private addresses |  |
 | `INBAI_EVENT_RETENTION_DAYS` | Retention: days to keep events, 0 keeps | 30 |

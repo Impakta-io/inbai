@@ -50,3 +50,13 @@ curl -s -X POST \
 The response is JSON with `access_token`, `token_type` (`bearer`), and `expires_in` (`600` seconds). Pass `access_token` in `Authorization: Bearer <token>` on `/v1/*` and `/mcp` calls, and request a fresh token before it expires. If the credential is unknown or the agent has been suspended, `POST /oauth/token` answers `401` with `{"error":"invalid_client"}`. When an operator resumes the agent with `POST /v1/agents/{name}/resume`, the same credential is accepted again, and so is an access token issued before the suspension that has not expired. A webhook the suspension disabled stays disabled. See [the overview](overview.md#status-codes) for the statuses.
 
 Discovery metadata is served at `GET /.well-known/oauth-authorization-server` and `GET /.well-known/oauth-protected-resource`.
+
+## Sign-in clients
+
+`POST /oauth/register` registers a public OAuth client for sign-in, as RFC 7591 describes. It needs no bearer. The server reads `redirect_uris`, 1 to 10 of them, and `client_name`, and ignores every other field. The answer is `201` with `client_id` and no secret, and it always names `token_endpoint_auth_method` `none`, the `authorization_code` and `refresh_token` grants, and the `code` response type, whatever the request asked for.
+
+A redirect URI is `https`, or `http` on `localhost`, `127.0.0.1`, or `[::1]`. It has no fragment and no user name or password, and its host is a DNS name or an IP address. Any other is `400` with `{"error":"invalid_redirect_uri"}`. A body that is not JSON is `400` with `invalid_client_metadata`, and a body over 16 KiB is `413`. The server accepts 20 registrations a minute and 1000 a day, and keeps at most 10000 clients; past that the answer is `429` with `Retry-After: 60`.
+
+A client can skip registration: its `client_id` is then the `https` URL of a client ID metadata document. That document's `client_id` is its own URL, it lists `redirect_uris`, and it has no client secret.
+
+Client registration needs PostgreSQL, the Stalwart backend, and a public URL that is `https` or `http` on a loopback host. Without them `POST /oauth/register` is `503`, and the metadata names neither `registration_endpoint` nor `client_id_metadata_document_supported`.

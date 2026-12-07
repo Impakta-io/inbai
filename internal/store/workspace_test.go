@@ -125,6 +125,9 @@ func TestExistingRowsGainTheWorkspace(t *testing.T) {
 	if err := db.RegisterAgent(ctx, Registration{Agent: "agent-x", CodeHash: []byte("code-hash"), GrantInbox: "*", GrantPermission: "inbox:create", At: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
+	if err := db.SaveOAuthClient(ctx, OAuthClient{ID: "client-1", RedirectURIs: []string{"https://claude.ai/cb"}, Created: time.Now().UTC()}, 10, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	for _, table := range workspaceTables {
 		var count, matched int
 		err := db.pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE workspace_id = $1) FROM `+table, WorkspaceID).Scan(&count, &matched)

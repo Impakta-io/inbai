@@ -134,6 +134,14 @@ CREATE TABLE IF NOT EXISTS connect_code (
     workspace_id text NOT NULL DEFAULT 'default',
     CONSTRAINT connect_code_singleton CHECK (id = 1)
 );
+CREATE TABLE IF NOT EXISTS oauth_client (
+    client_id text PRIMARY KEY,
+    redirect_uris jsonb NOT NULL,
+    client_name text NOT NULL DEFAULT '',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    last_used_at timestamptz,
+    workspace_id text NOT NULL DEFAULT 'default'
+);
 CREATE TABLE IF NOT EXISTS audit_event (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     at timestamptz NOT NULL DEFAULT now(),
@@ -221,6 +229,7 @@ var workspaceTables = []string{
 	"agent_key",
 	"registered_agent",
 	"connect_code",
+	"oauth_client",
 	"audit_event",
 	"retention_policy",
 	"sender_allowlist",

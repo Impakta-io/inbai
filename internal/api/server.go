@@ -26,8 +26,11 @@ import (
 
 // Server is the REST transport. It authenticates the caller and calls the service layer.
 type Server struct {
-	Service       *service.Service
-	Directory     *auth.Directory
+	Service   *service.Service
+	Directory *auth.Directory
+	// Clients identifies OAuth clients for sign-in. Nil turns client registration and
+	// sign-in off.
+	Clients       *auth.Clients
 	Token         string
 	Issuer        string
 	Domain        string
@@ -42,6 +45,7 @@ type callerKey struct{}
 func (s *Server) Handler() http.Handler {
 	public := http.NewServeMux()
 	public.HandleFunc("POST /oauth/token", s.oauthToken)
+	public.HandleFunc("POST /oauth/register", s.oauthRegister)
 	public.HandleFunc("GET /.well-known/oauth-authorization-server", s.authorizationMetadata)
 	public.HandleFunc("GET /.well-known/oauth-protected-resource", s.resourceMetadata)
 	public.HandleFunc("GET /healthz", s.health)
@@ -94,7 +98,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /v1/inboxes/{id}/messages/{messageId}", s.deleteMessage)
 	mux.HandleFunc("POST /v1/inboxes/{id}/messages/{messageId}/reply", s.replyMessage)
 	return s.logged(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/oauth/token" || r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || r.URL.Path == "/metrics" || r.URL.Path == "/v1/hooks/ingest" || r.URL.Path == "/v1/register" || strings.HasPrefix(r.URL.Path, "/.well-known/") {
+		if strings.HasPrefix(r.URL.Path, "/oauth/") || r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || r.URL.Path == "/metrics" || r.URL.Path == "/v1/hooks/ingest" || r.URL.Path == "/v1/register" || strings.HasPrefix(r.URL.Path, "/.well-known/") {
 			public.ServeHTTP(w, r)
 			return
 		}
@@ -220,13 +224,18 @@ func (s *Server) oauthToken(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) authorizationMetadata(w http.ResponseWriter, r *http.Request) {
 	issuer := s.issuer()
-	writeJSON(w, http.StatusOK, map[string]any{
+	body := map[string]any{
 		"issuer":                                issuer,
 		"token_endpoint":                        issuer + "/oauth/token",
 		"grant_types_supported":                 []string{"client_credentials"},
 		"token_endpoint_auth_methods_supported": []string{"client_secret_basic", "client_secret_post"},
 		"response_types_supported":              []string{},
-	})
+	}
+	if s.signIn() {
+		body["registration_endpoint"] = issuer + "/oauth/register"
+		body["client_id_metadata_document_supported"] = true
+	}
+	writeJSON(w, http.StatusOK, body)
 }
 
 func (s *Server) resourceMetadata(w http.ResponseWriter, r *http.Request) {
