@@ -125,6 +125,8 @@ func serve(args []string, stdout, stderr io.Writer, getenv func(string) string) 
 		RoleID:     cfg.InboxRoleID,
 	}
 	svc := service.New(mail)
+	// Stalwart creates inboxes, so agents may register here. It still needs the database.
+	svc.SetRegistration(true)
 	reserveAccounts(svc, cfg)
 	if err := applySendLimits(svc, getenv); err != nil {
 		writef(stderr, "send limits: %s\n", err)

@@ -2,7 +2,7 @@ Status: current
 
 # Agent credentials
 
-This guide is for the operator. It covers issuing a client credential or an agent key to an AI agent, granting it inboxes, letting it create its own, and suspending it. The agent's side, exchanging the credential and calling the API, is in [Agents that use inbAI](../agents/overview.md).
+This guide is for the operator. It covers issuing a client credential or an agent key to an AI agent, letting agents register themselves with a connect code, granting inboxes, letting an agent create its own, and suspending it. The agent's side, exchanging the credential and calling the API, is in [Agents that use inbAI](../agents/overview.md).
 
 Every command and route in this guide needs the operator token. Do not give that token to an agent.
 
@@ -98,6 +98,41 @@ curl -s -X POST -H "Authorization: Bearer $INBAI_OPERATOR_TOKEN" \
 `DELETE /v1/keys/KEY_ID`, or `inbai agent key revoke KEY_ID`, revokes a key. The next request with it is `401`. Revoking a key that is already revoked is `204`. An agent can revoke the key it is calling with, and no other key.
 
 A leaked key works until you revoke it. The `inbai_ak_` prefix lets a secret scanner find one in a repository or a log. A key you put in a hosted client's settings is held by that client's vendor. The audit log records `agent.key.create` and `agent.key.revoke` with the agent and the key id, never the key. `inbai backup` stores each key's hash, not the key.
+
+## Connect code
+
+A connect code lets an agent register itself, without the operator creating it first. Give the code to the person who sets up the agent. The agent sends it to `POST /v1/register` and gets its own agent id and agent key. The decision is in [ADR 0012](../adr/0012-connect-code-registration.md).
+
+Registration needs PostgreSQL and the Stalwart mail backend. Without a database, or with `INBAI_MAIL=imap`, `POST /v1/register` and the connect code routes answer `503`.
+
+`inbai init` makes the first code when it can reach the inbAI database, which Docker mode can. It prints the code once and writes it to no file and no log. When init cannot make a code, it says why and prints `inbai connect-code rotate`. Run that command once `inbaid` is running. A rerun of init keeps the existing code and does not show it again.
+
+A code is 16 Crockford base32 characters, 80 random bits, shown as `XXXX-XXXX-XXXX-XXXX`. The server keeps only its SHA-256 hash, so a lost code cannot be shown again: make a new one. `inbaid` never logs a code.
+
+```sh
+inbai connect-code rotate
+```
+
+`rotate` makes a new code and prints it once. The earlier code stops working at once. Agents that registered with it keep their ids, keys, and inboxes. `inbai connect-code off` refuses every code and keeps the current one. `inbai connect-code on` accepts it again. `inbai connect-code status` prints whether registration is on, when the code was made, how many agents registered, the agent limit, and how many codes were refused. The routes are `POST /v1/connect-code/rotate`, `POST /v1/connect-code/off`, `POST /v1/connect-code/on`, `PUT /v1/connect-code/limit`, and `GET /v1/connect-code`. Each is operator only.
+
+What a registered agent gets:
+
+- An id the server generates, `agent-` and 12 characters, such as `agent-7k2m9x4q1d8f`. Nothing in the request chooses it. The label the agent sends, at most 60 characters, is display text only.
+- One agent key, labelled `registration`. It works as any agent key does, described above.
+- `inbox:create` on `*`, so it can create and own inboxes, and no grant on any other inbox.
+- The inbox limit in force when it registered (`INBAI_AGENT_INBOX_LIMIT`, 10 unless set). A later change to that setting does not change the limit of an agent that already registered.
+
+At most 100 agents register unless you set another limit. `inbai connect-code limit 500` sets it, and `inbai connect-code limit 0` removes it. At the limit, registration answers `403`. A lower limit removes no agent that already registered.
+
+A wrong code, and any code while registration is off, is `401`. There is no lockout and no rate limit: the 80 random bits make guessing impractical. Each refusal is counted, and `status` shows the count. The audit log gets at most one `connect-code.refused` row a minute, with the count so far, also when several `inbaid` processes share one database. A count that keeps rising means someone is guessing. Rotate the code, or turn registration off.
+
+The audit log records `agent.register` with the new agent as the actor and its label, and `connect-code.rotate`, `connect-code.on`, `connect-code.off`, and `connect-code.limit` with the operator as the actor. It never records a code.
+
+`inbai agent list`, or `GET /v1/agents`, lists every agent with a client credential, a key, or a registration: its id, when it registered, whether it is suspended, how many inboxes it owns, and its label. The command escapes a label that holds a control character. A registered agent is suspended, resumed, granted, and revoked by its id like any other agent. Revoking its key with `inbai agent key revoke` stops it. Registering again with the code makes a new agent with a new id.
+
+The names `operator` and `anonymous`, and those that start with `agent-`, are reserved. `inbai agent create` refuses them.
+
+`inbai backup` stores each registration and the hash of the code, so a restore keeps registered agents and the current code.
 
 ## An agent's MCP setup
 

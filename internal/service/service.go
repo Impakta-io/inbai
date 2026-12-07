@@ -95,6 +95,8 @@ type Service struct {
 	reservedIDs        map[string]bool
 	inboxLimit         int
 	ownerSends         bool
+	// registers is true when this process registers agents with the connect code. See SetRegistration.
+	registers bool
 
 	mu        sync.Mutex
 	sent      map[string]int
@@ -182,8 +184,8 @@ func (s *Service) reserved(id, name, domain string) bool {
 }
 
 // Identities creates, suspends, and resumes agent credentials. The token still only names the caller.
-// Suspend and Resume report found as false when no client credential or agent key names the agent.
-// Exists reports whether a client credential or agent key names the agent.
+// Suspend and Resume report found as false when no client credential, agent key, or registration names the agent.
+// Exists reports whether a client credential, agent key, or registration names the agent.
 type Identities interface {
 	Create(agent string, operator bool) (id, secret string, err error)
 	Suspend(agent string) (found bool, err error)
@@ -261,12 +263,17 @@ func (s *Service) Revoke(caller Caller, agent, inbox string, perm Permission) er
 }
 
 // ProvisionAgent creates a client credential for an agent. Only an operator may do that.
+// The name operator and names that start with agent- are ErrInvalid: the first is the
+// operator in the audit log, and the second is the prefix of the ids registration generates.
 func (s *Service) ProvisionAgent(caller Caller, identities Identities, agent string) (string, string, error) {
 	if !caller.Operator {
 		return "", "", ErrForbidden
 	}
 	if identities == nil {
 		return "", "", fmt.Errorf("%w: credentials are not configured", ErrInvalid)
+	}
+	if err := reservedAgentName(agent); err != nil {
+		return "", "", err
 	}
 	id, secret, err := identities.Create(agent, false)
 	if err != nil {

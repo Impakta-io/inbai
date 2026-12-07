@@ -280,6 +280,12 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 		}
 		return 1
 	}
+	connect := makeConnectCode(cfg.DatabaseURL)
+	registerBase := cfg.APIURL
+	if cfg.PublicURL != "" {
+		registerBase = cfg.PublicURL
+	}
+	registerURL := strings.TrimRight(registerBase, "/") + "/v1/register"
 	if *asJSON {
 		payload := map[string]any{
 			"domain":         cfg.Domain,
@@ -302,6 +308,7 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 		} else {
 			payload["next"] = "Set STALWART_RECOVERY_MODE=0 and start the stack again before sending mail."
 		}
+		connect.fill(payload)
 		emit(stdout, true, "", payload)
 		return 0
 	}
@@ -315,6 +322,7 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 	}
 	writef(stdout, "API URL is %s.\n", cfg.APIURL)
 	writef(stdout, "Wrote %s\n", path)
+	connect.print(stdout, registerURL)
 	if usedDockerMode {
 		writef(stdout, "The operator password is stored in %s.\n", path)
 		writef(stdout, "Stack files are in %s\n", cfg.StackDir)

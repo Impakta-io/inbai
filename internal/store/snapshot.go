@@ -131,6 +131,16 @@ type ClientRow struct {
 	Operator   bool   `json:"operator"`
 }
 
+// ConnectCodeRow is the connect code in a backup: the hash, never the code. Hash is empty
+// when no code was made, and RotatedAt is zero then.
+type ConnectCodeRow struct {
+	Hash       []byte    `json:"hash,omitempty"`
+	Enabled    bool      `json:"enabled"`
+	AgentLimit int       `json:"agentLimit"`
+	RotatedAt  time.Time `json:"rotatedAt,omitzero"`
+	Failures   int64     `json:"failures"`
+}
+
 // Snapshot is the inbAI database. Message bodies are not in it.
 // A nil slice was written by an older file that did not include that table.
 // An empty slice means the table was empty.
@@ -155,6 +165,13 @@ type Snapshot struct {
 	// Keys are agent keys by hash, never the keys. They are replaced with Clients and
 	// Suspensions, so a file that has those but no keys leaves no key.
 	Keys []KeyRow `json:"keys"`
+	// Registrations are the agents that registered with the connect code. They are replaced
+	// with Clients and Keys, so a file that has those but no registrations leaves none.
+	Registrations []RegisteredAgent `json:"registrations"`
+	// ConnectCode is the connect code by hash, never the code, with registration on or off,
+	// the agent limit, and the count of refused codes. A file written before connect codes
+	// has none, and the restore leaves the server's connect code as it is.
+	ConnectCode *ConnectCodeRow `json:"connectCode,omitempty"`
 	// EventSequence is the last event id handed out. Pruning can remove the newest events of
 	// an idle server, so a restore starts new ids after this, never below a consumer's cursor.
 	// An older file has none and the restore uses the highest event id in the file.
@@ -374,6 +391,21 @@ func (s Snapshot) check() error {
 		}
 		seenKeys[key.ID] = struct{}{}
 	}
+	seenRegistrations := map[string]struct{}{}
+	for _, reg := range s.Registrations {
+		if reg.Agent == "" || reg.Created.IsZero() || reg.InboxLimit < 0 {
+			return fmt.Errorf("registration %s is incomplete", reg.Agent)
+		}
+		if _, dup := seenRegistrations[reg.Agent]; dup {
+			return fmt.Errorf("registration %s is duplicated", reg.Agent)
+		}
+		seenRegistrations[reg.Agent] = struct{}{}
+	}
+	if code := s.ConnectCode; code != nil {
+		if (len(code.Hash) != 0 && len(code.Hash) != 32) || code.AgentLimit < 0 || code.Failures < 0 {
+			return fmt.Errorf("connect code is incomplete")
+		}
+	}
 	seenAudit := map[int64]struct{}{}
 	for _, row := range s.Audits {
 		if row.ID <= 0 || row.Actor == "" || row.Action == "" || row.Target == "" || row.At.IsZero() {
@@ -422,6 +454,7 @@ func emptySnapshot() Snapshot {
 		Clients:       []ClientRow{},
 		Suspensions:   []string{},
 		Keys:          []KeyRow{},
+		Registrations: []RegisteredAgent{},
 		Audits:        []AuditRow{},
 		Retention:     []RetentionRow{},
 		Allowlists:    []AllowlistRow{},

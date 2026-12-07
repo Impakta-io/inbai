@@ -52,10 +52,17 @@ func (s *Service) SetOwnerSends(on bool) {
 	s.ownerSends = on
 }
 
-// agentInboxLimit is the limit for one agent. Every agent has the server's limit for now.
-// A per-agent limit, stored when an agent registers, will be read here.
-func (s *Service) agentInboxLimit(string) int {
-	return s.inboxLimit
+// agentInboxLimit is the limit for one agent: the limit stored when it registered with the
+// connect code, else the server's limit.
+func (s *Service) agentInboxLimit(ctx context.Context, agent string) (int, error) {
+	reg, ok, err := s.registeredAgent(ctx, agent)
+	if err != nil {
+		return 0, err
+	}
+	if ok {
+		return reg.InboxLimit, nil
+	}
+	return s.inboxLimit, nil
 }
 
 // ownerPermissions are the grants written for the agent that creates an inbox through inbox:create.
@@ -141,7 +148,10 @@ func (s *Service) createOwned(ctx context.Context, caller Caller, spec mailbacke
 	if spec.QuotaBytes == 0 && s.storageQuota > 0 {
 		spec.QuotaBytes = s.storageQuota
 	}
-	limit := s.agentInboxLimit(caller.Agent)
+	limit, err := s.agentInboxLimit(ctx, caller.Agent)
+	if err != nil {
+		return "", err
+	}
 	key := idempotencyKey(caller, spec.Local, idemKey)
 	hold, id, done, err := s.reserve(ctx, kindCreate, key, hash)
 	if errors.Is(err, ErrInProgress) && id != "" {
@@ -438,6 +448,8 @@ func (s *Service) writeShare(ctx context.Context, caller Caller, inbox, agent st
 type Me struct {
 	Agent    string `json:"agent,omitempty"`
 	Operator bool   `json:"operator,omitempty"`
+	// Label is the label an agent gave itself when it registered with the connect code.
+	Label string `json:"label,omitempty"`
 	// CreateInboxes is true when the agent holds inbox:create.
 	CreateInboxes bool `json:"createInboxes"`
 	// InboxLimit is how many inboxes the agent may own. InboxesOwned is how many it owns.
@@ -470,8 +482,16 @@ func (s *Service) WhoAmI(ctx context.Context, caller Caller) (Me, error) {
 	if err != nil {
 		return Me{}, err
 	}
+	reg, registered, err := s.registeredAgent(ctx, caller.Agent)
+	if err != nil {
+		return Me{}, err
+	}
 	me.CreateInboxes = create
-	me.InboxLimit = s.agentInboxLimit(caller.Agent)
+	me.InboxLimit = s.inboxLimit
+	if registered {
+		me.Label = reg.Label
+		me.InboxLimit = reg.InboxLimit
+	}
 	me.InboxesOwned = owned
 	return me, nil
 }

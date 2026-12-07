@@ -17,19 +17,18 @@ var program = &cli.Program{
 	Name:    "inbai",
 	Summary: "Operator CLI for inbAI, self-hosted email for AI agents.",
 	Sections: []cli.Section{
-		{Title: "Setup", Names: []string{"init", "doctor", "domain add", "domain relay"}},
+		{Title: "Setup", Names: []string{"init", "doctor", "domain"}},
 		{Title: "Inboxes", Names: []string{"inbox create", "inbox list", "inbox delete", "inbox generate", "inbox allowlist", "inbox quota"}},
 		{Title: "Mail", Names: []string{"message send", "message list", "message get", "message reply", "message delete", "message attachment"}},
-		{Title: "Agents and access", Names: []string{"agent create", "agent grant", "agent revoke", "agent suspend", "agent resume", "agent key", "login", "mcp serve"}},
+		{Title: "Agents and access", Names: []string{"agent create", "agent list", "agent grant", "agent revoke", "agent suspend", "agent resume", "agent key", "connect-code", "login", "mcp serve"}},
 		{Title: "Server data", Names: []string{"retention", "backup", "restore", "audit"}},
 		{Title: "Other", Names: []string{"version", "help"}},
 	},
 	Footer: `Configuration:
-  inbai/config.json in the user config directory: $XDG_CONFIG_HOME or ~/.config
-  on Linux, ~/Library/Application Support on macOS, %AppData% on Windows.
-  --config names another file. Credentials, first set wins:
-  INBAI_OPERATOR_TOKEN; INBAI_CLIENT_ID with INBAI_CLIENT_SECRET; client
-  credentials from inbai login; operatorToken in the config file.
+  inbai/config.json in the user config directory ($XDG_CONFIG_HOME or ~/.config
+  on Linux, ~/Library/Application Support on macOS, %AppData% on Windows), or
+  --config. Credentials, first set wins: INBAI_OPERATOR_TOKEN;
+  INBAI_CLIENT_ID with INBAI_CLIENT_SECRET; inbai login; config operatorToken.
 `,
 	DocsURL:  "https://github.com/Impakta-io/inbai/tree/main/docs",
 	Commands: commands,
@@ -259,12 +258,24 @@ var commands = []cli.Command{
 			"inbox:provision on inbox * lets an agent create inboxes and bulk generate them, with no grant on them.",
 	},
 	{
-		Name:       "agent create",
-		Summary:    "Create an agent and print its secret once",
-		Usage:      []string{"inbai agent create <name>"},
-		Examples:   []string{"inbai agent create ada", "inbai agent create --json ada"},
-		Positional: true,
-		Run:        agentCreate,
+		Name:        "agent create",
+		Summary:     "Create an agent and print its secret once",
+		Usage:       []string{"inbai agent create <name>"},
+		Description: "The name operator and names that start with agent- are refused: agent- is the prefix of the ids the server gives agents that register.",
+		Examples:    []string{"inbai agent create ada", "inbai agent create --json ada"},
+		Positional:  true,
+		Run:         agentCreate,
+	},
+	{
+		Name:    "agent list",
+		Summary: "List agents, their labels, state, and inboxes owned",
+		Usage:   []string{"inbai agent list [--limit n] [--cursor token] [--config path] [--json]"},
+		Description: "The list holds every agent a client credential, an agent key, or a registration names. " +
+			"CREATED and LABEL are set for an agent that registered with the connect code. The label is text the agent chose; " +
+			"a label with characters that do not print is shown quoted. A line that starts with next is the cursor for the next page. " +
+			"The list needs PostgreSQL.",
+		Examples: []string{"inbai agent list", "inbai agent list --json"},
+		Run:      agentList,
 	},
 	{
 		Name:        "agent grant",
@@ -333,6 +344,65 @@ var commands = []cli.Command{
 		Examples:    []string{"inbai agent key revoke <key-id>"},
 		Positional:  true,
 		Run:         agentKeyRevoke,
+	},
+	{
+		Name:    "connect-code",
+		Summary: "Make, replace, and turn off the code agents register with",
+		Description: "An agent that presents the connect code at POST /v1/register gets a new agent id, inbox:create on *, and an agent key. " +
+			"The server stores only a hash of the code, so a code is shown once, by the command that makes it. " +
+			"A wrong code is refused and counted; the audit log records at most one refused code a minute. " +
+			"Registration needs PostgreSQL and the Stalwart mail backend.",
+	},
+	{
+		Name:        "connect-code status",
+		Summary:     "Print whether registration is on, the agent limit, and refused codes",
+		Usage:       []string{"inbai connect-code status [--config path] [--json]"},
+		Description: "The code itself is not stored and is not printed.",
+		Examples:    []string{"inbai connect-code status"},
+		Run: func(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
+			return connectCodeCmd("status", args, stdout, stderr, getenv)
+		},
+	},
+	{
+		Name:    "connect-code rotate",
+		Summary: "Make a new connect code and print it once",
+		Usage:   []string{"inbai connect-code rotate [--config path] [--json]"},
+		Description: "The earlier code stops working at once. Agents that registered with it keep working. " +
+			"Registration stays on or off as it was.",
+		Examples: []string{"inbai connect-code rotate"},
+		Run: func(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
+			return connectCodeCmd("rotate", args, stdout, stderr, getenv)
+		},
+	},
+	{
+		Name:        "connect-code off",
+		Summary:     "Turn registration off",
+		Usage:       []string{"inbai connect-code off [--config path] [--json]"},
+		Description: "Every code is refused, the right one included. Agents that registered keep working.",
+		Examples:    []string{"inbai connect-code off"},
+		Run: func(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
+			return connectCodeCmd("off", args, stdout, stderr, getenv)
+		},
+	},
+	{
+		Name:     "connect-code on",
+		Summary:  "Turn registration on with the current code",
+		Usage:    []string{"inbai connect-code on [--config path] [--json]"},
+		Examples: []string{"inbai connect-code on"},
+		Run: func(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
+			return connectCodeCmd("on", args, stdout, stderr, getenv)
+		},
+	},
+	{
+		Name:        "connect-code limit",
+		Summary:     "Set how many agents may register",
+		Usage:       []string{"inbai connect-code limit [--config path] [--json] <n>"},
+		Description: "The default is 100. 0 is no limit. A limit below the number already registered stops new registrations and removes no agent.",
+		Examples:    []string{"inbai connect-code limit 25", "inbai connect-code limit 0"},
+		Positional:  true,
+		Run: func(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
+			return connectCodeCmd("limit", args, stdout, stderr, getenv)
+		},
 	},
 	{
 		Name:    "login",
