@@ -252,7 +252,21 @@ Expected: `Sent hello to you@example.net`. Whether the receiving provider accept
 
 ## 9. Connect an agent
 
-An agent registers itself with the connect code from step 4. You do not create it first. Give the agent, or the person who sets it up, two things: the connect code and the server's address, `https://api.agents.example.com`.
+An agent registers itself with the connect code from step 4. You do not create it first. There are two ways, and both use the same code.
+
+### An app that takes a URL
+
+Claude, ChatGPT, and other apps that add a connector by its URL sign in through a page on your server.
+
+1. In the app, add a custom connector, or MCP server, with the URL `https://api.agents.example.com/mcp`. Leave the client id and secret fields empty.
+2. The app opens the sign-in page of your server in a browser. Check that the page names the app you expect, such as `claude.ai`.
+3. Enter the connect code and continue. The app is connected.
+
+This has not been tested against the real Claude or ChatGPT apps yet. [Connect Claude or ChatGPT by URL](agents.md#connect-claude-or-chatgpt-by-url) has the details, and says how to accept only certain apps.
+
+### An agent that sends a key
+
+An agent that can send an `Authorization` header registers with one request. Give it, or the person who sets it up, two things: the connect code and the server's address, `https://api.agents.example.com`.
 
 The agent sends the code once. To try it yourself from any machine:
 
@@ -264,9 +278,9 @@ curl -X POST https://api.agents.example.com/v1/register \
 
 Expected: status `201` and a JSON answer with three fields. `agent` is the id the server gave this agent, such as `agent-7k2m9x4q1d8f`. `key` is its agent key, shown once. `mcpUrl` is `https://api.agents.example.com/mcp`. The agent then sends the key as `Authorization: Bearer <key>` to the MCP URL or the REST API.
 
-Each registration is a separate agent. It can create and own its own inboxes, 10 unless you set another limit, and it cannot see the inboxes of any other agent, including `support` from step 8. A wrong code is `401`.
+Each registration, and each sign-in from an app, is a separate agent. It can create and own its own inboxes, 10 unless you set another limit, and it cannot see the inboxes of any other agent, including `support` from step 8. A wrong code is `401`.
 
-On the server, `inbai agent list` shows who registered, and `inbai connect-code status` shows whether registration is on and how many agents registered. `inbai connect-code off` stops new registrations. The limits, the audit rows, and how to suspend an agent are in [Agent credentials](agents.md#connect-code). That page also covers the other way, where you create an agent and grant it an inbox yourself.
+On the server, `inbai agent list` shows who registered, and `inbai connect-code status` shows whether registration is on and how many agents registered. `inbai connection list` shows the apps that signed in, and `inbai connection revoke <connection-id>` disconnects one. `inbai connect-code off` stops new registrations. The limits, the audit rows, and how to suspend an agent are in [Agent credentials](agents.md#connect-code). That page also covers the other way, where you create an agent and grant it an inbox yourself.
 
 You are done. To use the CLI from another machine, see [login](cli.md#login).
 
