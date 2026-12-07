@@ -67,6 +67,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/inboxes", s.createInbox)
 	mux.HandleFunc("GET /v1/inboxes", s.listInboxes)
 	mux.HandleFunc("DELETE /v1/inboxes/{id}", s.deleteInbox)
+	mux.HandleFunc("POST /v1/inboxes/{id}/shares", s.shareInbox)
+	mux.HandleFunc("DELETE /v1/inboxes/{id}/shares/{agent}/{permission}", s.unshareInbox)
+	mux.HandleFunc("GET /v1/me", s.whoAmI)
 	mux.HandleFunc("GET /v1/inboxes/{id}/allowlist", s.getAllowlist)
 	mux.HandleFunc("PUT /v1/inboxes/{id}/allowlist", s.putAllowlist)
 	mux.HandleFunc("GET /v1/inboxes/{id}/quota", s.getQuota)
@@ -401,6 +404,42 @@ func (s *Server) deleteInbox(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) shareInbox(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Agent      string `json:"agent"`
+		Permission string `json:"permission"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeProblem(w, http.StatusBadRequest, "Bad request", "request body is not JSON")
+		return
+	}
+	inbox := r.PathValue("id")
+	err := s.Service.Share(r.Context(), s.requestCaller(r), s.identities(), inbox, body.Agent, service.Permission(body.Permission))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]string{"inbox": inbox, "agent": body.Agent, "permission": body.Permission})
+}
+
+func (s *Server) unshareInbox(w http.ResponseWriter, r *http.Request) {
+	err := s.Service.Unshare(r.Context(), s.requestCaller(r), r.PathValue("id"), r.PathValue("agent"), service.Permission(r.PathValue("permission")))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) whoAmI(w http.ResponseWriter, r *http.Request) {
+	me, err := s.Service.WhoAmI(r.Context(), s.requestCaller(r))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, me)
 }
 
 func (s *Server) getAllowlist(w http.ResponseWriter, r *http.Request) {

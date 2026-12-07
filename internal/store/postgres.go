@@ -327,6 +327,8 @@ type InboxKeys struct {
 // Rows already gone are not an error, so a failed call can be repeated.
 //
 // The subscriptions are deleted before their deliveries for the reason Unsubscribe gives.
+// The inbox's grant lock is taken first, so a ShareGrant running at the same time either
+// commits before the grants are deleted or finds its owner grant gone.
 func (p *Postgres) ForgetInbox(ctx context.Context, keys InboxKeys) error {
 	if keys.Inbox == "" {
 		return errors.New("forget inbox: inbox id is required")
@@ -336,6 +338,9 @@ func (p *Postgres) ForgetInbox(ctx context.Context, keys InboxKeys) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockInboxGrants(ctx, tx, keys.Inbox); err != nil {
+		return err
+	}
 	rows, err := tx.Query(ctx, `DELETE FROM webhook_subscription WHERE inbox = $1 RETURNING id`, keys.Inbox)
 	if err != nil {
 		return err

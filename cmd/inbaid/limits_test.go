@@ -46,4 +46,46 @@ func TestApplySendLimitsFromEnv(t *testing.T) {
 	}); err == nil {
 		t.Fatal("expected error for negative storage quota")
 	}
+	for name, value := range map[string]string{"INBAI_AGENT_INBOX_LIMIT": "-1", "INBAI_OWNER_SENDS": "maybe"} {
+		if err := applySendLimits(svc, func(k string) string {
+			if k == name {
+				return value
+			}
+			return ""
+		}); err == nil {
+			t.Fatalf("expected error for %s=%s", name, value)
+		}
+	}
+}
+
+func TestApplyOwnerSettingsFromEnv(t *testing.T) {
+	svc := service.New(&stubWorkerMail{})
+	env := map[string]string{"INBAI_AGENT_INBOX_LIMIT": "1", "INBAI_OWNER_SENDS": "false"}
+	if err := applySendLimits(svc, func(k string) string { return env[k] }); err != nil {
+		t.Fatal(err)
+	}
+	ada := service.Caller{Agent: "ada"}
+	if err := svc.Grant(service.Caller{Operator: true}, "ada", "*", service.PermCreate); err != nil {
+		t.Fatal(err)
+	}
+	me, err := svc.WhoAmI(context.Background(), ada)
+	if err != nil || me.InboxLimit != 1 || !me.CreateInboxes {
+		t.Fatalf("me %+v err %v", me, err)
+	}
+	id, err := svc.CreateInbox(context.Background(), ada, mailbackend.InboxSpec{Local: "ada-box"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inboxes, _, err := svc.ListInboxes(context.Background(), ada, "", mailbackend.Page{})
+	if err != nil || len(inboxes) != 1 || inboxes[0].ID != id {
+		t.Fatalf("inboxes %+v err %v", inboxes, err)
+	}
+	for _, perm := range inboxes[0].Permissions {
+		if perm == service.PermSend || perm == service.PermReply {
+			t.Fatalf("owner got %s with INBAI_OWNER_SENDS=false: %v", perm, inboxes[0].Permissions)
+		}
+	}
+	if _, err := svc.CreateInbox(context.Background(), ada, mailbackend.InboxSpec{Local: "ada-two"}, ""); !errors.Is(err, service.ErrQuota) {
+		t.Fatalf("second create err %v", err)
+	}
 }

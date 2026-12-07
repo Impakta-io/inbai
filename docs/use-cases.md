@@ -8,7 +8,7 @@ inbAI is a control plane in front of a mail server. An operator provisions domai
 
 An operator creates an inbox for an agent and grants that agent `read`, `send`, and `reply` on it. The agent sends and receives as that address through its own credential. The credential is an OAuth client ID and secret issued by `inbaid`. The access token names the caller. Each request reads the grant from PostgreSQL, so revoking the grant stops the agent on the next call.
 
-Creating domains and inboxes stays with the operator. An agent can create an inbox when it also holds `inbox:provision`. Stalwart credentials stay on the server.
+Creating domains and inboxes stays with the operator. An agent can create an inbox when it also holds `inbox:create`, and then owns it, or `inbox:provision`. Stalwart credentials stay on the server.
 
 ## Several agents, one inbox
 

@@ -684,7 +684,7 @@ inbai message attachment --output note.txt alice@example.com <message-id> <blob-
 
 Create agents and manage their permissions.
 
-The permissions on an inbox are read, send, reply, delete, and manage. inbox:provision on inbox \* lets an agent create inboxes.
+The permissions on an inbox are read, send, reply, delete, manage, and owner. inbox:create on inbox \* lets an agent create inboxes it owns, up to its limit. inbox:provision on inbox \* lets an agent create inboxes and bulk generate them, with no grant on them.
 
 Run `inbai help agent <command>` for one of its subcommands.
 
@@ -722,7 +722,7 @@ Grant an agent one permission on an inbox.
 inbai agent grant <agent> <inbox> <permission>
 ```
 
-&lt;permission&gt; is read, send, reply, delete, or manage on an inbox id, or inbox:provision on '\*'.
+&lt;permission&gt; is read, send, reply, delete, manage, or owner on an inbox id, or inbox:create or inbox:provision on '\*'.
 
 Flags:
 
@@ -739,6 +739,7 @@ Examples:
 
 ```sh
 inbai agent grant ada <inbox-id> read
+inbai agent grant ada '*' inbox:create
 inbai agent grant ada '*' inbox:provision
 ```
 
@@ -1134,6 +1135,8 @@ Environment:
 | `INBAI_QUOTA_WORKSPACE_DAILY` | Limits and quotas: daily sends per workspace | 5000 |
 | `INBAI_RATE_RECIPIENT_PER_MINUTE` | Limits and quotas: per recipient domain | 30 |
 | `INBAI_STORAGE_QUOTA_BYTES` | Limits and quotas: storage per new inbox | 104857600 |
+| `INBAI_AGENT_INBOX_LIMIT` | Limits and quotas: inboxes one agent may own | 10 |
+| `INBAI_OWNER_SENDS` | Limits and quotas: false gives new owners no send or reply | true |
 | `INBAI_WEBHOOK_WORKERS` | Webhooks: concurrent posts, 1 to 256 | 16 |
 | `INBAI_WEBHOOK_ALLOW_PRIVATE` | Webhooks: true allows http and private addresses |  |
 | `INBAI_EVENT_RETENTION_DAYS` | Retention: days to keep events, 0 keeps | 30 |

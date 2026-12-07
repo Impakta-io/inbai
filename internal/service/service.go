@@ -28,6 +28,11 @@ const (
 	PermDelete    Permission = "delete"
 	PermManage    Permission = "manage"
 	PermProvision Permission = "inbox:provision"
+	// PermCreate, granted on *, lets an agent create an inbox it then owns. See CreateInbox.
+	PermCreate Permission = "inbox:create"
+	// PermOwner marks the agent that created an inbox through PermCreate. It allows deleting
+	// and sharing that inbox and nothing else: every other action still needs its own grant.
+	PermOwner Permission = "owner"
 
 	// provisionScope is the inbox id for a grant that creates inboxes.
 	provisionScope = "*"
@@ -85,6 +90,8 @@ type Service struct {
 	syncLimit          int
 	reservedLocals     map[string]bool
 	reservedIDs        map[string]bool
+	inboxLimit         int
+	ownerSends         bool
 
 	mu        sync.Mutex
 	sent      map[string]int
@@ -112,6 +119,8 @@ func New(mail mailbackend.Backend) *Service {
 		workspaceDaily:     DefaultWorkspaceDaily,
 		recipientPerMinute: DefaultRecipientPerMinute,
 		storageQuota:       DefaultStorageQuotaBytes,
+		inboxLimit:         DefaultInboxLimit,
+		ownerSends:         true,
 		now:                time.Now,
 		sent:               map[string]int{},
 		idem:               map[string]idemEntry{},
@@ -171,10 +180,12 @@ func (s *Service) reserved(id, name, domain string) bool {
 
 // Identities creates, suspends, and resumes agent credentials. The token still only names the caller.
 // Suspend and Resume report found as false when no credential names the agent.
+// Exists reports whether a credential names the agent.
 type Identities interface {
 	Create(agent string, operator bool) (id, secret string, err error)
 	Suspend(agent string) (found bool, err error)
 	Resume(agent string) (found bool, err error)
+	Exists(agent string) (bool, error)
 }
 
 // SetDB stores grants, quotas, idempotency keys, and jobs in PostgreSQL.
@@ -308,19 +319,21 @@ func (s *Service) ResumeAgent(caller Caller, identities Identities, agent string
 
 func knownPermission(perm Permission) bool {
 	switch perm {
-	case PermRead, PermSend, PermReply, PermDelete, PermManage, PermProvision:
+	case PermRead, PermSend, PermReply, PermDelete, PermManage, PermProvision, PermCreate, PermOwner:
 		return true
 	default:
 		return false
 	}
 }
 
+// grantScope keeps inbox:provision and inbox:create on * and every other permission off it.
 func grantScope(perm Permission, inbox string) error {
-	if perm == PermProvision && inbox != provisionScope {
-		return fmt.Errorf("%w: inbox:provision is granted on *", ErrInvalid)
+	wide := perm == PermProvision || perm == PermCreate
+	if wide && inbox != provisionScope {
+		return fmt.Errorf("%w: %s is granted on *", ErrInvalid, perm)
 	}
-	if perm != PermProvision && inbox == provisionScope {
-		return fmt.Errorf("%w: * is only for inbox:provision", ErrInvalid)
+	if !wide && inbox == provisionScope {
+		return fmt.Errorf("%w: * is only for inbox:provision and inbox:create", ErrInvalid)
 	}
 	return nil
 }
@@ -389,17 +402,25 @@ func (s *Service) Audit(ctx context.Context, caller Caller, after int64, limit i
 }
 
 // CreateInbox creates an address. An operator may do that.
-// An agent may do that when it holds inbox:provision on *.
+// An agent that holds inbox:create on * creates an inbox it then owns. See createOwned.
+// Otherwise an agent may do that when it holds inbox:provision on *, and it gets no grant on the inbox.
 // idemKey is the Idempotency-Key. A repeat of a completed key returns the same account id.
 // See reserve for a repeat that is still running or names a different request.
 func (s *Service) CreateInbox(ctx context.Context, caller Caller, spec mailbackend.InboxSpec, idemKey string) (string, error) {
+	owned, err := s.createsOwned(ctx, caller)
+	if err != nil {
+		return "", err
+	}
+	if owned {
+		return s.createOwned(ctx, caller, spec, idemKey)
+	}
 	if err := s.permitProvision(ctx, caller); err != nil {
 		return "", err
 	}
 	if spec.QuotaBytes < 0 {
 		return "", fmt.Errorf("%w: quotaBytes must be zero or greater", ErrInvalid)
 	}
-	hash := createHash(s.mail, spec)
+	hash := createHash(s.mail, spec, false)
 	if spec.QuotaBytes == 0 && s.storageQuota > 0 {
 		spec.QuotaBytes = s.storageQuota
 	}
@@ -538,12 +559,12 @@ func (s *Service) Delete(ctx context.Context, caller Caller, accountID, messageI
 	return s.mail.Delete(ctx, accountID, messageID)
 }
 
-// ListInboxes returns every inbox. Only an operator may do that.
-// Accounts named by ReserveAccounts are left out, so a page can hold fewer
-// inboxes than its limit and still have a next cursor.
+// ListInboxes returns every inbox to an operator. Accounts named by ReserveAccounts are
+// left out, so a page can hold fewer inboxes than its limit and still have a next cursor.
+// An agent gets only the inboxes it holds a grant on, each with its permissions. See grantedInboxes.
 func (s *Service) ListInboxes(ctx context.Context, caller Caller, domain string, page mailbackend.Page) ([]Inbox, string, error) {
 	if !caller.Operator {
-		return nil, "", ErrForbidden
+		return s.grantedInboxes(ctx, caller, page)
 	}
 	if _, err := page.Bound(); err != nil {
 		return nil, "", fmt.Errorf("%w: %s", ErrInvalid, err.Error())
@@ -569,7 +590,8 @@ func (s *Service) ListInboxes(ctx context.Context, caller Caller, domain string,
 	return out, next, nil
 }
 
-// DeleteInbox removes one account and what inbAI keeps for it. Only an operator may do that.
+// DeleteInbox removes one account and what inbAI keeps for it. An operator may do that,
+// and so may an agent that holds owner on that inbox. No other grant allows it.
 // The account is deleted first because that step cannot be undone. Removing the rest first
 // would drop grants and webhooks for an inbox that still exists if the account delete failed.
 // See forgetInbox for what is removed. A failure there is logged, not returned: the account is gone.
@@ -577,15 +599,16 @@ func (s *Service) ListInboxes(ctx context.Context, caller Caller, domain string,
 // the rest is removed too and the mail server's error is still returned, so a repeat delete
 // finishes a cleanup that failed. * names no inbox: it is the scope of inbox:provision grants.
 // An id that ReserveAccounts named is ErrConflict, and the backend is not called.
+// The owner check comes before that one, so an agent learns nothing about an id it does not own.
 func (s *Service) DeleteInbox(ctx context.Context, caller Caller, id string) error {
-	if !caller.Operator {
-		return ErrForbidden
-	}
 	if id == "" {
 		return fmt.Errorf("%w: inbox id is required", ErrInvalid)
 	}
 	if id == provisionScope {
 		return fmt.Errorf("%w: * is not an inbox id", ErrInvalid)
+	}
+	if err := s.permit(ctx, caller, id, PermOwner); err != nil {
+		return err
 	}
 	if s.reservedIDs[id] {
 		return fmt.Errorf("%w: %s is an inbAI account, not an inbox, and cannot be deleted", ErrConflict, id)
@@ -626,7 +649,8 @@ func (s *Service) forgetInbox(ctx context.Context, id string) {
 		delete(s.allow, id)
 		delete(s.keep, retentionScope(id))
 		for key, entry := range s.idem {
-			if strings.HasPrefix(key, kindCreate+"\n") && entry.done && entry.payload == id {
+			// A key still in progress names the id once note stored it. See createOwned.
+			if strings.HasPrefix(key, kindCreate+"\n") && entry.payload == id {
 				delete(s.idem, key)
 			}
 		}

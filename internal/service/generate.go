@@ -30,10 +30,12 @@ var ErrInvalid = errors.New("invalid request")
 // ErrNotFound is returned when a job does not exist or the caller may not read it.
 var ErrNotFound = errors.New("not found")
 
-// Inbox is one address created by Generate.
+// Inbox is one address created by Generate or listed by ListInboxes.
+// Permissions are the caller's grants on it when an agent lists its inboxes, and empty otherwise.
 type Inbox struct {
-	ID      string `json:"id"`
-	Address string `json:"address"`
+	ID          string       `json:"id"`
+	Address     string       `json:"address"`
+	Permissions []Permission `json:"permissions,omitempty"`
 }
 
 // Job is a bulk create that did not finish inside the request.

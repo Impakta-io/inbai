@@ -54,7 +54,8 @@ type claim struct {
 // reserve holds key for this request before the work is done.
 // done is true when the same request already finished, with its payload.
 // The same request still in progress is ErrInProgress. A different request is ErrKeyReused.
-// An in-progress key older than idempotencyTakeover is taken over.
+// An in-progress key older than idempotencyTakeover is taken over, unless note gave it a
+// payload: that request did work a repeat must finish, not redo. See createOwned.
 // A key stored before requests were hashed has no hash and matches any request.
 func (s *Service) reserve(ctx context.Context, kind, key, hash string) (c claim, payload string, done bool, err error) {
 	if key == "" {
@@ -76,7 +77,7 @@ func (s *Service) reserve(ctx context.Context, kind, key, hash string) (c claim,
 	defer s.mu.Unlock()
 	id := kind + "\n" + key
 	entry, ok := s.idem[id]
-	if !ok || (!entry.done && entry.hash == hash && entry.at.Before(stale)) {
+	if !ok || (!entry.done && entry.payload == "" && entry.hash == hash && entry.at.Before(stale)) {
 		s.idem[id] = idemEntry{hash: hash, at: at}
 		return claim{kind: kind, key: key, at: at}, "", false, nil
 	}
@@ -109,6 +110,26 @@ func (s *Service) complete(ctx context.Context, c claim, payload string) error {
 	id := c.kind + "\n" + c.key
 	if entry, ok := s.idem[id]; ok && !entry.done && entry.at.Equal(c.at) {
 		s.idem[id] = idemEntry{done: true, hash: entry.hash, payload: payload, at: c.at}
+	}
+	return nil
+}
+
+// note stores payload on a claim that is still in progress. A repeat of the request then gets
+// ErrInProgress with that payload, and the key is not taken over. See createOwned.
+func (s *Service) note(ctx context.Context, c claim, payload string) error {
+	if c.key == "" {
+		return nil
+	}
+	ctx = context.WithoutCancel(ctx)
+	if s.db != nil {
+		return s.db.NoteIdempotency(ctx, c.kind, c.key, c.at, payload)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id := c.kind + "\n" + c.key
+	if entry, ok := s.idem[id]; ok && !entry.done && entry.at.Equal(c.at) {
+		entry.payload = payload
+		s.idem[id] = entry
 	}
 	return nil
 }
@@ -177,7 +198,9 @@ type inboxPlacer interface {
 // under the JSON names domainId and roleId. The backend supplies them now, through inboxPlacer,
 // so a create repeated with a key stored before then still matches. Another backend hashes them
 // as empty strings.
-func createHash(backend mailbackend.Backend, spec mailbackend.InboxSpec) string {
+// owned is true for a create through inbox:create. It is left out of the hash when false, so
+// keys stored before it existed still match, and a key is never answered across the two kinds.
+func createHash(backend mailbackend.Backend, spec mailbackend.InboxSpec, owned bool) string {
 	var first, second string
 	if placer, ok := backend.(inboxPlacer); ok {
 		first, second = placer.InboxPlacement()
@@ -188,7 +211,8 @@ func createHash(backend mailbackend.Backend, spec mailbackend.InboxSpec) string 
 		Second     string `json:"roleId"`
 		Local      string `json:"local"`
 		QuotaBytes int64  `json:"quotaBytes"`
-	}{"create", first, second, spec.Local, spec.QuotaBytes})
+		Owned      bool   `json:"owned,omitempty"`
+	}{"create", first, second, spec.Local, spec.QuotaBytes, owned})
 }
 
 // generateHash is the request hash for a bulk generate. prefix is the normalized prefix.
