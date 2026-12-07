@@ -230,7 +230,7 @@ paths:
     post:
       operationId: createAgent
       summary: Create a client credential. The secret is shown once.
-      description: The name operator and names that start with agent- are reserved and are 400.
+      description: The names operator and anonymous, and names that start with agent-, are reserved and are 400.
       requestBody:
         required: true
         content:

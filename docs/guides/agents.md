@@ -130,7 +130,7 @@ The audit log records `agent.register` with the new agent as the actor and its l
 
 `inbai agent list`, or `GET /v1/agents`, lists every agent with a client credential, a key, or a registration: its id, when it registered, whether it is suspended, how many inboxes it owns, and its label. The command escapes a label that holds a control character. A registered agent is suspended, resumed, granted, and revoked by its id like any other agent. Revoking its key with `inbai agent key revoke` stops it. Registering again with the code makes a new agent with a new id.
 
-The names `operator` and those that start with `agent-` are reserved. `inbai agent create` refuses them.
+The names `operator` and `anonymous`, and those that start with `agent-`, are reserved. `inbai agent create` refuses them.
 
 `inbai backup` stores each registration and the hash of the code, so a restore keeps registered agents and the current code.
 

@@ -434,7 +434,7 @@ func TestLongLabelIsRefusedBeforeTheCode(t *testing.T) {
 func TestOperatorCannotMakeAnAgentNamedLikeARegisteredOne(t *testing.T) {
 	svc := New(&fakeMail{})
 	ids := &fakeIdentities{known: map[string]bool{}}
-	for _, name := range []string{"operator", "agent-7k2m9x4q1d8f", "agent-", "Agent-x"} {
+	for _, name := range []string{"operator", "anonymous", "agent-7k2m9x4q1d8f", "agent-", "Agent-x"} {
 		if _, _, err := svc.ProvisionAgent(operator, ids, name); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("%q: %v", name, err)
 		}

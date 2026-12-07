@@ -212,11 +212,15 @@ func registrationLabel(raw string) (string, error) {
 	return label, nil
 }
 
-// reservedAgentName refuses a name an operator may not give an agent: the audit log's name
-// for the operator, and the prefix of the ids registration generates.
+// reservedAgentName refuses a name an operator may not give an agent: the audit log's names
+// for the operator and for a caller whose connect code was refused, and the prefix of the
+// ids registration generates.
 func reservedAgentName(agent string) error {
 	if agent == operatorActor {
 		return fmt.Errorf("%w: %s is reserved for the operator", ErrInvalid, operatorActor)
+	}
+	if agent == refusedActor {
+		return fmt.Errorf("%w: %s is reserved for the audit rows of refused connect codes", ErrInvalid, refusedActor)
 	}
 	if strings.HasPrefix(strings.ToLower(agent), auth.AgentIDPrefix) {
 		return fmt.Errorf("%w: names that start with %s are reserved for agents that register", ErrInvalid, auth.AgentIDPrefix)
