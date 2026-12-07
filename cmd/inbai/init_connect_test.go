@@ -7,9 +7,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Impakta-io/inbai/internal/mailbackend/stalwart"
 )
 
 // TestMain keeps init from opening a database at the URL a test's config names. A test that
@@ -19,10 +24,21 @@ func TestMain(m *testing.M) {
 	firstConnectCode = func(context.Context, string) (string, bool, error) {
 		return "", false, errors.New("no database in this test")
 	}
+	// No test runs Docker. A test that reaches docker compose without fakeCompose fails here
+	// instead of starting containers on the machine that runs the tests.
+	runCompose = func(_ context.Context, _ string, _ []string, _ io.Writer, args ...string) ([]byte, error) {
+		return nil, fmt.Errorf("a test ran docker compose %v without fakeCompose", args)
+	}
 	installPreflightFakes()
 	// No test installs a service or runs a command on the host. A test that checks the
 	// service replaces serviceEnv with fakeServiceHost.
 	serviceEnv = fakeServiceHostValue("plan9", nil)
+	// No test reads a zone from Stalwart or looks up DNS during init. A test that checks the
+	// records replaces initMailRecordsRead.
+	initMailRecordsRead = func(context.Context, *stalwart.Client, string) (mailRecords, error) {
+		return fakeMailRecords(), nil
+	}
+	initMailRecordsPause = func(time.Duration) {}
 	os.Exit(m.Run())
 }
 

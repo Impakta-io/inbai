@@ -127,6 +127,10 @@ Inbound TCP ports 25, 80, and 443 must be open.
 MCP connector URL: https://api.agents.example.com/mcp
 inbaid runs as the systemd service inbaid and starts at boot.
 Stop the stack with: docker compose -f "/home/ops/.config/inbai/stack/compose.yaml" down
+
+Publish these mail DNS records at your DNS provider:
+(the zone file, then one status line for each MX and TXT record)
+Next: publish the mail records and the API A record at your DNS provider, then run: inbai doctor --wait 30m
 ```
 
 Write the connect code down now. `init` shows it once and stores only its hash. An agent uses it to register itself in [step 9](#9-connect-an-agent). If you lose it, `inbai connect-code rotate` makes a new one once `inbaid` runs. A rerun of `init` keeps the code and does not show it again.
@@ -164,13 +168,13 @@ Caddy proxies `/mcp`, `/v1/*`, `/oauth/*`, `/.well-known/*`, and `/healthz`, and
 
 ## 5. Publish the mail DNS records
 
-Print the records inbAI needs:
+Start from the mail records that `inbai init` printed at the end of step 4: a zone file, then one status line per MX and TXT record. Copy them into your DNS provider. If `init` could not read them, or you want the current status of each record, print them again:
 
 ```sh
 inbai domain add
 ```
 
-Expected: a zone file, then one status line per MX and TXT record. The first time, each status is `not published`. Copy the records into your DNS provider. Then run the command again. Expected: every line says `published`. The meaning of each record, and the other statuses, are in [Domain setup](domain-setup.md).
+Expected: the zone file again, then one status line per record. Until you publish a record, its status is `not published`; after DNS has spread, it is `published`. The meaning of each record, and the other statuses, are in [Domain setup](domain-setup.md).
 
 The `A` record for the API host is the one `init` printed in step 4. Step 2 already created it.
 
@@ -203,7 +207,7 @@ docker compose -f "<config-dir>/stack/compose.yaml" logs caddy
 ## 7. Run the check
 
 ```sh
-inbai doctor
+inbai doctor --wait 30m
 ```
 
 Expected, when everything is right. The IP addresses and the number of `DNS` lines depend on your server and zone:
@@ -220,7 +224,7 @@ API address api.agents.example.com: ok
 TLS api.agents.example.com:443: ok
 ```
 
-The command exits 0 only when every line is `ok`. A line that is not `ok` ends in `fix:` and says what to change. [Troubleshooting](troubleshooting.md#inbai-doctor) explains each kind of line. DNS and reverse DNS changes can take a while to spread, so wait and run the command again.
+The command exits 0 only when every line is `ok`. A line that is not `ok` ends in `fix:` and says what to change. [Troubleshooting](troubleshooting.md#inbai-doctor) explains each kind of line. DNS and reverse DNS changes can take a while to spread, so `--wait 30m` keeps checking. It prints every line once, then checks again every 20 seconds and prints only the lines that changed, for example a `fix:` line that turns `ok`. When every line is `ok` it prints one summary line and exits 0. If 30 minutes pass first, it prints the lines that are still open and exits 1. Press Ctrl-C to stop earlier.
 
 `doctor` runs on the machine where you start it, so run it on the server. Its port 25 check does not prove that the internet can reach the port. Use the `nc` test from step 4 for that.
 

@@ -99,7 +99,7 @@ The operator role holds the route permissions. The service account does not rece
 
 ## doctor
 
-`inbai doctor` checks the same MX and TXT records, then checks reverse DNS, port 25, TLS on port 443, and the Spamhaus ZEN and SpamCop blocklists. `--json` prints each check and whether the report is healthy. A healthy report exits 0. Any check that needs a fix exits 1. How to read a line is in [troubleshooting](troubleshooting.md).
+`inbai doctor` checks the same MX and TXT records, then checks reverse DNS, port 25, TLS on port 443, and the Spamhaus ZEN and SpamCop blocklists. `--json` prints each check and whether the report is healthy. `--wait 30m` keeps checking every 20 seconds until every check passes or the time runs out, and prints only the lines that changed after the first list; it exits 1 when the time runs out, and `--json` then prints once at the end. A healthy report exits 0. Any check that needs a fix exits 1. How to read a line is in [troubleshooting](troubleshooting.md).
 
 ## inbox create
 

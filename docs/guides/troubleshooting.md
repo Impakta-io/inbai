@@ -10,7 +10,7 @@ Status: current — `inbai doctor` reports DNS, reverse DNS, port 25, TLS, and b
 inbai doctor
 ```
 
-Each line is `ok` or `fix`. The command exits 0 only when every line is `ok`.
+Each line is `ok` or `fix`. The command exits 0 only when every line is `ok`. After you publish DNS records, run `inbai doctor --wait 30m` to keep checking until every line is `ok`.
 
 | Line | A fix means |
 | --- | --- |
