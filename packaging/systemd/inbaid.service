@@ -1,9 +1,13 @@
 # Copyright 2026 Impakta-io
 # SPDX-License-Identifier: Apache-2.0
 #
-# Runs `inbaid serve`. Install it as /etc/systemd/system/inbaid.service.
+# Runs `inbaid serve`. `inbai service install` installs this file unchanged as
+# /etc/systemd/system/inbaid.service and writes a drop-in beside it that sets
+# User=, INBAI_CONFIG, and, when inbaid is not at /usr/local/bin/inbaid,
+# ExecStart=. `inbai init --public` runs it for you.
 #
-# Set two things for your host with `systemctl edit inbaid`:
+# By hand, install this file as /etc/systemd/system/inbaid.service and set two
+# things for your host with `systemctl edit inbaid`:
 #   User=            the account that ran `inbai init` (it owns config.json).
 #   INBAI_CONFIG     the absolute path of that user's config.json.
 # By default `inbai init` writes ~/.config/inbai/config.json on Linux.

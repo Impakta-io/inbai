@@ -38,7 +38,7 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
-		writef(stderr, "usage: inbai init --domain name [--public [--api-host name] [--skip-preflight]] [--no-docker] [--url url] [--api-url url] [--hostname name] [--stalwart-url url] [--stack-dir dir] [--config path] [--json]\n")
+		writef(stderr, "usage: inbai init --domain name [--public [--api-host name] [--skip-preflight] [--no-service]] [--no-docker] [--url url] [--api-url url] [--hostname name] [--stalwart-url url] [--stack-dir dir] [--config path] [--json]\n")
 		fs.PrintDefaults()
 	}
 	url := fs.String("url", "http://127.0.0.1:8080", "Stalwart recovery API, reachable on the host (skips local Docker setup)")
@@ -50,6 +50,7 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 	stackDir := fs.String("stack-dir", "", "directory for local Docker Compose files (default <config-dir>/stack)")
 	public := fs.Bool("public", false, "in Docker mode, publish SMTP (25) on all interfaces and serve the API with Caddy on 80 and 443 (Linux host)")
 	apiHostFlag := fs.String("api-host", "", "host name Caddy serves the API on with --public (default api.<domain>)")
+	noService := fs.Bool("no-service", false, "with --public, do not install inbaid as a systemd service")
 	pgPort := fs.Int("pg-port", 5433, "local PostgreSQL port in Docker mode")
 	httpsPort := fs.Int("https-port", 0, "Stalwart HTTPS port on 127.0.0.1 in Docker mode (default 8443)")
 	smtpPort := fs.Int("smtp-port", 0, "Stalwart SMTP port in Docker mode (default 2525, or 25 with --public)")
@@ -312,6 +313,8 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 		registerBase = cfg.PublicURL
 	}
 	registerURL := strings.TrimRight(registerBase, "/") + "/v1/register"
+	// Only a public Docker install runs the service, and --no-service turns that off.
+	installing := usedDockerMode && apiHost != ""
 	if *asJSON {
 		payload := map[string]any{
 			"domain":         cfg.Domain,
@@ -329,6 +332,13 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 			payload["stackDir"] = cfg.StackDir
 			payload["stalwartUrl"] = cfg.StalwartURL
 			payload["next"] = "Run inbaid serve to start the API server."
+			if installing {
+				report := installInitService(*noService, true, path, stderr)
+				payload["service"] = map[string]any{"installed": report.installed, "detail": report.detail}
+				if report.installed {
+					payload["next"] = "inbaid runs as the systemd service inbaid and starts at boot."
+				}
+			}
 			if apiHost != "" {
 				payload["publicUrl"] = cfg.PublicURL
 				payload["mcpUrl"] = cfg.PublicURL + "/mcp"
@@ -363,12 +373,59 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 			writef(stdout, "Inbound TCP ports 25, 80, and 443 must be open.\n")
 			writef(stdout, "MCP connector URL: %s/mcp\n", cfg.PublicURL)
 		}
-		writef(stdout, "Start the server with: inbaid serve\n")
+		// The once-only lines are above. The service step comes after them because
+		// sudo may prompt and the health wait may take 30 seconds.
+		if installing {
+			report := installInitService(*noService, false, path, stderr)
+			switch {
+			case report.installed:
+				writef(stdout, "%s\n", report.detail)
+			default:
+				writef(stdout, "inbaid is not installed as a service: %s\n", report.detail)
+				writef(stdout, "Start the server with: inbaid serve\n")
+				writef(stdout, "or run: %s\n", serviceInstallCommand)
+			}
+		} else {
+			writef(stdout, "Start the server with: inbaid serve\n")
+		}
 		writef(stdout, "Stop the stack with: docker compose -f %q down\n", filepath.Join(cfg.StackDir, "compose.yaml"))
 		return 0
 	}
 	writef(stdout, "Set STALWART_RECOVERY_MODE=0 and start the stack again before sending mail.\n")
 	return 0
+}
+
+// initService is what init did about the systemd service.
+type initService struct {
+	installed bool
+	detail    string
+}
+
+// installInitService installs the inbaid service for a public init. It never fails init: it
+// returns what happened. In JSON mode it does not prompt, so a sudo that needs a password
+// is a skip.
+func installInitService(skip, asJSON bool, configPath string, progressOut io.Writer) initService {
+	if skip {
+		return initService{detail: "--no-service was given"}
+	}
+	timeout := 5 * time.Minute
+	if asJSON {
+		timeout = 90 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	rep, err := installService(ctx, serviceOptions{ConfigPath: configPath, NoPrompt: asJSON}, progressOut)
+	var serr *serviceError
+	switch {
+	case errors.As(err, &serr):
+		return initService{detail: serr.reason}
+	case err != nil:
+		return initService{detail: err.Error()}
+	case !rep.Healthy:
+		// Installed and enabled, but not answering. Say so and point to the log.
+		return initService{installed: true, detail: rep.Detail}
+	}
+	return initService{installed: true, detail: rep.Detail + "."}
 }
 
 // apiDNSRecord is the record that points the API host name at this server.

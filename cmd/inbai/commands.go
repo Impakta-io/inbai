@@ -17,7 +17,7 @@ var program = &cli.Program{
 	Name:    "inbai",
 	Summary: "Operator CLI for inbAI, self-hosted email for AI agents.",
 	Sections: []cli.Section{
-		{Title: "Setup", Names: []string{"init", "doctor", "domain"}},
+		{Title: "Setup", Names: []string{"init", "doctor", "domain", "service"}},
 		{Title: "Inboxes", Names: []string{"inbox create", "inbox list", "inbox delete", "inbox generate", "inbox allowlist", "inbox quota"}},
 		{Title: "Mail", Names: []string{"message send", "message list", "message get", "message reply", "message delete", "message attachment"}},
 		{Title: "Agents and access", Names: []string{"agent create", "agent list", "agent grant", "agent revoke", "agent suspend", "agent resume", "agent key", "connect-code", "login", "mcp serve"}},
@@ -38,14 +38,17 @@ var commands = []cli.Command{
 	{
 		Name:    "init",
 		Summary: "Set up Stalwart, PostgreSQL, the domain, and config.json",
-		Usage:   []string{"inbai init --domain name [--public [--api-host name] [--skip-preflight]] [--no-docker] [--url url] [--api-url url] [--hostname name] [--stalwart-url url] [--stack-dir dir] [--config path] [--json]"},
+		Usage:   []string{"inbai init --domain name [--public [--api-host name] [--skip-preflight] [--no-service]] [--no-docker] [--url url] [--api-url url] [--hostname name] [--stalwart-url url] [--stack-dir dir] [--config path] [--json]"},
 		Description: "With Docker Compose, init writes a stack into <config-dir>/stack, starts PostgreSQL and Stalwart, " +
 			"bootstraps the domain, and writes config.json with mode 0600. Ports bind to loopback unless --public is given.\n\n" +
 			"--public publishes SMTP on port 25 and adds a Caddy container on ports 80 and 443 that obtains a certificate for " +
 			"--api-host (default api.<domain>) and proxies it to inbaid on 127.0.0.1:8787. Stalwart's HTTPS stays on loopback. " +
 			"init writes publicUrl https://<api-host> and prints the A record to publish. Public mode needs a Linux host. " +
 			"Before it writes anything, --public checks that ports 25, 80 and 443 are free (an error), that outbound port 25 is open, " +
-			"and that the mail host's reverse DNS matches (warnings); --skip-preflight skips these checks.\n\n" +
+			"and that the mail host's reverse DNS matches (warnings); --skip-preflight skips these checks. " +
+			"On a Linux host with systemd, init then runs inbai service install, using sudo when the user is not root, " +
+			"so inbaid runs as a service and starts at boot. --no-service skips that. If the service cannot be installed, " +
+			"init still succeeds and says why. With --json, init does not prompt: it installs the service only when it is root or sudo needs no password.\n\n" +
 			"With --url or --no-docker, init bootstraps a Stalwart that is already running, using INBAI_RECOVERY_PASSWORD. " +
 			"Running init again keeps the domain, accounts, passwords, tokens, and retention already saved.",
 		Env: []cli.EnvVar{
@@ -107,6 +110,46 @@ var commands = []cli.Command{
 		},
 		Run: func(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
 			return domainRelay(append([]string{"relay"}, args...), stdout, stderr, getenv)
+		},
+	},
+	{
+		Name:    "service",
+		Summary: "Run inbaid as a systemd service",
+	},
+	{
+		Name:    "service install",
+		Summary: "Install, enable, and start the inbaid systemd service",
+		Usage:   []string{"inbai service install [--config path] [--inbaid path] [--dry-run] [--json]"},
+		Description: "On a Linux host with systemd, install writes the packaged unit unchanged to /etc/systemd/system/inbaid.service " +
+			"and a drop-in, /etc/systemd/system/inbaid.service.d/10-inbai.conf, that sets User= to the current user, INBAI_CONFIG to the config path, " +
+			"and ExecStart= when inbaid is not at /usr/local/bin/inbaid. It runs systemctl daemon-reload and systemctl enable --now inbaid, " +
+			"restarts the service when it was already running, and waits up to 30 seconds for the API's /healthz. " +
+			"A user name or path with whitespace, %, $, quotes, or a backslash is refused. " +
+			"When the user is not root, each privileged step runs through sudo and may prompt. " +
+			"Run it as the user that ran inbai init. It exits 1 when the service does not answer. --dry-run prints the files and commands and changes nothing.",
+		Examples: []string{"inbai service install", "inbai service install --dry-run", "inbai service install --inbaid /opt/inbai/bin/inbaid"},
+		Run: func(args []string, stdout, stderr io.Writer, _ func(string) string) int {
+			return serviceCmd("install", args, stdout, stderr)
+		},
+	},
+	{
+		Name:        "service status",
+		Summary:     "Show whether the inbaid service is active and answering",
+		Usage:       []string{"inbai service status [--config path] [--json]"},
+		Description: "status asks systemctl whether inbaid is active and enabled, and calls /healthz on the stored API URL. It exits 1 unless the service is active and answers.",
+		Examples:    []string{"inbai service status"},
+		Run: func(args []string, stdout, stderr io.Writer, _ func(string) string) int {
+			return serviceCmd("status", args, stdout, stderr)
+		},
+	},
+	{
+		Name:        "service uninstall",
+		Summary:     "Stop, disable, and remove the inbaid systemd service",
+		Usage:       []string{"inbai service uninstall [--dry-run] [--json]"},
+		Description: "uninstall runs systemctl disable --now inbaid, removes the unit and the drop-in that service install wrote, and reloads systemd. It does not touch config.json or the containers.",
+		Examples:    []string{"inbai service uninstall"},
+		Run: func(args []string, stdout, stderr io.Writer, _ func(string) string) int {
+			return serviceCmd("uninstall", args, stdout, stderr)
 		},
 	},
 	{
