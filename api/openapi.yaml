@@ -127,8 +127,9 @@ paths:
         A redirect URI is https, or http on localhost, 127.0.0.1, or [::1]. It has no fragment and no
         user name or password, and its host is a DNS name or an IP address. When the operator set
         INBAI_OAUTH_REDIRECT_HOSTS, its host is one of those. A client registers 1 to 10.
-        The server accepts 20 registrations a minute and 1000 a day, and keeps at most 10000 clients.
-        At that number it removes up to 100 clients that no sign-in used and that are older than an hour.
+        There is no limit on registrations a minute or a day. The server keeps at most 10000 clients.
+        When it holds that many, a registration first removes the oldest client that no sign-in used,
+        whatever its age. A client counts as used once a sign-in with it succeeded.
         Registration needs PostgreSQL, the Stalwart mail backend, and a public URL that is https or http
         on a loopback host.
       security: []
@@ -195,7 +196,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/OAuthError"
         "429":
-          description: The registration limit for this minute or day is reached, or the client table is full. Retry-After is 60.
+          description: The server holds 10000 clients and a sign-in used every one of them, so none can be removed. Retry-After is 60.
           content:
             application/json:
               schema:

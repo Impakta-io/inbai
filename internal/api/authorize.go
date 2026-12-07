@@ -13,6 +13,7 @@ import (
 
 	"github.com/Impakta-io/inbai/internal/auth"
 	"github.com/Impakta-io/inbai/internal/service"
+	"github.com/Impakta-io/inbai/internal/store"
 )
 
 // authorizeBodyLimit bounds the POST /oauth/authorize form: the request parameters, a form
@@ -322,6 +323,10 @@ func (s *Server) authorizeSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, service.ErrRegistrationUnavailable):
 		s.signInError(w, http.StatusServiceUnavailable, "Sign-in is not available on this server.")
+		return
+	case errors.Is(err, store.ErrClientGone):
+		// A full client table removed the client after the page was checked. Nothing was written.
+		s.signInError(w, http.StatusBadRequest, "This server no longer knows the app that sent you here. Start again from the app you are connecting.")
 		return
 	case err != nil:
 		logError(w, err)

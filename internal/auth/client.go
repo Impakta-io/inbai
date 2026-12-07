@@ -30,14 +30,9 @@ const (
 	MaxClientName = 100
 	// MaxClientIDURL is the longest metadata document URL accepted as a client id, in bytes.
 	MaxClientIDURL = 2000
-	// ClientLimit is the most registered clients the server keeps.
+	// ClientLimit is the most registered clients the server keeps. A full table makes room by
+	// removing the oldest client that no sign-in used.
 	ClientLimit = 10000
-	// clientStaleAfter is how old a registered client that no sign-in used must be before a
-	// full table makes room by removing it.
-	clientStaleAfter = time.Hour
-	// registerPerMinute and registerPerDay bound registrations across the server.
-	registerPerMinute = 20
-	registerPerDay    = 1000
 
 	// documentLimit is the largest metadata document read, in bytes.
 	documentLimit = 64 << 10
@@ -70,15 +65,14 @@ var ErrClient = errors.New("client is not known")
 // ErrClientMetadata is returned when a registration asks for something this server does not offer.
 var ErrClientMetadata = errors.New("client metadata is not accepted")
 
-// ErrBusy is returned when registrations or document fetches are at their limit. The caller
-// may try again in a minute.
-var ErrBusy = errors.New("too many client registrations or document fetches; try again in a minute")
+// ErrBusy is returned when metadata document fetches are at their limit, or when the registered
+// client table is full and sign-ins used every client in it. The caller may try again later.
+var ErrBusy = errors.New("the server is at a limit")
 
 // ClientStore is the PostgreSQL state registered clients live in. *store.Postgres implements it.
 type ClientStore interface {
-	SaveOAuthClient(ctx context.Context, client store.OAuthClient, limit int, stale time.Time) error
+	SaveOAuthClient(ctx context.Context, client store.OAuthClient, limit int) error
 	OAuthClientByID(ctx context.Context, id string) (store.OAuthClient, bool, error)
-	ConsumeBuckets(ctx context.Context, buckets []store.BucketLimit) (bool, error)
 }
 
 // Client is an OAuth client as sign-in sees it. A client is public: it has no secret.
@@ -154,8 +148,9 @@ type ClientRequest struct {
 // Register stores a public client with its redirect URIs and returns it. Each URI must pass
 // CheckRedirectURI; there are 1 to MaxRedirectURIs of them. The name is display text: control
 // characters are removed and it is cut to MaxClientName characters. A bad URI is ErrRedirect.
-// Registrations across the server are limited per minute and per day, and the table holds at
-// most ClientLimit clients; past either the result is ErrBusy.
+// The table holds at most ClientLimit clients. When it is full, the oldest client that no
+// sign-in used is removed to make room, whatever its age; when every client was used by a
+// sign-in the result is ErrBusy.
 func (c *Clients) Register(ctx context.Context, req ClientRequest) (store.OAuthClient, error) {
 	if len(req.RedirectURIs) == 0 || len(req.RedirectURIs) > MaxRedirectURIs {
 		return store.OAuthClient{}, fmt.Errorf("%w: a client registers 1 to %d redirect_uris", ErrRedirect, MaxRedirectURIs)
@@ -171,25 +166,14 @@ func (c *Clients) Register(ctx context.Context, req ClientRequest) (store.OAuthC
 			uris = append(uris, uri)
 		}
 	}
-	now := c.now().UTC()
-	ok, err := c.db.ConsumeBuckets(ctx, []store.BucketLimit{
-		{Key: "oauth-register\n" + now.Format(time.DateOnly), Limit: registerPerDay},
-		{Key: "oauth-register\n" + now.Format("2006-01-02T15:04"), Limit: registerPerMinute},
-	})
-	if err != nil {
-		return store.OAuthClient{}, err
-	}
-	if !ok {
-		return store.OAuthClient{}, ErrBusy
-	}
 	id, err := randomToken(registeredIDBytes)
 	if err != nil {
 		return store.OAuthClient{}, err
 	}
-	client := store.OAuthClient{ID: id, RedirectURIs: uris, Name: clientName(req.ClientName), Created: now}
-	err = c.db.SaveOAuthClient(ctx, client, ClientLimit, now.Add(-clientStaleAfter))
+	client := store.OAuthClient{ID: id, RedirectURIs: uris, Name: clientName(req.ClientName), Created: c.now().UTC()}
+	err = c.db.SaveOAuthClient(ctx, client, ClientLimit)
 	if errors.Is(err, store.ErrClientLimit) {
-		return store.OAuthClient{}, ErrBusy
+		return store.OAuthClient{}, fmt.Errorf("%w: it keeps %d registered clients and sign-ins used all of them", ErrBusy, ClientLimit)
 	}
 	if err != nil {
 		return store.OAuthClient{}, err
@@ -284,7 +268,7 @@ func (c *Clients) document(ctx context.Context, id string) (Client, error) {
 	}
 	if !c.allowFetch(host, now) {
 		c.mu.Unlock()
-		return c.staleOr(id, now, ErrBusy)
+		return c.staleOr(id, now, fmt.Errorf("%w: too many client metadata document fetches in the last minute", ErrBusy))
 	}
 	c.mu.Unlock()
 

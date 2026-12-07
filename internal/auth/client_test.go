@@ -17,20 +17,20 @@ import (
 	"github.com/Impakta-io/inbai/internal/store"
 )
 
-// fakeClients is the client store in memory, with the registration buckets counted.
+// fakeClients is the client store in memory. full makes every save find a table that sign-ins
+// filled.
 type fakeClients struct {
 	mu      sync.Mutex
 	rows    map[string]store.OAuthClient
-	buckets map[string]int
 	full    bool
 	readErr error
 }
 
 func newFakeClients() *fakeClients {
-	return &fakeClients{rows: map[string]store.OAuthClient{}, buckets: map[string]int{}}
+	return &fakeClients{rows: map[string]store.OAuthClient{}}
 }
 
-func (f *fakeClients) SaveOAuthClient(_ context.Context, client store.OAuthClient, _ int, _ time.Time) error {
+func (f *fakeClients) SaveOAuthClient(_ context.Context, client store.OAuthClient, _ int) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.full {
@@ -48,20 +48,6 @@ func (f *fakeClients) OAuthClientByID(_ context.Context, id string) (store.OAuth
 	}
 	row, ok := f.rows[id]
 	return row, ok, nil
-}
-
-func (f *fakeClients) ConsumeBuckets(_ context.Context, buckets []store.BucketLimit) (bool, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	for _, b := range buckets {
-		if f.buckets[b.Key] >= b.Limit {
-			return false, nil
-		}
-	}
-	for _, b := range buckets {
-		f.buckets[b.Key]++
-	}
-	return true, nil
 }
 
 // documentServer serves client metadata documents over TLS. body maps a path to the JSON it
@@ -296,31 +282,34 @@ func TestRegisterClient(t *testing.T) {
 	}
 }
 
-func TestRegistrationsAreLimited(t *testing.T) {
+// TestRegistrationsHaveNoBudget checks that no count of registrations in a minute or a day
+// refuses one: only a table that sign-ins filled does.
+func TestRegistrationsHaveNoBudget(t *testing.T) {
 	db := newFakeClients()
 	c := NewClients(db, nil, nil)
-	clock := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	clock := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
 	c.now = func() time.Time { return clock }
 	ctx := context.Background()
 	req := ClientRequest{RedirectURIs: []string{"https://claude.ai/cb"}}
-	for i := range registerPerMinute {
-		if _, err := c.Register(ctx, req); err != nil {
-			t.Fatalf("registration %d: %v", i, err)
+	// 21 in the first minute, then 980 more through the same day: 1,001 in all.
+	for i := range 1001 {
+		if i >= 21 {
+			clock = clock.Add(time.Minute)
+		}
+		client, err := c.Register(ctx, req)
+		if err != nil {
+			t.Fatalf("registration %d: %v", i+1, err)
+		}
+		if !client.Created.Equal(clock) {
+			t.Fatalf("registration %d created %v, want %v", i+1, client.Created, clock)
 		}
 	}
-	if _, err := c.Register(ctx, req); !errors.Is(err, ErrBusy) {
-		t.Fatalf("past the minute limit: %v", err)
-	}
-	clock = clock.Add(time.Minute)
-	if _, err := c.Register(ctx, req); err != nil {
-		t.Fatalf("next minute: %v", err)
+	if clock.Day() != 7 || len(db.rows) != 1001 {
+		t.Fatalf("day %v, %d clients", clock, len(db.rows))
 	}
 	db.full = true
-	clock = clock.Add(time.Minute)
-	if _, err := c.Register(ctx, req); !errors.Is(err, ErrBusy) {
+	_, err := c.Register(ctx, req)
+	if !errors.Is(err, ErrBusy) || !strings.Contains(err.Error(), "sign-ins used all of them") {
 		t.Fatalf("full table: %v", err)
-	}
-	if got := db.buckets["oauth-register\n2026-12-07"]; got != registerPerMinute+2 {
-		t.Fatalf("day bucket %d", got)
 	}
 }
