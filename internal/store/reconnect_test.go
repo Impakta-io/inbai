@@ -27,6 +27,10 @@ func TestPostgresReconnectCodeIsUsedOnceUnderConcurrency(t *testing.T) {
 	if err := db.IssueReconnectCode(ctx, "agent-a", keyHash("code"), at.Add(15*time.Minute), "operator", "agent.reconnect.issue"); err != nil {
 		t.Fatal(err)
 	}
+	// The sign-ins below name a registered client, which must have its row.
+	if err := db.SaveOAuthClient(ctx, OAuthClient{ID: "c", RedirectURIs: []string{"https://claude.ai/cb"}, Created: at}, 10); err != nil {
+		t.Fatal(err)
+	}
 	const n = 16
 	start := make(chan struct{})
 	type result struct {
