@@ -41,3 +41,7 @@ Fetching a metadata document is an outbound request to an address a caller chose
 Clients differ in registration method, redirect URI, and refresh behaviour. A unit test cannot show that a given client connects. Each supported client is tested against a deployed server.
 
 All of this uses the standard library. No dependency is added.
+
+## Notes
+
+- 2026-12-07: `POST /oauth/register` is no longer rate limited. A server-wide limit let anyone stop new clients from registering, the weakness [ADR 0012](0012-connect-code-registration.md) avoids by having no lockout on the connect code. The endpoint is bounded instead: the server keeps at most 10,000 registered clients, and a full table makes room by removing the oldest client that no sign-in used. The limits on fetching client ID metadata documents stay.

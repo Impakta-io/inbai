@@ -58,6 +58,12 @@ func openSignInDB(t *testing.T) (*store.Postgres, *pgx.Conn) {
 // it. Its public URL is its own loopback http address. fetch gets metadata documents.
 func signInServer(t *testing.T, db *store.Postgres, logs io.Writer, fetch *http.Client) *httptest.Server {
 	t.Helper()
+	return signInServerWith(t, db, db, logs, fetch)
+}
+
+// signInServerWith is signInServer with registered clients read from clients.
+func signInServerWith(t *testing.T, db *store.Postgres, clients auth.ClientStore, logs io.Writer, fetch *http.Client) *httptest.Server {
+	t.Helper()
 	srv := httptest.NewUnstartedServer(nil)
 	issuer := "http://" + srv.Listener.Addr().String()
 	svc := service.New(&boxMail{fakeMail: fakeMail{messages: []mailbackend.Message{{ID: "m", Subject: "secret", Preview: "body"}}}})
@@ -68,7 +74,7 @@ func signInServer(t *testing.T, db *store.Postgres, logs io.Writer, fetch *http.
 	srv.Config.Handler = (&Server{
 		Service:   svc,
 		Directory: dir,
-		Clients:   auth.NewClients(db, fetch, nil),
+		Clients:   auth.NewClients(clients, fetch, nil),
 		Token:     "operator-token",
 		Issuer:    issuer,
 		Domain:    "example.com",

@@ -25,7 +25,7 @@ func signedIn(t *testing.T, db *Postgres, agent, connection string, at time.Time
 		if err := db.RotateConnectCode(ctx, keyHash("code"), at); err != nil {
 			t.Fatal(err)
 		}
-		if err := db.SaveOAuthClient(ctx, OAuthClient{ID: "client", RedirectURIs: []string{"https://claude.ai/cb"}, Created: at}, 10, at); err != nil {
+		if err := db.SaveOAuthClient(ctx, OAuthClient{ID: "client", RedirectURIs: []string{"https://claude.ai/cb"}, Created: at}, 10); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -228,7 +228,7 @@ func TestPostgresPrunesSignInRows(t *testing.T) {
 	if _, _, err := db.RevokeConnection(ctx, "conn-b", at); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.SaveOAuthClient(ctx, OAuthClient{ID: "never-used", RedirectURIs: []string{"https://x.example/cb"}, Created: at}, 10, at); err != nil {
+	if err := db.SaveOAuthClient(ctx, OAuthClient{ID: "never-used", RedirectURIs: []string{"https://x.example/cb"}, Created: at}, 10); err != nil {
 		t.Fatal(err)
 	}
 	count := func(query string) int {

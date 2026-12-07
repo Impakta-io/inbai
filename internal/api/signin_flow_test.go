@@ -13,6 +13,9 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/Impakta-io/inbai/internal/auth"
+	"github.com/Impakta-io/inbai/internal/store"
 )
 
 // tokenResponse is a POST /oauth/token answer, success or error.
@@ -451,4 +454,118 @@ func TestConnectionTokensAndOtherCredentials(t *testing.T) {
 	// Another client's id cannot use the refresh token.
 	other := registerClient(t, srv.URL, `{"redirect_uris":["`+claudeRedirect+`"]}`)
 	expectGrantError(t, postToken(t, tokenURL, refreshForm(other, tokens.Refresh, "")), http.StatusBadRequest, "invalid_grant", "other client")
+}
+
+// TestSignInWhenAFullTableRemovesItsClient follows sign-ins whose registered client a full
+// client table removes, or whose client row is gone, at each step after the page was shown.
+func TestSignInWhenAFullTableRemovesItsClient(t *testing.T) {
+	db, conn := openSignInDB(t)
+	srv := signInServer(t, db, nil, nil)
+	ctx := context.Background()
+	tokenURL := srv.URL + "/oauth/token"
+	connectCode := rotateCode(t, srv.URL)
+	body := `{"redirect_uris":["` + claudeRedirect + `"]}`
+	removed := registerClient(t, srv.URL, body)
+	used := registerClient(t, srv.URL, body)
+	count := func(query string, args ...any) int {
+		t.Helper()
+		var n int
+		if err := conn.QueryRow(ctx, query, args...).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	// One person has the page open for removed. Another finished the form for used, so a
+	// sign-in used that client, and it is made the oldest.
+	_, challenge := pkce("r")
+	res := getPage(t, srv.URL, authorizeQuery(srv.URL, removed, challenge, nil))
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("page %d", res.StatusCode)
+	}
+	pending := formOf(t, readBody(t, res))
+	code, verifier := signInFlow(t, srv.URL+"/oauth/authorize", srv.URL+"/mcp", used, connectCode, "u")
+	if _, err := conn.Exec(ctx, `UPDATE oauth_client SET created_at = created_at - interval '1 hour' WHERE client_id = $1`, used); err != nil {
+		t.Fatal(err)
+	}
+	// Younger clients that no sign-in used fill the table; the next registration makes room by
+	// removing the oldest unused client, removed, though it is seconds old.
+	if _, err := conn.Exec(ctx, `
+INSERT INTO oauth_client (client_id, redirect_uris, created_at)
+SELECT 'filler-' || n, '["https://claude.ai/cb"]', now() + n * interval '1 second' FROM generate_series(1, $1::int) AS n`, auth.ClientLimit-2); err != nil {
+		t.Fatal(err)
+	}
+	newest := registerClient(t, srv.URL, body)
+	if got := count(`SELECT count(*) FROM oauth_client`); got != auth.ClientLimit {
+		t.Fatalf("%d clients", got)
+	}
+	if count(`SELECT count(*) FROM oauth_client WHERE client_id = $1`, removed) != 0 ||
+		count(`SELECT count(*) FROM oauth_client WHERE client_id = ANY($1)`, []string{used, newest}) != 2 {
+		t.Fatal("the full table removed the wrong client")
+	}
+
+	// The form for the removed client is refused on the page: no redirect, nothing written.
+	pending.Set("code", connectCode)
+	expectPage(t, submit(t, srv.URL, pending), http.StatusBadRequest, "does not accept the app", "removed client")
+	if count(`SELECT count(*) FROM oauth_connection WHERE client_id = $1`, removed) != 0 || count(`SELECT count(*) FROM registered_agent`) != 1 {
+		t.Fatal("a sign-in for a removed client wrote a connection or an agent")
+	}
+
+	// A client is used from the form post on, so a full table never removes it before the
+	// exchange: the code still buys tokens.
+	if got := postToken(t, tokenURL, codeForm(used, code, verifier, "")); got.Status != http.StatusOK || got.Access == "" {
+		t.Fatalf("exchange for a used client %+v", got)
+	}
+
+	// Were the row gone anyway, the exchange is not refused: the code is bound to the client id,
+	// the redirect URI checked when it was issued, and the PKCE verifier, and the token
+	// endpoint sends nothing to any redirect URI.
+	code, verifier = signInFlow(t, srv.URL+"/oauth/authorize", srv.URL+"/mcp", newest, connectCode, "n")
+	if _, err := conn.Exec(ctx, `DELETE FROM oauth_client WHERE client_id = $1`, newest); err != nil {
+		t.Fatal(err)
+	}
+	if got := postToken(t, tokenURL, codeForm(newest, code, verifier, "")); got.Status != http.StatusOK || got.Access == "" {
+		t.Fatalf("exchange after the client row is gone %+v", got)
+	}
+	// A code whose client row is gone still names its client: another client id is invalid_grant.
+	code, verifier = signInFlow(t, srv.URL+"/oauth/authorize", srv.URL+"/mcp", used, connectCode, "w")
+	if _, err := conn.Exec(ctx, `DELETE FROM oauth_client WHERE client_id = $1`, used); err != nil {
+		t.Fatal(err)
+	}
+	expectGrantError(t, postToken(t, tokenURL, codeForm(newest, code, verifier, "")), http.StatusBadRequest, "invalid_grant", "other client after removal")
+}
+
+// ghostClients is the client store with one registered client that has no row, as the
+// sign-in page sees a client that a full table removes between the page's check and the
+// sign-in's write.
+type ghostClients struct {
+	*store.Postgres
+}
+
+const ghostClient = "AAAAAAAAAAAAAAAAAAAAAA"
+
+func (g ghostClients) OAuthClientByID(ctx context.Context, id string) (store.OAuthClient, bool, error) {
+	if id == ghostClient {
+		return store.OAuthClient{ID: id, RedirectURIs: []string{claudeRedirect}}, true, nil
+	}
+	return g.Postgres.OAuthClientByID(ctx, id)
+}
+
+func TestSignInWhoseClientIsRemovedDuringTheFormPost(t *testing.T) {
+	db, conn := openSignInDB(t)
+	srv := signInServerWith(t, db, ghostClients{db}, nil, nil)
+	connectCode := rotateCode(t, srv.URL)
+	_, challenge := pkce("g")
+	res := getPage(t, srv.URL, authorizeQuery(srv.URL, ghostClient, challenge, nil))
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("page %d", res.StatusCode)
+	}
+	form := formOf(t, readBody(t, res))
+	form.Set("code", connectCode)
+	expectPage(t, submit(t, srv.URL, form), http.StatusBadRequest, "no longer knows the app", "client removed during the post")
+	var rows int
+	err := conn.QueryRow(context.Background(), `SELECT (SELECT count(*) FROM registered_agent) + (SELECT count(*) FROM oauth_connection) + (SELECT count(*) FROM oauth_code)`).Scan(&rows)
+	if err != nil || rows != 0 {
+		t.Fatalf("the sign-in wrote %d rows, err %v", rows, err)
+	}
 }

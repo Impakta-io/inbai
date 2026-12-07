@@ -7,17 +7,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 )
 
 // ErrClientLimit is returned by SaveOAuthClient when the table holds as many clients as the
-// limit and none of them can be removed.
+// limit and every one of them was used by a sign-in.
 var ErrClientLimit = errors.New("registered client limit reached")
 
-// clientEvictBatch is the most unused clients one SaveOAuthClient removes at the limit.
-const clientEvictBatch = 100
+// ErrClientGone is returned by RegisterAgent when its sign-in names a registered client whose
+// row is gone: a full table removed it after the sign-in page read it. Nothing is written.
+var ErrClientGone = errors.New("the registered client was removed")
 
 // OAuthClient is a client that registered at POST /oauth/register. A client that identifies
 // itself with a metadata document has no row. LastUsed is zero until a sign-in used the client.
@@ -44,10 +46,16 @@ func scanOAuthClient(row pgx.Row, client *OAuthClient) error {
 const oauthClientColumns = `client_id, redirect_uris, client_name, created_at, last_used_at`
 
 // SaveOAuthClient stores a registered client. The table holds at most limit clients. At the
-// limit it first removes up to 100 clients that no sign-in used and that were created before
-// stale, oldest first; when none can be removed the result is ErrClientLimit and nothing is
-// stored. A lock serialises two saves, so both cannot pass the count.
-func (p *Postgres) SaveOAuthClient(ctx context.Context, client OAuthClient, limit int, stale time.Time) error {
+// limit it first removes the oldest clients that no sign-in used, whatever their age, as many
+// as make room for one; when that many cannot be removed the result is ErrClientLimit and
+// nothing changes. A client no sign-in used is one whose last_used_at is NULL, as the hourly
+// prune reads it.
+//
+// A lock serialises two saves, on one process or several, so both cannot pass the count. The
+// clients removed are locked first and a client a sign-in holds is skipped, so a sign-in that
+// is marking its client used either finishes first and keeps it, or finds it gone and writes
+// nothing (ErrClientGone).
+func (p *Postgres) SaveOAuthClient(ctx context.Context, client OAuthClient, limit int) error {
 	raw, err := json.Marshal(client.RedirectURIs)
 	if err != nil {
 		return err
@@ -65,14 +73,15 @@ func (p *Postgres) SaveOAuthClient(ctx context.Context, client OAuthClient, limi
 		return err
 	}
 	if count >= limit {
+		need := count - limit + 1
 		tag, err := tx.Exec(ctx, `
 DELETE FROM oauth_client WHERE client_id IN (
-    SELECT client_id FROM oauth_client WHERE last_used_at IS NULL AND created_at < $1
-    ORDER BY created_at LIMIT $2)`, stale, clientEvictBatch)
+    SELECT client_id FROM oauth_client WHERE last_used_at IS NULL
+    ORDER BY created_at, client_id LIMIT $1 FOR UPDATE SKIP LOCKED)`, need)
 		if err != nil {
 			return err
 		}
-		if count-int(tag.RowsAffected()) >= limit {
+		if tag.RowsAffected() < int64(need) {
 			return ErrClientLimit
 		}
 	}
@@ -146,7 +155,9 @@ func scanConnection(row pgx.Row, conn *Connection) error {
 }
 
 // saveSignIn writes a connection for agent and its authorization code, and marks a registered
-// client used, inside tx. The agent in sign is ignored: both rows name agent.
+// client used, inside tx. The agent in sign is ignored: both rows name agent. A client whose
+// id is an https URL identifies itself with a metadata document and has no row; any other
+// client must still have its row, or the result is ErrClientGone.
 func saveSignIn(ctx context.Context, tx pgx.Tx, agent string, sign SignIn) error {
 	conn, code := sign.Connection, sign.Code
 	if _, err := tx.Exec(ctx, `
@@ -160,8 +171,14 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
 		code.Hash, code.ClientID, code.RedirectURI, code.Challenge, code.Resource, agent, conn.ID, code.Expires); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `UPDATE oauth_client SET last_used_at = $2 WHERE client_id = $1`, conn.ClientID, conn.Created)
-	return err
+	tag, err := tx.Exec(ctx, `UPDATE oauth_client SET last_used_at = $2 WHERE client_id = $1`, conn.ClientID, conn.Created)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 && !strings.HasPrefix(conn.ClientID, "https://") {
+		return ErrClientGone
+	}
+	return nil
 }
 
 // ConnectionByID returns a connection, revoked or not. ok is false when no connection has the id.
