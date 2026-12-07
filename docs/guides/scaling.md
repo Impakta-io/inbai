@@ -6,7 +6,7 @@ The supported deployment is one Linux host running `inbaid`, PostgreSQL, and Sta
 
 ## Measure one run
 
-`inbaid serve` must already be running. The tool provisions addresses, sends one extra probe message, then lists and reads.
+`inbaid serve` must already be running, and the command below runs from a clone of this repository with Go installed. The tool provisions addresses, sends one extra probe message, then lists and reads.
 
 ```sh
 # The token inbaid runs with: operatorToken in its config.json,

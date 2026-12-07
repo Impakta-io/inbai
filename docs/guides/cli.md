@@ -23,9 +23,9 @@ export INBAI_RECOVERY_PASSWORD='the-recovery-password'
 inbai init --url http://127.0.0.1:8080 --domain example.com
 ```
 
-`--hostname` defaults to `mail.example.com`. `--stalwart-url` is the HTTPS URL stored for later commands (`https://127.0.0.1:8443` in local Docker mode, `https://127.0.0.1` with `--public` or external mode). `--api-url` is the address of `inbaid` that every later command uses (`http://127.0.0.1:8787` when you do not set it). It must be an http or https URL with a host. Use it when `inbaid` listens on another address or port, or to keep a second config apart from a server that already answers on 8787. A rerun keeps the stored address unless you pass the flag. `--config` sets the file path. `--json` prints the domain, the operator login, the retention period, the API URL, and the config path. It never prints the service API key, the operator token, the operator password, or the database URL. The command prints the retention period. A new install gets 30 days.
+`--hostname` defaults to `mail.<domain>`. `--stalwart-url` is the HTTPS URL stored for later commands (`https://127.0.0.1:8443` in local Docker mode, `https://127.0.0.1` with `--public` or external mode). `--api-url` is the address of `inbaid` that every later command uses (`http://127.0.0.1:8787` when you do not set it). It must be an http or https URL with a host. Use it when `inbaid` listens on another address or port, or to keep a second config apart from a server that already answers on 8787. A rerun keeps the stored address unless you pass the flag. `--config` sets the file path. `--json` prints the domain, the operator login, the retention period, the API URL, and the config path. It never prints the service API key, the operator token, the operator password, or the database URL. The command prints the retention period. A new install gets 30 days.
 
-Docker's pull progress goes to standard error. The pull has 30 minutes. After it, Stalwart has 5 minutes to answer. On a timeout, init prints the last 50 lines of `docker compose logs` and the command that removes volumes left by an earlier install with the same Compose project.
+Docker's pull progress goes to standard error. The pull has 30 minutes. After it, Stalwart has 5 minutes to answer. On a timeout, init prints the Stalwart container's state, the last 40 lines of the Stalwart log, and the last 15 lines of the PostgreSQL log. When the PostgreSQL log shows a password failure, it also prints the command that removes volumes left by an earlier install with the same Compose project.
 
 Running init again reuses the domain, the roles, the accounts, the PostgreSQL password, the operator password, the operator token, and the retention period already saved on disk. It also brings the Stalwart side up to date: a role missing a permission inbAI needs gets it (permissions added by hand are kept), and Stalwart is set to write its own `Authentication-Results` header on every message it accepts. A config without an operator password gets a new one, and Docker mode sets it on `operator@<domain>`.
 
@@ -114,7 +114,7 @@ Delivery to another server still depends on the DNS records from `domain add` an
 
 ## audit
 
-`inbai audit` prints actions that created an agent, granted or revoked a permission, suspended or resumed an agent, or created or deleted an inbox. `--after` asks for rows after an id. `--limit` sets the page size. A line that starts with `next` is the id to pass back. `--json` prints the API response. The command uses the operator token. A secret is not written in the log.
+`inbai audit` prints actions that created an agent, granted or revoked a permission, suspended or resumed an agent, created or deleted an inbox, set a sender allowlist or a storage quota, or changed or ran retention. `--after` asks for rows after an id. `--limit` sets the page size. A line that starts with `next` is the id to pass back. `--json` prints the API response. The command uses the operator token. A secret is not written in the log.
 
 ## retention
 

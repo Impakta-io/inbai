@@ -12,7 +12,7 @@ This backend is for a mail server that already has the mailboxes. It does not cr
 }
 ```
 
-Keep that file mode `0600`.
+Keep that file mode `0600`. Operate this server with the CLI by exporting the same `INBAI_OPERATOR_TOKEN` in the shell where you run `inbai`. `inbai agent create` and `inbai agent grant` then work, and the inbox id in a grant is the object key from this file.
 
 If every call fails and the server log says the server closed the connection during `LOGIN`, the account is not allowed to log in over IMAP. The accounts in the file must be allowed to. Inboxes created by inbAI's Stalwart mode are not, because Stalwart mode talks JMAP, so IMAP mode is for the mailboxes of an existing mail server.
 

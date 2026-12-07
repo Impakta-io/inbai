@@ -2,7 +2,7 @@ Status: current
 
 # Tools
 
-`docscheck` checks public Markdown. It fails when a file has no `Status:` line, a relative link points nowhere, or a public file mentions the gitignored planning directory. `reference` writes the CLI and HTTP reference pages and, with `-check`, fails when a generated page is stale.
+`docscheck` checks public Markdown. It fails when a file has no `Status:` line, a relative link points nowhere or names a heading its target lacks, or a public file mentions the gitignored planning directory. `reference` writes the CLI and HTTP reference pages and, with `-check`, fails when a generated page is stale.
 
 ```sh
 go run ./tools/reference -check
