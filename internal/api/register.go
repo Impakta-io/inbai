@@ -45,6 +45,17 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// reconnectAgent is POST /v1/agents/{name}/reconnect. The code is in this answer only.
+func (s *Server) reconnectAgent(w http.ResponseWriter, r *http.Request) {
+	got, err := s.Service.IssueReconnectCode(r.Context(), s.requestCaller(r), s.keys(), r.PathValue("name"))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusCreated, got)
+}
+
 func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
 	page, err := pageFrom(r)
 	if err != nil {

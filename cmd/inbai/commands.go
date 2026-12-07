@@ -20,7 +20,7 @@ var program = &cli.Program{
 		{Title: "Setup", Names: []string{"init", "doctor", "domain"}},
 		{Title: "Inboxes", Names: []string{"inbox create", "inbox list", "inbox delete", "inbox generate", "inbox allowlist", "inbox quota"}},
 		{Title: "Mail", Names: []string{"message send", "message list", "message get", "message reply", "message delete", "message attachment"}},
-		{Title: "Agents and access", Names: []string{"agent create", "agent list", "agent grant", "agent revoke", "agent suspend", "agent resume", "agent key", "connect-code", "connection", "login", "mcp serve"}},
+		{Title: "Agents and access", Names: []string{"agent create", "agent list", "agent grant", "agent revoke", "agent suspend", "agent resume", "agent reconnect", "agent key", "connect-code", "connection", "login", "mcp serve"}},
 		{Title: "Server data", Names: []string{"retention", "backup", "restore", "audit"}},
 		{Title: "Other", Names: []string{"version", "help"}},
 	},
@@ -310,6 +310,18 @@ var commands = []cli.Command{
 		Run:        agentResume,
 	},
 	{
+		Name:    "agent reconnect",
+		Summary: "Print a code that adds a key or connection to an agent",
+		Usage:   []string{"inbai agent reconnect [--config path] [--json] <agent>"},
+		Description: "Entered where the connect code goes, at POST /v1/register or on the sign-in page, the code gives this agent " +
+			"a new agent key or a new connection, with its inboxes, and creates no agent. It works once, for 15 minutes. " +
+			"A new code for the agent replaces an unused earlier one. It works while registration is off and at the agent limit. " +
+			"A suspended agent gets no code. The agent's other keys and connections keep working.",
+		Examples:   []string{"inbai agent reconnect agent-7k2m9x4q1d8f"},
+		Positional: true,
+		Run:        agentReconnect,
+	},
+	{
 		Name:    "agent key",
 		Summary: "Issue, list, and revoke an agent's keys",
 		Description: "An agent key is one fixed bearer token that names an agent, for a client that cannot exchange a secret. " +
@@ -406,8 +418,8 @@ var commands = []cli.Command{
 	{
 		Name:    "connection",
 		Summary: "List and revoke the sign-ins of hosted MCP clients",
-		Description: "A hosted MCP client signs in at /oauth/authorize with the connect code. The sign-in registers a new agent " +
-			"and makes a connection, which ties that client to that agent. Revoking a connection stops the client's refresh " +
+		Description: "A hosted MCP client signs in at /oauth/authorize with the connect code, which registers a new agent, " +
+			"or with a code from agent reconnect, which signs in as an existing agent. The sign-in makes a connection, which ties that client to that agent. Revoking a connection stops the client's refresh " +
 			"token and its access tokens; the agent and its inboxes stay. Suspending the agent also stops it. " +
 			"Connections need PostgreSQL.",
 	},

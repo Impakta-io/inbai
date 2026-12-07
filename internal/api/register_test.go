@@ -69,7 +69,7 @@ func openRegisterDB(t *testing.T) *store.Postgres {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if _, err := conn.Exec(ctx, `TRUNCATE registered_agent, connect_code, agent_key, agent_credential, agent_suspension, access_grant, audit_event, idempotency, inbox_cursor`); err != nil {
+	if _, err := conn.Exec(ctx, `TRUNCATE registered_agent, connect_code, agent_key, agent_credential, agent_suspension, access_grant, audit_event, idempotency, inbox_cursor, reconnect_code`); err != nil {
 		t.Fatal(err)
 	}
 	return db

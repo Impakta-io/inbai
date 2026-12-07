@@ -118,3 +118,49 @@ func TestAgentListEscapesTheLabel(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentReconnectPrintsTheCodeOnce(t *testing.T) {
+	var calls []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer operator-token" {
+			t.Errorf("auth %s", r.Header.Get("Authorization"))
+		}
+		calls = append(calls, r.Method+" "+r.URL.Path)
+		switch r.URL.Path {
+		case "/v1/agents/agent-7k2m9x4q1d8f/reconnect":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"agent":"agent-7k2m9x4q1d8f","code":"ABCD-EFGH-JKMN-PQRS","expiresAt":"2026-12-07T12:15:00Z"}`))
+		default:
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(`{"title":"Conflict","status":409,"detail":"conflict: agent ada is suspended; resume it first"}`))
+		}
+	}))
+	defer srv.Close()
+	path := writeOperatorConfig(t, srv.URL)
+	env := func(string) string { return "operator-token" }
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"agent", "reconnect", "--config", path, "agent-7k2m9x4q1d8f"}, &stdout, &stderr, env); code != 0 {
+		t.Fatalf("exit %d %s", code, stderr.String())
+	}
+	if out := stdout.String(); out != "Reconnect code for agent-7k2m9x4q1d8f, shown once: ABCD-EFGH-JKMN-PQRS\n"+
+		"It works once, until 2026-12-07T12:15:00Z. Enter it where the connect code goes.\n" {
+		t.Fatalf("printed %q", out)
+	}
+	stdout.Reset()
+	if code := run([]string{"agent", "reconnect", "--json", "--config", path, "agent-7k2m9x4q1d8f"}, &stdout, &stderr, env); code != 0 ||
+		!strings.Contains(stdout.String(), `"code":"ABCD-EFGH-JKMN-PQRS"`) || !strings.Contains(stdout.String(), `"expiresAt":"2026-12-07T12:15:00Z"`) {
+		t.Fatalf("json %d %s", code, stdout.String())
+	}
+	stdout.Reset()
+	if code := run([]string{"agent", "reconnect", "--config", path, "ada"}, &stdout, &stderr, env); code != 1 ||
+		stdout.Len() != 0 || !strings.Contains(stderr.String(), "suspended") {
+		t.Fatalf("refused %d %q %q", code, stdout.String(), stderr.String())
+	}
+	if code := run([]string{"agent", "reconnect", "--config", path}, &stdout, &stderr, env); code != 2 {
+		t.Fatalf("no agent: exit %d", code)
+	}
+	if strings.Join(calls, ",") != "POST /v1/agents/agent-7k2m9x4q1d8f/reconnect,POST /v1/agents/agent-7k2m9x4q1d8f/reconnect,POST /v1/agents/ada/reconnect" {
+		t.Fatalf("calls %v", calls)
+	}
+}

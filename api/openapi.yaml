@@ -328,7 +328,7 @@ paths:
             text/html: {}
     post:
       operationId: authorizeSubmit
-      summary: Approve a sign-in with the connect code. A correct code registers a new agent.
+      summary: Approve a sign-in with the connect code or a reconnect code.
       description: |
         The page's form: the same parameters as GET, form_token, and code. The parameters are checked again
         as on GET, and then the form token. A correct connect code registers a new agent, as POST /v1/register
@@ -337,10 +337,15 @@ paths:
         is bound to the client, the redirect URI, the challenge, and the MCP URL. The answer is a 303 to the
         redirect URI with code, state, and iss.
 
-        A wrong code, and any code while registration is off, shows the page again with a message and is
-        counted as POST /v1/register counts it. There is no lockout. A server at its agent limit shows the
-        page with a message. The audit log records agent.register and connection.create. The form is at most
-        16 KiB.
+        A reconnect code from POST /v1/agents/{name}/reconnect registers no agent. It creates the connection
+        and the authorization code for the code's agent, and the code is used up in the same transaction. It
+        works while registration is off and at the agent limit.
+
+        A wrong code, any connect code while registration is off, and a reconnect code that was used, has
+        expired, or whose agent is suspended show the page again with a message and are counted as
+        POST /v1/register counts them. There is no lockout. A server at its agent limit shows the page with a
+        message. The audit log records agent.register, or agent.reconnect.use for a reconnect code, and
+        connection.create. The form is at most 16 KiB.
       security: []
       requestBody:
         required: true
@@ -354,7 +359,7 @@ paths:
                   type: string
                 code:
                   type: string
-                  description: The connect code.
+                  description: The connect code or a reconnect code.
       responses:
         "303":
           description: Sent back to the redirect URI with code, state, and iss, or with an error.
@@ -373,7 +378,7 @@ paths:
   /v1/register:
     post:
       operationId: registerAgent
-      summary: Register an agent with the server's connect code. The agent key is shown once.
+      summary: Register an agent with the connect code, or add a key to an agent with a reconnect code. The key is shown once.
       description: |
         Needs no bearer. The server generates the agent id, agent- and 12 lower-case Crockford base32
         characters; no request field chooses it, and unknown fields such as name or id are ignored.
@@ -383,6 +388,13 @@ paths:
         A wrong code and a code sent while registration is off get the same 401. Each is counted,
         and the audit log gets at most one connect-code.refused row a minute. There is no lockout.
         The body is at most 4 KiB.
+
+        A reconnect code from POST /v1/agents/{name}/reconnect, sent as code, registers no agent. The
+        answer has the code's existing agent and a new agent key for it, labelled reconnect. label is
+        ignored, though more than 60 characters is still 400. It works while registration is off and at
+        the agent limit, and is recorded as agent.reconnect.use with the key id. A reconnect code that was
+        used, has expired, or whose agent is suspended gets the same 401 as a wrong code. An agent that
+        holds 10 keys that are not revoked gets 429, and the code stays unused until it expires.
       security: []
       requestBody:
         required: true
@@ -394,7 +406,7 @@ paths:
               properties:
                 code:
                   type: string
-                  description: The connect code, shown as XXXX-XXXX-XXXX-XXXX.
+                  description: The connect code or a reconnect code, shown as XXXX-XXXX-XXXX-XXXX.
                 label:
                   type: string
                   maxLength: 60
@@ -410,7 +422,7 @@ paths:
                 properties:
                   agent:
                     type: string
-                    description: The generated agent id.
+                    description: The generated agent id, or the existing agent of a reconnect code.
                   key:
                     type: string
                     description: An agent key, inbai_ak_ and 43 base64url characters. Shown once.
@@ -429,6 +441,12 @@ paths:
                 $ref: "#/components/schemas/Problem"
         "413":
           $ref: "#/components/responses/Problem"
+        "429":
+          description: A reconnect code's agent holds 10 agent keys that are not revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
         "503":
           description: Registration is not available. It needs PostgreSQL and the Stalwart mail backend.
           content:
@@ -645,6 +663,51 @@ paths:
         "403":
           $ref: "#/components/responses/Problem"
         "404":
+          $ref: "#/components/responses/Problem"
+  /v1/agents/{name}/reconnect:
+    post:
+      operationId: reconnectAgent
+      summary: Make a reconnect code for an existing agent. The code is shown once.
+      description: |
+        Operator only. Presented in place of the connect code, at POST /v1/register or on the sign-in page, a
+        reconnect code gives this agent a new agent key or a new connection and creates no agent. It has the
+        connect code's format, works once, and expires 15 minutes after it was made. A new code for the same
+        agent replaces an unused earlier one. It works while registration is off and when the server is at its
+        agent limit. The server keeps only its SHA-256 hash, and a backup holds none. The response has
+        Cache-Control no-store. The audit log records agent.reconnect.issue with the agent, never the code.
+
+        An agent that no client credential, agent key, registration, or connection names is 404. A suspended
+        agent is 409. 503 when registration is not available: it needs PostgreSQL and the Stalwart mail backend.
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "201":
+          description: The code, shown once.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [agent, code, expiresAt]
+                properties:
+                  agent:
+                    type: string
+                  code:
+                    type: string
+                    description: The reconnect code, shown as XXXX-XXXX-XXXX-XXXX.
+                  expiresAt:
+                    type: string
+                    format: date-time
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "503":
           $ref: "#/components/responses/Problem"
   /v1/agents/{name}/keys:
     parameters:

@@ -39,7 +39,7 @@ func openRegisterEnv(t *testing.T) registerEnv {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	if _, err := pool.Exec(ctx, `TRUNCATE registered_agent, connect_code, audit_event`); err != nil {
+	if _, err := pool.Exec(ctx, `TRUNCATE registered_agent, connect_code, audit_event, reconnect_code`); err != nil {
 		t.Fatal(err)
 	}
 	env := newOwnEnv(db, "")

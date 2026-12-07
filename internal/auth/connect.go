@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"strings"
+	"time"
 )
 
 // crockford is the Crockford base32 alphabet: digits and upper-case letters without I, L, O, and U.
@@ -23,8 +24,12 @@ const AgentIDPrefix = "agent-"
 // agentIDChars is the random part of a generated agent id: 60 bits.
 const agentIDChars = 12
 
+// ReconnectCodeTTL is how long a reconnect code can be used after it was issued.
+const ReconnectCodeTTL = 15 * time.Minute
+
 // NewConnectCode returns a new connect code as it is shown, XXXX-XXXX-XXXX-XXXX, and the
-// SHA-256 hash that is stored in its place. The code itself is never stored.
+// SHA-256 hash that is stored in its place. The code itself is never stored. A reconnect
+// code is made the same way, so it is read and hashed as a connect code is.
 func NewConnectCode() (code string, hash []byte, err error) {
 	raw, err := randomCrockford(codeChars)
 	if err != nil {

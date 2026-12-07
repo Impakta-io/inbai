@@ -75,20 +75,41 @@ type AgentRow struct {
 // ConnectState reads the connect code row and the number of registered agents in one query.
 // With no row, the state is on, has no code, and has the default limit.
 func (p *Postgres) ConnectState(ctx context.Context) (ConnectState, error) {
-	var state ConnectState
+	found, err := p.LookupCode(ctx, nil, time.Time{})
+	return found.Connect, err
+}
+
+// CodeLookup is what LookupCode found for one presented code. Reconnect is true when a
+// reconnect code has the presented hash, is unused, has not expired, and its agent is not
+// suspended.
+type CodeLookup struct {
+	Connect   ConnectState
+	Reconnect bool
+}
+
+// LookupCode reads, in one query, the connect code state as ConnectState does and whether a
+// reconnect code that can be used at at has hash. A nil hash matches no reconnect code. The
+// query is the same whatever the hash is, so a wrong code costs the same round trip as either
+// kind of right one.
+func (p *Postgres) LookupCode(ctx context.Context, hash []byte, at time.Time) (CodeLookup, error) {
+	var found CodeLookup
+	state := &found.Connect
 	var rotated *time.Time
 	err := p.pool.QueryRow(ctx, `
 SELECT c.code_hash, COALESCE(c.enabled, true), COALESCE(c.agent_limit, $1), c.rotated_at,
-       COALESCE(c.failures, 0), (SELECT count(*) FROM registered_agent)
-FROM (SELECT 1) AS one LEFT JOIN connect_code c ON c.id = 1`, DefaultAgentLimit).
-		Scan(&state.Hash, &state.Enabled, &state.AgentLimit, &rotated, &state.Failures, &state.Agents)
+       COALESCE(c.failures, 0), (SELECT count(*) FROM registered_agent),
+       EXISTS(SELECT 1 FROM reconnect_code r
+              WHERE r.code_hash = $2 AND r.used_at IS NULL AND r.expires_at > $3
+                AND NOT EXISTS (SELECT 1 FROM agent_suspension s WHERE s.agent = r.agent))
+FROM (SELECT 1) AS one LEFT JOIN connect_code c ON c.id = 1`, DefaultAgentLimit, hash, at).
+		Scan(&state.Hash, &state.Enabled, &state.AgentLimit, &rotated, &state.Failures, &state.Agents, &found.Reconnect)
 	if err != nil {
-		return ConnectState{}, err
+		return CodeLookup{}, err
 	}
 	if rotated != nil {
 		state.RotatedAt = *rotated
 	}
-	return state, nil
+	return found, nil
 }
 
 // RotateConnectCode stores hash as the connect code, in place of any earlier one, and
