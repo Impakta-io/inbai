@@ -95,6 +95,19 @@ func TestInitDockerModeFullFlowAndIdempotency(t *testing.T) {
 		return []byte("ok"), nil
 	}
 
+	// The database keeps the connect code's hash. A second init finds it and makes none.
+	const connectCode = "ABCD-EFGH-JKMN-PQRS"
+	var codeDSNs []string
+	origCode := firstConnectCode
+	t.Cleanup(func() { firstConnectCode = origCode })
+	firstConnectCode = func(_ context.Context, dsn string) (string, bool, error) {
+		codeDSNs = append(codeDSNs, dsn)
+		if len(codeDSNs) > 1 {
+			return "", false, nil
+		}
+		return connectCode, true, nil
+	}
+
 	recPort := mustPort(t, recoverySrv.URL)
 	tlsPort := mustPort(t, httpsSrv.URL)
 	dir := t.TempDir()
@@ -110,6 +123,13 @@ func TestInitDockerModeFullFlowAndIdempotency(t *testing.T) {
 	}, &stdout, &stderr, func(string) string { return "" })
 	if code != 0 {
 		t.Fatalf("exit %d stdout %s stderr %s", code, stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "Connect code, shown once: "+connectCode+"\n") ||
+		!strings.Contains(stdout.String(), "POST http://127.0.0.1:8787/v1/register") {
+		t.Fatalf("stdout does not show the connect code once: %s", stdout.String())
+	}
+	if strings.Contains(stderr.String(), connectCode) {
+		t.Fatalf("stderr shows the connect code: %s", stderr.String())
 	}
 	if !strings.Contains(stdout.String(), "inbaid serve") {
 		t.Fatalf("stdout missing next step: %s", stdout.String())
@@ -217,10 +237,33 @@ func TestInitDockerModeFullFlowAndIdempotency(t *testing.T) {
 	if printed["stackDir"] != stackDir || printed["stalwartUrl"] != "https://127.0.0.1:"+tlsPort {
 		t.Fatalf("printed %s", stdout.String())
 	}
-	for _, secret := range []string{"shown-once", opToken, pgPass, "apiKey", "operatorToken", "databaseUrl"} {
+	for _, secret := range []string{"shown-once", opToken, pgPass, "apiKey", "operatorToken", "databaseUrl", connectCode} {
 		if strings.Contains(stdout.String(), secret) {
 			t.Fatalf("json output leaked %q: %s", secret, stdout.String())
 		}
+	}
+	if printed["connectCodeSet"] != true {
+		t.Fatalf("rerun does not say a connect code is set: %s", stdout.String())
+	}
+	if len(codeDSNs) != 2 || codeDSNs[0] != dbURL || codeDSNs[1] != dbURL {
+		t.Fatalf("connect code database %q, want %q twice", codeDSNs, dbURL)
+	}
+	// The code is printed once and written nowhere: not in the config and not in the stack.
+	err = filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(raw), connectCode) {
+			t.Errorf("%s holds the connect code", path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

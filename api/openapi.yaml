@@ -18,6 +18,8 @@ info:
     It names an agent and never an operator. A bearer value with that prefix that is not a key,
     a revoked key, or a key whose agent is suspended is 401. Agent keys need PostgreSQL.
     An access token or a key is 503 when the server cannot read it or whether its agent is suspended.
+    A request without a valid bearer is 401. The detail names POST /v1/register, where an agent with a
+    connect code gets an agent key.
 servers:
   - url: http://127.0.0.1:8787
 security:
@@ -63,10 +65,172 @@ paths:
           description: Invalid client
         "413":
           description: The form is larger than 4 KiB
+  /v1/register:
+    post:
+      operationId: registerAgent
+      summary: Register an agent with the server's connect code. The agent key is shown once.
+      description: |
+        Needs no bearer. The server generates the agent id, agent- and 12 lower-case Crockford base32
+        characters; no request field chooses it, and unknown fields such as name or id are ignored.
+        The new agent holds inbox:create on * and one agent key, may own as many inboxes as the
+        server's inbox limit at registration, and is recorded as agent.register in the audit log.
+        The code is compared case-insensitively; dashes and spaces are ignored, O reads as 0, and I and L read as 1.
+        A wrong code and a code sent while registration is off get the same 401. Each is counted,
+        and the audit log gets at most one connect-code.refused row a minute. There is no lockout.
+        The body is at most 4 KiB.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code:
+                  type: string
+                  description: The connect code, shown as XXXX-XXXX-XXXX-XXXX.
+                label:
+                  type: string
+                  maxLength: 60
+                  description: Display text for the operator. Control characters are removed; more than 60 characters is 400.
+      responses:
+        "201":
+          description: Registered. The response has Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [agent, key, mcpUrl]
+                properties:
+                  agent:
+                    type: string
+                    description: The generated agent id.
+                  key:
+                    type: string
+                    description: An agent key, inbai_ak_ and 43 base64url characters. Shown once.
+                  mcpUrl:
+                    type: string
+                    description: The server's public URL with /mcp.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          description: The server has as many registered agents as its agent limit.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "413":
+          $ref: "#/components/responses/Problem"
+        "503":
+          description: Registration is not available. It needs PostgreSQL and the Stalwart mail backend.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /v1/connect-code:
+    get:
+      operationId: getConnectCode
+      summary: Read whether registration is on, the agent limit, and the counts. The code is not returned.
+      description: Operator only. 503 when registration is not available.
+      responses:
+        "200":
+          description: Connect code state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectCode"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+  /v1/connect-code/rotate:
+    post:
+      operationId: rotateConnectCode
+      summary: Make a new connect code. The code is shown once.
+      description: |
+        Operator only. The earlier code stops registering agents at once; agents that registered with it
+        keep their ids, keys, and inboxes. Whether registration is on does not change. The server keeps
+        only the SHA-256 hash. The response has Cache-Control no-store. The audit log records
+        connect-code.rotate, never the code.
+      responses:
+        "200":
+          description: The new code and the state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectCode"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+  /v1/connect-code/on:
+    post:
+      operationId: connectCodeOn
+      summary: Turn registration on. The audit log records connect-code.on.
+      responses:
+        "200":
+          description: The state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectCode"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+  /v1/connect-code/off:
+    post:
+      operationId: connectCodeOff
+      summary: Turn registration off. The code is kept. The audit log records connect-code.off.
+      responses:
+        "200":
+          description: The state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectCode"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+  /v1/connect-code/limit:
+    put:
+      operationId: setAgentLimit
+      summary: Set how many agents may register. The audit log records connect-code.limit.
+      description: Agents already registered stay when the limit is lower than their number.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [limit]
+              properties:
+                limit:
+                  type: integer
+                  minimum: 0
+                  description: 0 means no limit. The default is 100.
+      responses:
+        "200":
+          description: The state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectCode"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
   /v1/agents:
     post:
       operationId: createAgent
       summary: Create a client credential. The secret is shown once.
+      description: The name operator and names that start with agent- are reserved and are 400.
       requestBody:
         required: true
         content:
@@ -80,7 +244,38 @@ paths:
       responses:
         "201":
           description: Created
+        "400":
+          $ref: "#/components/responses/Problem"
         "403":
+          $ref: "#/components/responses/Problem"
+    get:
+      operationId: listAgents
+      summary: List agents by name, the operator excluded.
+      description: |
+        Operator only. An agent is listed when it has a client credential, an agent key, or a
+        registration. 501 when inbaid runs without PostgreSQL.
+      parameters:
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/PageCursor"
+      responses:
+        "200":
+          description: Agents
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [agents]
+                properties:
+                  agents:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AgentInfo"
+                  next:
+                    type: string
+                    description: Cursor for the next page. Absent on the last page.
+        "403":
+          $ref: "#/components/responses/Problem"
+        "501":
           $ref: "#/components/responses/Problem"
   /v1/grants:
     post:
@@ -1146,6 +1341,53 @@ components:
             key:
               type: string
               description: inbai_ak_ and 43 base64url characters. Shown once; the server keeps only its SHA-256 hash.
+    ConnectCode:
+      type: object
+      required: [codeSet, enabled, agentLimit, agents, refusedCodes]
+      properties:
+        code:
+          type: string
+          description: The new code, XXXX-XXXX-XXXX-XXXX. Present only in the rotate response.
+        codeSet:
+          type: boolean
+          description: True when a code was made.
+        enabled:
+          type: boolean
+          description: True when registration is on.
+        rotatedAt:
+          type: string
+          format: date-time
+          description: When the code was made. Absent when there is none.
+        agentLimit:
+          type: integer
+          minimum: 0
+          description: How many agents may register. 0 means no limit.
+        agents:
+          type: integer
+          description: How many agents registered.
+        refusedCodes:
+          type: integer
+          description: How many registrations were refused for a wrong code or while registration was off.
+    AgentInfo:
+      type: object
+      required: [agent, registered, suspended, inboxesOwned]
+      properties:
+        agent:
+          type: string
+        label:
+          type: string
+          description: The label sent at registration. Absent when there is none.
+        registered:
+          type: boolean
+          description: True when the agent registered with the connect code.
+        createdAt:
+          type: string
+          format: date-time
+          description: When the agent registered. Absent for an agent that did not register.
+        suspended:
+          type: boolean
+        inboxesOwned:
+          type: integer
     CreateInbox:
       type: object
       required: [localPart]
@@ -1200,6 +1442,9 @@ components:
         agent:
           type: string
           description: The agent id. Absent for the operator.
+        label:
+          type: string
+          description: The label the agent sent when it registered. Absent when it has none or did not register.
         operator:
           type: boolean
           description: Present and true for the operator.

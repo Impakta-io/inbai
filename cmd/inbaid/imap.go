@@ -71,6 +71,7 @@ func serveIMAP(addr string, stdout, stderr io.Writer, getenv func(string) string
 	if ephemeral {
 		writef(stderr, "%s\n", ephemeralKeyNotice)
 	}
+	// The IMAP backend creates no inboxes, so registration stays off: POST /v1/register is 503.
 	svc := service.New(backend)
 	if err := applySendLimits(svc, getenv); err != nil {
 		writef(stderr, "send limits: %s\n", err)

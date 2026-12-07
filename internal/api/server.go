@@ -48,6 +48,7 @@ func (s *Server) Handler() http.Handler {
 	public.HandleFunc("GET /readyz", s.ready)
 	public.HandleFunc("GET /metrics", s.metrics)
 	public.HandleFunc("POST /v1/hooks/ingest", s.ingest)
+	public.HandleFunc("POST /v1/register", s.register)
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /mcp", s.mcp)
 	mux.HandleFunc("GET /mcp", s.mcp)
@@ -57,6 +58,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/webhooks", s.createWebhook)
 	mux.HandleFunc("DELETE /v1/webhooks/{id}", s.deleteWebhook)
 	mux.HandleFunc("POST /v1/agents", s.createAgent)
+	mux.HandleFunc("GET /v1/agents", s.listAgents)
+	mux.HandleFunc("GET /v1/connect-code", s.connectCode)
+	mux.HandleFunc("POST /v1/connect-code/rotate", s.rotateConnectCode)
+	mux.HandleFunc("POST /v1/connect-code/on", s.connectCodeOn)
+	mux.HandleFunc("POST /v1/connect-code/off", s.connectCodeOff)
+	mux.HandleFunc("PUT /v1/connect-code/limit", s.setAgentLimit)
 	mux.HandleFunc("POST /v1/agents/{name}/suspend", s.suspendAgent)
 	mux.HandleFunc("POST /v1/agents/{name}/resume", s.resumeAgent)
 	mux.HandleFunc("POST /v1/agents/{name}/keys", s.createAgentKey)
@@ -87,7 +94,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /v1/inboxes/{id}/messages/{messageId}", s.deleteMessage)
 	mux.HandleFunc("POST /v1/inboxes/{id}/messages/{messageId}/reply", s.replyMessage)
 	return s.logged(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/oauth/token" || r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || r.URL.Path == "/metrics" || r.URL.Path == "/v1/hooks/ingest" || strings.HasPrefix(r.URL.Path, "/.well-known/") {
+		if r.URL.Path == "/oauth/token" || r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || r.URL.Path == "/metrics" || r.URL.Path == "/v1/hooks/ingest" || r.URL.Path == "/v1/register" || strings.HasPrefix(r.URL.Path, "/.well-known/") {
 			public.ServeHTTP(w, r)
 			return
 		}
@@ -158,7 +165,8 @@ func (s *Server) writeUnauthorized(w http.ResponseWriter) {
 	if s.Issuer != "" {
 		w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+s.Issuer+`/.well-known/oauth-protected-resource"`)
 	}
-	writeProblem(w, http.StatusUnauthorized, "Unauthorized", "bearer token is missing or rejected")
+	writeProblem(w, http.StatusUnauthorized, "Unauthorized", "bearer token is missing or rejected. "+
+		"An agent with a connect code gets an agent key with POST "+s.issuer()+"/v1/register")
 }
 
 // tokenBodyLimit bounds the /oauth/token form. A client_credentials request is
@@ -958,6 +966,8 @@ var serviceProblems = []struct {
 	{service.ErrUnsupported, http.StatusNotImplemented, "Not implemented"},
 	{service.ErrInProgress, http.StatusConflict, "Request in progress"},
 	{service.ErrKeyReused, http.StatusUnprocessableEntity, "Idempotency-Key reused"},
+	{service.ErrUnauthorized, http.StatusUnauthorized, "Unauthorized"},
+	{service.ErrRegistrationUnavailable, http.StatusServiceUnavailable, "Registration unavailable"},
 }
 
 func writeServiceError(w http.ResponseWriter, err error) {

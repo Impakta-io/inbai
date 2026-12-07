@@ -115,6 +115,25 @@ CREATE TABLE IF NOT EXISTS agent_key (
     workspace_id text NOT NULL DEFAULT 'default'
 );
 CREATE INDEX IF NOT EXISTS agent_key_agent ON agent_key (agent);
+CREATE TABLE IF NOT EXISTS registered_agent (
+    agent text PRIMARY KEY,
+    label text NOT NULL DEFAULT '',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    inbox_limit int NOT NULL,
+    workspace_id text NOT NULL DEFAULT 'default'
+);
+CREATE TABLE IF NOT EXISTS connect_code (
+    id int PRIMARY KEY,
+    code_hash bytea,
+    enabled boolean NOT NULL DEFAULT true,
+    agent_limit int NOT NULL DEFAULT 100,
+    rotated_at timestamptz,
+    failures bigint NOT NULL DEFAULT 0,
+    failure_minute timestamptz,
+    minute_failures int NOT NULL DEFAULT 0,
+    workspace_id text NOT NULL DEFAULT 'default',
+    CONSTRAINT connect_code_singleton CHECK (id = 1)
+);
 CREATE TABLE IF NOT EXISTS audit_event (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     at timestamptz NOT NULL DEFAULT now(),
@@ -200,6 +219,8 @@ var workspaceTables = []string{
 	"agent_credential",
 	"agent_suspension",
 	"agent_key",
+	"registered_agent",
+	"connect_code",
 	"audit_event",
 	"retention_policy",
 	"sender_allowlist",
@@ -823,6 +844,9 @@ func (p *Postgres) Export(ctx context.Context) (Snapshot, error) {
 	if err := readSigningKey(ctx, tx, &snap); err != nil {
 		return Snapshot{}, err
 	}
+	if err := readRegistrations(ctx, tx, &snap); err != nil {
+		return Snapshot{}, err
+	}
 	if err := readQueue(ctx, tx, &snap); err != nil {
 		return Snapshot{}, err
 	}
@@ -895,6 +919,9 @@ func (p *Postgres) Import(ctx context.Context, snap Snapshot) error {
 		return err
 	}
 	if err := writeSigningKey(ctx, tx, snap); err != nil {
+		return err
+	}
+	if err := writeRegistrations(ctx, tx, snap); err != nil {
 		return err
 	}
 	if err := writeQueue(ctx, tx, snap); err != nil {
@@ -1130,12 +1157,13 @@ func writeRetention(ctx context.Context, tx pgx.Tx, snap Snapshot) error {
 }
 
 func writeGrants(ctx context.Context, tx pgx.Tx, snap Snapshot) error {
-	if snap.Grants == nil && snap.Quotas == nil && snap.Idempotency == nil && snap.Jobs == nil && snap.Clients == nil && snap.Suspensions == nil && snap.Keys == nil {
+	if snap.Grants == nil && snap.Quotas == nil && snap.Idempotency == nil && snap.Jobs == nil && snap.Clients == nil && snap.Suspensions == nil && snap.Keys == nil && snap.Registrations == nil {
 		return nil
 	}
-	// agent_key is replaced with the other credentials, so a file written before keys existed
-	// restores no key rather than keeping keys its suspensions know nothing about.
-	if _, err := tx.Exec(ctx, `TRUNCATE access_grant, quota_counter, idempotency, bulk_job, agent_credential, agent_suspension, agent_key`); err != nil {
+	// agent_key and registered_agent are replaced with the other credentials, so a file written
+	// before keys or registrations existed restores none rather than keeping rows its grants and
+	// suspensions know nothing about.
+	if _, err := tx.Exec(ctx, `TRUNCATE access_grant, quota_counter, idempotency, bulk_job, agent_credential, agent_suspension, agent_key, registered_agent`); err != nil {
 		return err
 	}
 	for _, row := range snap.Grants {

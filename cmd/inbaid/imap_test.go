@@ -149,6 +149,29 @@ func TestIMAPPlaintextLoginToARemoteHostStopsStartup(t *testing.T) {
 	}
 }
 
+// The IMAP backend creates no inboxes, so a registered agent could do nothing: registration
+// is unavailable in IMAP mode, with or without a database.
+func TestIMAPModeRefusesRegistration(t *testing.T) {
+	envs := map[string]map[string]string{"no database": {}}
+	if dsn := os.Getenv("INBAI_TEST_DATABASE"); dsn != "" {
+		envs["database"] = map[string]string{"INBAI_DATABASE_URL": dsn}
+	}
+	for name, extra := range envs {
+		t.Run(name, func(t *testing.T) {
+			base := startIMAPServeEnv(t, fakeIMAP(t, new(atomic.Int32)), extra)
+			resp, err := http.Post(base+"/v1/register", "application/json", strings.NewReader(`{"code":"ABCD-EFGH-JKMN-PQRS"}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(body), "Stalwart") {
+				t.Fatalf("register %d %s", resp.StatusCode, body)
+			}
+		})
+	}
+}
+
 // startIMAPServe runs inbaid serve in IMAP mode without a database. The server
 // keeps running until the test binary exits, because serve has no shutdown.
 func startIMAPServe(t *testing.T, imapAddr, retention string) string {

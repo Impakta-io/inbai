@@ -38,6 +38,7 @@ Operator CLI for inbAI, self-hosted email for AI agents.
 | [`inbai message attachment`](#inbai-message-attachment) | Save an attachment to a file |
 | [`inbai agent`](#inbai-agent) | Create agents and manage their permissions |
 | [`inbai agent create`](#inbai-agent-create) | Create an agent and print its secret once |
+| [`inbai agent list`](#inbai-agent-list) | List agents, their labels, state, and inboxes owned |
 | [`inbai agent grant`](#inbai-agent-grant) | Grant an agent one permission on an inbox |
 | [`inbai agent revoke`](#inbai-agent-revoke) | Revoke one permission from an agent |
 | [`inbai agent suspend`](#inbai-agent-suspend) | Stop an agent from getting or using tokens and keys |
@@ -46,6 +47,12 @@ Operator CLI for inbAI, self-hosted email for AI agents.
 | [`inbai agent key create`](#inbai-agent-key-create) | Issue a key for an agent and print it once |
 | [`inbai agent key list`](#inbai-agent-key-list) | List an agent's keys without the keys themselves |
 | [`inbai agent key revoke`](#inbai-agent-key-revoke) | Revoke a key by its id |
+| [`inbai connect-code`](#inbai-connect-code) | Make, replace, and turn off the code agents register with |
+| [`inbai connect-code status`](#inbai-connect-code-status) | Print whether registration is on, the agent limit, and refused codes |
+| [`inbai connect-code rotate`](#inbai-connect-code-rotate) | Make a new connect code and print it once |
+| [`inbai connect-code off`](#inbai-connect-code-off) | Turn registration off |
+| [`inbai connect-code on`](#inbai-connect-code-on) | Turn registration on with the current code |
+| [`inbai connect-code limit`](#inbai-connect-code-limit) | Set how many agents may register |
 | [`inbai login`](#inbai-login) | Check credentials and save them in the config file |
 | [`inbai retention`](#inbai-retention) | Print or set how many days mail is kept |
 | [`inbai retention run`](#inbai-retention-run) | Delete mail older than the retention period now |
@@ -700,6 +707,8 @@ Create an agent and print its secret once.
 inbai agent create <name>
 ```
 
+The name operator and names that start with agent- are refused: agent- is the prefix of the ids the server gives agents that register.
+
 Flags:
 
 ```text
@@ -716,6 +725,36 @@ Examples:
 ```sh
 inbai agent create ada
 inbai agent create --json ada
+```
+
+### inbai agent list
+
+List agents, their labels, state, and inboxes owned.
+
+```text
+inbai agent list [--limit n] [--cursor token] [--config path] [--json]
+```
+
+The list holds every agent a client credential, an agent key, or a registration names. CREATED and LABEL are set for an agent that registered with the connect code. The label is text the agent chose; a label with characters that do not print is shown quoted. A line that starts with next is the cursor for the next page. The list needs PostgreSQL.
+
+Flags:
+
+```text
+  -config string
+    	config file
+  -cursor string
+    	cursor from the previous page
+  -json
+    	print JSON
+  -limit int
+    	page size, from 1 to 100
+```
+
+Examples:
+
+```sh
+inbai agent list
+inbai agent list --json
 ```
 
 ### inbai agent grant
@@ -910,6 +949,140 @@ Examples:
 
 ```sh
 inbai agent key revoke <key-id>
+```
+
+### inbai connect-code
+
+Make, replace, and turn off the code agents register with.
+
+An agent that presents the connect code at POST /v1/register gets a new agent id, inbox:create on \*, and an agent key. The server stores only a hash of the code, so a code is shown once, by the command that makes it. A wrong code is refused and counted; the audit log records at most one refused code a minute. Registration needs PostgreSQL and the Stalwart mail backend.
+
+Run `inbai help connect-code <command>` for one of its subcommands.
+
+### inbai connect-code status
+
+Print whether registration is on, the agent limit, and refused codes.
+
+```text
+inbai connect-code status [--config path] [--json]
+```
+
+The code itself is not stored and is not printed.
+
+Flags:
+
+```text
+  -config string
+    	config file
+  -json
+    	print JSON
+```
+
+Examples:
+
+```sh
+inbai connect-code status
+```
+
+### inbai connect-code rotate
+
+Make a new connect code and print it once.
+
+```text
+inbai connect-code rotate [--config path] [--json]
+```
+
+The earlier code stops working at once. Agents that registered with it keep working. Registration stays on or off as it was.
+
+Flags:
+
+```text
+  -config string
+    	config file
+  -json
+    	print JSON
+```
+
+Examples:
+
+```sh
+inbai connect-code rotate
+```
+
+### inbai connect-code off
+
+Turn registration off.
+
+```text
+inbai connect-code off [--config path] [--json]
+```
+
+Every code is refused, the right one included. Agents that registered keep working.
+
+Flags:
+
+```text
+  -config string
+    	config file
+  -json
+    	print JSON
+```
+
+Examples:
+
+```sh
+inbai connect-code off
+```
+
+### inbai connect-code on
+
+Turn registration on with the current code.
+
+```text
+inbai connect-code on [--config path] [--json]
+```
+
+Flags:
+
+```text
+  -config string
+    	config file
+  -json
+    	print JSON
+```
+
+Examples:
+
+```sh
+inbai connect-code on
+```
+
+### inbai connect-code limit
+
+Set how many agents may register.
+
+```text
+inbai connect-code limit [--config path] [--json] <n>
+```
+
+The default is 100. 0 is no limit. A limit below the number already registered stops new registrations and removes no agent.
+
+Flags:
+
+```text
+  -config string
+    	config file
+  -json
+    	print JSON
+```
+
+Flags go before arguments. Flag parsing stops at the first argument.
+
+Examples:
+
+```sh
+inbai connect-code limit 25
+inbai connect-code limit 0
 ```
 
 ### inbai login

@@ -29,6 +29,8 @@ Docker's pull progress goes to standard error. The pull has 30 minutes. After it
 
 Running init again reuses the domain, the roles, the accounts, the PostgreSQL password, the operator password, the operator token, and the retention period already saved on disk. It also brings the Stalwart side up to date: a role missing a permission inbAI needs gets it (permissions added by hand are kept), and Stalwart is set to write its own `Authentication-Results` header on every message it accepts. A config without an operator password gets a new one, and Docker mode sets it on `operator@<domain>`.
 
+After writing `config.json`, init makes the server's first [connect code](agents.md#connect-code) when it can reach the inbAI database, as it can in Docker mode. It prints the code once, with the URL agents register at, and writes it to no file and no log. `--json` returns it as `connectCode`. A rerun keeps the code and says one is set (`connectCodeSet` in JSON). When init has no database URL or cannot reach the database, it prints why and the command to run once `inbaid` is up, `inbai connect-code rotate` (`connectCodeNext` in JSON).
+
 In Docker mode, a rerun also checks the saved API key against Stalwart. If Stalwart answers 401 or 403, as it does after `docker compose down -v`, init issues a new key and saves it. If the check fails any other way, init keeps the key and says so.
 
 ## login
@@ -114,9 +116,15 @@ Delivery to another server still depends on the DNS records from `domain add` an
 
 `inbai agent key create ada` issues an agent key for a client that cannot exchange a secret and prints it once. `--label` adds display text. `inbai agent key list ada` prints each key's id, creation time, last use, state, and label, never the key. `inbai agent key revoke <key-id>` revokes one key; the next request with it is refused. An agent holds at most ten keys that are not revoked. The key commands need `inbaid` to have a database and use the operator token. The REST equivalents, and how to hand the credential to an agent without giving it the operator token, are in [Agent credentials](agents.md).
 
+`inbai agent list` prints each agent's id, registration time, state, number of owned inboxes, and label, one per line. It lists agents with a client credential, a key, or a registration, and leaves out the operator. A label or id with a control character is printed quoted and escaped. `--limit` and `--cursor` page the list, and a line that starts with `next` is the cursor to pass back. It needs `inbaid` to have a database. `inbai agent create` refuses the names `operator` and those that start with `agent-`, which registration uses.
+
+## connect-code
+
+`inbai connect-code rotate` makes a new connect code and prints it once. The earlier code stops working, and agents that registered with it keep working. `inbai connect-code off` refuses every code until `inbai connect-code on`. `inbai connect-code limit <n>` sets how many agents may register; `0` means no limit, and the default is 100. `inbai connect-code status` prints whether registration is on, when the code was made, the number of registered agents and the limit, and how many codes were refused. It never prints a code. `--json` prints the API response. Every connect-code command uses the operator token and needs `inbaid` to run with PostgreSQL and the Stalwart backend. What a code does is in [Agent credentials](agents.md#connect-code).
+
 ## audit
 
-`inbai audit` prints actions that created an agent, issued or revoked an agent key, granted or revoked a permission, suspended or resumed an agent, created or deleted an inbox, set a sender allowlist or a storage quota, or changed or ran retention. `--after` asks for rows after an id. `--limit` sets the page size. A line that starts with `next` is the id to pass back. `--json` prints the API response. The command uses the operator token. A secret is not written in the log.
+`inbai audit` prints actions that created or registered an agent, issued or revoked an agent key, changed the connect code or refused one, granted or revoked a permission, suspended or resumed an agent, created or deleted an inbox, set a sender allowlist or a storage quota, or changed or ran retention. `--after` asks for rows after an id. `--limit` sets the page size. A line that starts with `next` is the id to pass back. `--json` prints the API response. The command uses the operator token. A secret is not written in the log. An actor or target with a control character is printed quoted and escaped.
 
 ## retention
 

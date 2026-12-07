@@ -48,7 +48,7 @@ func auditCmd(args []string, stdout, stderr io.Writer, getenv func(string) strin
 		writef(stdout, "No audit events.\n")
 	}
 	for _, row := range rows {
-		writef(stdout, "%d\t%s\t%s\t%s\n", row.ID, row.Action, row.Actor, row.Target)
+		writef(stdout, "%d\t%s\t%s\t%s\n", row.ID, row.Action, printable(row.Actor), printable(row.Target))
 	}
 	if next != 0 {
 		writef(stdout, "next %s\n", strconv.FormatInt(next, 10))
