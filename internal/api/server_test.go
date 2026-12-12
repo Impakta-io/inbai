@@ -159,6 +159,56 @@ func TestMCPPost(t *testing.T) {
 	}
 }
 
+// TestMCPOriginIsCheckedBeforeAuthentication covers the Origin rule on /mcp end to end:
+// a refused Origin is 403 even without a token, so a browser page gets no 401 metadata.
+func TestMCPOriginIsCheckedBeforeAuthentication(t *testing.T) {
+	const initialize = `{"jsonrpc":"2.0","id":1,"method":"initialize"}`
+	send := func(issuer, token, origin, host string) *httptest.ResponseRecorder {
+		handler := (&Server{Service: service.New(&fakeMail{}), Token: "operator-token", Issuer: issuer}).Handler()
+		req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(initialize))
+		if host != "" {
+			req.Host = host
+		}
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+	const public = "https://inbai.example.com"
+	for _, tc := range []struct {
+		name, issuer, token, origin, host string
+		want                              int
+	}{
+		{"no origin", public, "operator-token", "", "", http.StatusOK},
+		{"public origin", public, "operator-token", public, "", http.StatusOK},
+		{"loopback origin", public, "operator-token", "http://[::1]:6274", "", http.StatusOK},
+		{"no origin without a token", public, "", "", "", http.StatusUnauthorized},
+		{"foreign origin without a token", public, "", "https://evil.example", "", http.StatusForbidden},
+		{"foreign origin with a token", public, "operator-token", "https://evil.example", "", http.StatusForbidden},
+		{"null origin", public, "operator-token", "null", "", http.StatusForbidden},
+		{"rebinding", public, "operator-token", "http://evil.example:8787", "evil.example:8787", http.StatusForbidden},
+		{"no public url, loopback", "", "operator-token", "http://localhost:8787", "", http.StatusOK},
+		{"no public url, other", "", "operator-token", public, "", http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := send(tc.issuer, tc.token, tc.origin, tc.host)
+			if rec.Code != tc.want {
+				t.Fatalf("status %d, want %d: %s", rec.Code, tc.want, rec.Body.String())
+			}
+			if rec.Code == http.StatusForbidden {
+				if rec.Header().Get("WWW-Authenticate") != "" || rec.Header().Get("Content-Type") != "application/problem+json" {
+					t.Fatalf("403 headers %v", rec.Header())
+				}
+			}
+		})
+	}
+}
+
 func TestListPagesWithACursor(t *testing.T) {
 	mail := &fakeMail{messages: []mailbackend.Message{{ID: "a", Subject: "one"}, {ID: "b", Subject: "two"}}}
 	srv := httptest.NewServer((&Server{

@@ -70,6 +70,10 @@ The stack that `inbai init` writes sets `restart: unless-stopped`, so Docker sta
 
 An exported `INBAI_OPERATOR_TOKEN` comes before `operatorToken` in `config.json`, for `inbai` and for `inbaid serve`. When the two processes see different values, every call is `401`. Unset the variable in both shells to use the stored token, or export the same value in both.
 
+## `/mcp` answers 403 Forbidden
+
+`inbaid` checks the `Origin` header on `/mcp`, as MCP requires against DNS rebinding. A request with an `Origin` that is neither the origin of the public URL (`publicUrl` or `INBAI_PUBLIC_URL`) nor a loopback origin (`localhost`, `127.0.0.1`, or `[::1]`, any port) is `403` before its token is read. A request without `Origin` is not affected. A browser-based MCP client sends `Origin`: open it on `localhost`, or reach `inbaid` through the public URL. When neither is set, the public URL is `http://` followed by the listen address. See [MCP](../agents/mcp.md).
+
 ## Requests fail with 401 after `docker compose down -v`
 
 The service API key in `config.json` belonged to the deleted Stalwart database. Run `inbai init` again with the same domain. It sees that Stalwart refuses the key, issues a new one, and saves it. Then restart `inbaid`.

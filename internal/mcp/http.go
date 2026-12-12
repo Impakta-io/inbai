@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -44,6 +45,64 @@ func ServeHTTP(w http.ResponseWriter, r *http.Request, box Box) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(resp)
+}
+
+// AllowOrigin reports whether a Streamable HTTP request may be served, given its Origin
+// header. Every revision this server speaks requires the check, against DNS rebinding.
+// A request without Origin is allowed: the CLI, server-side agents, and hosted MCP clients
+// send none. One Origin is allowed when it is the origin of publicURL, or when its host is
+// localhost, 127.0.0.1, or [::1] on any port. Anything else, including "null", is refused.
+// The Host header is not consulted: in a rebinding attack it carries the attacker's name too.
+func AllowOrigin(r *http.Request, publicURL string) bool {
+	values := r.Header.Values("Origin")
+	if len(values) == 0 {
+		return true
+	}
+	if len(values) != 1 {
+		return false
+	}
+	u, err := url.Parse(values[0])
+	if err != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return false
+	}
+	got, ok := originOf(u)
+	if !ok {
+		return false
+	}
+	switch got.host {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	}
+	public, err := url.Parse(publicURL)
+	if err != nil {
+		return false
+	}
+	want, ok := originOf(public)
+	return ok && got == want
+}
+
+type origin struct{ scheme, host, port string }
+
+// originOf is the scheme, host, and port of an http or https URL, with the scheme and host
+// in lower case and the default port filled in.
+func originOf(u *url.URL) (origin, bool) {
+	o := origin{scheme: strings.ToLower(u.Scheme), host: strings.ToLower(u.Hostname()), port: u.Port()}
+	if u.Opaque != "" || u.User != nil || o.host == "" {
+		return origin{}, false
+	}
+	switch o.scheme {
+	case "http":
+		if o.port == "" {
+			o.port = "80"
+		}
+	case "https":
+		if o.port == "" {
+			o.port = "443"
+		}
+	default:
+		return origin{}, false
+	}
+	return o, true
 }
 
 func isInitialize(raw []byte) bool {
