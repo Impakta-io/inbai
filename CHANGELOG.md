@@ -24,6 +24,9 @@ Changes since `v0.1.0-alpha.5`. Read the **Upgrade** lines under Changed before 
 - **Upgrade:** `inbai init --public` checks first that the SMTP port, 80, and 443 are free, and stops before it writes anything when one is taken. A rerun on a host that is already a public install skips the check. `--skip-preflight` turns it off (#123).
 - **Upgrade:** The hand-run Compose stack in `deploy/compose` binds Stalwart's HTTPS to `127.0.0.1:8443` (`HTTPS_BIND`). Before, it published port 443 on every interface, which exposed Stalwart's own JMAP and management API. After `docker compose up -d`, change `stalwartUrl` in `config.json` from `https://127.0.0.1` to `https://127.0.0.1:8443`, or `inbai domain` and `inbai doctor` no longer reach Stalwart. Anything Stalwart served on public port 443 is no longer reachable from outside. The steps are in the [Compose stack README](deploy/compose/README.md) (#134).
 - **Upgrade:** `/mcp` checks the `Origin` header before the token, as MCP requires against DNS rebinding. A request with an `Origin` that is neither the origin of the public URL nor a loopback origin (`localhost`, `127.0.0.1`, or `[::1]`, any port) is `403`. A request without `Origin` is served as before, which covers the CLI, server-side agents, and hosted clients (#130).
+- **Upgrade:** On a host that is a public install, `inbai init` without `--public` refuses before it changes anything, with exit code 2. Before, it silently switched the host back to a local trial: SMTP returned to loopback and outside mail stopped. Give `--public` to keep the host public, or the new `--local` to switch it back. `--local` removes Caddy and clears the `publicUrl` that `--public` wrote; a `publicUrl` set by hand and the `inbaid` service stay. A local install with a `publicUrl` set by hand no longer counts as a public install, so `init --public` checks the ports on it (#136).
+- **Upgrade:** In external mode, `inbai init` refuses `--public`, `--stack-dir`, `--pg-port`, `--https-port`, `--smtp-port`, and `--recovery-port` with exit code 2. Before, it ignored them, so `--public` with `INBAI_RECOVERY_PASSWORD` left in the shell set up no Caddy, no public URL, and no service, without a word. In external mode the first line on standard error says what selected it. `--hostname` must be a DNS host name and is lowercased (#138).
+- **Upgrade:** `inbai init --public` and `inbai service install` follow the stored `apiUrl`. When it is an `http` URL on a loopback host with a port, Caddy proxies to that address and the service starts `inbaid serve --addr` with it. Before, both used `127.0.0.1:8787` whatever the URL said. An install whose `apiUrl` names another loopback port gets the new address the next time either command runs (#137).
 - The `401` detail on `/v1/*` and `/mcp` names `POST <public URL>/v1/register` (#115).
 - A backup also holds agent registrations, the connect code hash, agent key hashes, registered OAuth clients, and connections. It never holds an authorization code, a refresh token, or a reconnect code, so after a restore every client that signed in through the browser signs in again (#114, #115, #119, #120).
 - `inbai mcp serve` returns the same message fields as `/mcp`: `from`, `replyTo`, `receivedAt`, `messageId`, `inReplyTo`, `references`, the attachment `blobId`, and `authentication` and `senderAllowed`, which an agent uses to judge untrusted mail. An agent on stdio no longer sees an empty `authentication` object (#112).
@@ -35,6 +38,12 @@ Changes since `v0.1.0-alpha.5`. Read the **Upgrade** lines under Changed before 
 - A rerun of `inbai init` without `--public` stops and removes the Caddy container that an earlier `--public` run started. Before, it kept ports 80 and 443 and kept serving the API host. The certificate volume and the `Caddyfile` are kept (#133).
 - The hand-run Compose stack in `deploy/compose` has an optional `caddy` service (`docker compose --profile public up -d` with `API_HOST` set) that serves the API over HTTPS with the same route list as `inbai init --public`, and it passes `INBAI_PUBLIC_URL` to `inbaid`, so sign-in by URL works there (#134).
 - MCP `initialize` reports the build version in `serverInfo.version`. Before, it was always `0.0.0-dev` (#131).
+- A rerun of `inbai init --public` that changes the Caddyfile, for another API host or API URL, restarts Caddy. Before, the running Caddy kept the old file (#137).
+- The port check of `inbai init --public` looks at every address of the host, IPv4 and IPv6, and names the address that answered. Before, it dialled `127.0.0.1` only and missed a listener bound to one other address (#139).
+- In IMAP mode a message's text is at most 1 MiB and `textTruncated` marks a cut body, as on Stalwart. Before, the IMAP backend returned the whole body (#140).
+- `inbaid serve` without a config file names the file it looked for and says to run `inbai init`. Before, it said `INBAI_OPERATOR_TOKEN is required` (#141).
+- The `reply_message` tool declares its optional `subject` argument (#142).
+- `inbai init` prints the stack's path as it is in the commands it suggests. Before, backslashes were doubled on Windows (#143).
 
 ### Added
 
@@ -56,6 +65,7 @@ Changes since `v0.1.0-alpha.5`. Read the **Upgrade** lines under Changed before 
 - Decision records 0012 to 0015 are accepted. They describe connect codes, agent keys, authorization code sign-in, and inbox ownership (#108).
 - The setup guides show the connect code and how to connect a first agent, by URL from an app or with one request (#121, #127).
 - Documentation corrections for the operator, agent, and contributor guides (#110, #111).
+- Decision records 0005 and 0006 carry a dated note on what `inbaid` holds in the process without a database. The MCP guide says the paging cursor is opaque, and the public host guide says systemd restarts `inbaid` until PostgreSQL answers (#144, #145, #146).
 
 ## v0.1.0-alpha.5 (2026-11-24)
 
