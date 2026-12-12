@@ -89,6 +89,11 @@ type Outbound struct {
 	Attachments []File
 }
 
+// MaxTextBytes is the most bytes of a message's text a backend returns. A
+// longer body is cut to at most this many bytes, never inside a UTF-8
+// sequence, and the message has TextTruncated set.
+const MaxTextBytes = 1 << 20
+
 // Message is one message stored for an inbox.
 type Message struct {
 	ID             string         `json:"id"`
