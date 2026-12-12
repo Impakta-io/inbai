@@ -14,6 +14,7 @@ import (
 
 	"github.com/Impakta-io/inbai/internal/mailbackend"
 	"github.com/Impakta-io/inbai/internal/service"
+	"github.com/Impakta-io/inbai/internal/version"
 )
 
 // ProtocolVersions are the Model Context Protocol revisions this server speaks, newest first.
@@ -154,7 +155,7 @@ func dispatchOne(ctx context.Context, raw []byte, box Box) ([]byte, bool) {
 		return respond(req.ID, map[string]any{
 			"protocolVersion": negotiate(req.Params),
 			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]any{"name": "inbai", "version": "0.0.0-dev"},
+			"serverInfo":      map[string]any{"name": "inbai", "version": version.Version},
 			"instructions":    Instructions,
 		}, nil), true
 	case "tools/list":
