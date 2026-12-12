@@ -162,6 +162,36 @@ func TestMCPStdioListMessagesPassesTheCursorAndReturnsNext(t *testing.T) {
 	}
 }
 
+func TestMCPStdioListInboxesPassesTheRESTCursorBack(t *testing.T) {
+	var cursors []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cursors = append(cursors, r.URL.Query().Get("cursor"))
+		if r.URL.Query().Get("cursor") == "" {
+			_, _ = w.Write([]byte(`{"inboxes":[{"id":"a1","address":"a@x.test"}],"next":"YTE"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"inboxes":[{"id":"a2","address":"b@x.test"}]}`))
+	}))
+	defer srv.Close()
+	box := apiBox{client: apiClient{base: srv.URL, token: "t"}}
+	call := func(args string) string {
+		raw := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_inboxes","arguments":{` + args + `}}}`
+		got, _ := mcp.Dispatch(context.Background(), []byte(raw), box)
+		return string(got)
+	}
+	first := call(``)
+	if !strings.Contains(first, `a@x.test`) || !strings.Contains(first, `next\":\"YTE\"`) {
+		t.Fatalf("first %s", first)
+	}
+	second := call(`"cursor":"YTE"`)
+	if !strings.Contains(second, `b@x.test`) || !strings.Contains(second, `next\":\"\"`) {
+		t.Fatalf("second %s", second)
+	}
+	if strings.Join(cursors, "|") != "|YTE" {
+		t.Fatalf("cursors %q", cursors)
+	}
+}
+
 // directBox answers Get from memory, as the HTTP /mcp transport does with the service layer's message.
 type directBox struct {
 	apiBox
