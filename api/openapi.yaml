@@ -1058,8 +1058,9 @@ paths:
       operationId: shareInbox
       summary: Grant read, send, reply, or delete on an inbox the caller owns to another agent.
       description: >-
-        The operator or the agent that holds owner on this inbox may share it. owner, manage, inbox:create, and inbox:provision
-        cannot be shared, and the agent cannot be the caller. The audit log records inbox.share.
+        The operator or the agent that holds owner on this inbox may share it. An owner shares only a permission it holds
+        itself on this inbox. owner, manage, inbox:create, and inbox:provision cannot be shared, and the agent cannot be the
+        caller. The audit log records inbox.share.
       requestBody:
         required: true
         content:
@@ -1082,7 +1083,7 @@ paths:
           $ref: "#/components/responses/Problem"
         "403":
           $ref: "#/components/responses/Problem"
-          description: The caller does not own this inbox, or the permission is one an owner cannot share.
+          description: The caller does not own this inbox, does not hold the permission itself, or the permission is one an owner cannot share.
         "404":
           $ref: "#/components/responses/Problem"
           description: No credential names the agent.

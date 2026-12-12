@@ -13,7 +13,8 @@ import (
 // ErrLimit is returned by CreateOwned when the agent already owns as many inboxes as its limit.
 var ErrLimit = errors.New("owned inbox limit reached")
 
-// ErrNotHeld is returned by ShareGrant when the sharing agent does not hold the owner permission.
+// ErrNotHeld is returned by ShareGrant when the sharing agent does not hold the owner permission
+// or the permission it shares.
 var ErrNotHeld = errors.New("grant not held")
 
 // Ownership is the set of grants that make an agent the owner of a new inbox.
@@ -93,9 +94,9 @@ WHERE kind = $1 AND key = $2 AND state = 'in_progress' AND payload = $3`, own.Ki
 	return !held, nil
 }
 
-// ShareGrant records one grant for agent on inbox while owner still holds ownerPerm on that
-// inbox, checked inside the transaction. An empty owner skips that check. ErrNotHeld means
-// owner does not hold it. A repeat is the same grant.
+// ShareGrant records one grant for agent on inbox while owner still holds both ownerPerm and
+// perm on that inbox, checked inside the transaction. An empty owner skips that check.
+// ErrNotHeld means owner does not hold one of them. A repeat is the same grant.
 func (p *Postgres) ShareGrant(ctx context.Context, owner, ownerPerm, agent, inbox, perm string) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -108,8 +109,9 @@ func (p *Postgres) ShareGrant(ctx context.Context, owner, ownerPerm, agent, inbo
 	if owner != "" {
 		var held bool
 		if err := tx.QueryRow(ctx, `
-SELECT EXISTS(SELECT 1 FROM access_grant WHERE agent = $1 AND inbox = $2 AND permission = $3)`,
-			owner, inbox, ownerPerm).Scan(&held); err != nil {
+SELECT EXISTS(SELECT 1 FROM access_grant WHERE agent = $1 AND inbox = $2 AND permission = $3)
+   AND EXISTS(SELECT 1 FROM access_grant WHERE agent = $1 AND inbox = $2 AND permission = $4)`,
+			owner, inbox, ownerPerm, perm).Scan(&held); err != nil {
 			return err
 		}
 		if !held {

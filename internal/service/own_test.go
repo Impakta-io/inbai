@@ -659,6 +659,61 @@ func TestOnlyTheOwnerOrOperatorUnshares(t *testing.T) {
 	})
 }
 
+func TestOwnerSharesOnlyWhatItHolds(t *testing.T) {
+	ownBackends(t, func(t *testing.T, env ownEnv) {
+		ctx := context.Background()
+		ada, bob, carol := env.agent("ada"), env.agent("bob"), env.agent("carol")
+		env.grant(t, ada, "*", PermCreate)
+
+		// An owner without send and reply cannot hand them to another agent.
+		env.svc.SetOwnerSends(false)
+		quiet := env.create(t, ada, "ada-quiet")
+		for _, perm := range []Permission{PermSend, PermReply} {
+			if err := env.svc.Share(ctx, ada, env.ids, quiet, bob.Agent, perm); !errors.Is(err, ErrForbidden) {
+				t.Fatalf("share %s without holding it err %v", perm, err)
+			}
+		}
+		actions := sharedActions(env.svc, bob, quiet)
+		for _, perm := range []Permission{PermSend, PermReply} {
+			if !errors.Is(actions[perm], ErrForbidden) {
+				t.Fatalf("bob %s after a refused share err %v", perm, actions[perm])
+			}
+		}
+		if n := env.audits(t, "inbox.share", ada.Agent, bob.Agent+" "+quiet); n != 0 {
+			t.Fatalf("a refused share wrote %d inbox.share rows", n)
+		}
+		// What it holds it still shares.
+		if err := env.svc.Share(ctx, ada, env.ids, quiet, bob.Agent, PermRead); err != nil {
+			t.Fatalf("share read: %v", err)
+		}
+		// It can still take back a send share it could not give.
+		env.grant(t, bob, quiet, PermSend)
+		if err := env.svc.Unshare(ctx, ada, quiet, bob.Agent, PermSend); err != nil {
+			t.Fatalf("unshare of send it does not hold: %v", err)
+		}
+		if ok, _ := env.svc.allowed(ctx, bob, quiet, PermSend); ok {
+			t.Fatal("unshare left send")
+		}
+		// The operator shares what an owner may not.
+		if err := env.svc.Share(ctx, operator, env.ids, quiet, carol.Agent, PermSend); err != nil {
+			t.Fatalf("operator share: %v", err)
+		}
+
+		// The same holds for a grant the operator revoked from an owner by hand.
+		env.svc.SetOwnerSends(true)
+		box := env.create(t, ada, "ada-box")
+		if err := env.svc.Revoke(operator, ada.Agent, box, PermSend); err != nil {
+			t.Fatal(err)
+		}
+		if err := env.svc.Share(ctx, ada, env.ids, box, bob.Agent, PermSend); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("share of a revoked send err %v", err)
+		}
+		if err := env.svc.Share(ctx, ada, env.ids, box, bob.Agent, PermReply); err != nil {
+			t.Fatalf("share of reply it holds: %v", err)
+		}
+	})
+}
+
 func TestOwnerDeleteRemovesEveryGrant(t *testing.T) {
 	ownBackends(t, func(t *testing.T, env ownEnv) {
 		ctx := context.Background()

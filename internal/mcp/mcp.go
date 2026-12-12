@@ -562,7 +562,7 @@ func toolDefs() []map[string]any {
 			"idempotencyKey": map[string]any{"type": "string", "description": "Optional. A unique string for this create. Reuse it only to retry the same call."},
 		})),
 		destructive(tool("delete_inbox", "Delete an inbox you own, with its messages and every grant on it, including shares. Cannot be undone.", []string{"inbox"}, map[string]any{"inbox": inbox})),
-		destructive(tool("share_inbox", "Give another agent a permission on an inbox you own. You may share read, send, reply, or delete, never owner or manage.", []string{"inbox", "agent", "permission"}, map[string]any{"inbox": inbox, "agent": agent, "permission": permission})),
+		destructive(tool("share_inbox", "Give another agent a permission on an inbox you own. You may share read, send, reply, or delete if you hold it yourself, never owner or manage.", []string{"inbox", "agent", "permission"}, map[string]any{"inbox": inbox, "agent": agent, "permission": permission})),
 		destructive(tool("unshare_inbox", "Take back a permission you shared on an inbox you own.", []string{"inbox", "agent", "permission"}, map[string]any{"inbox": inbox, "agent": agent, "permission": permission})),
 		readOnly(tool("get_allowlist", "Read the sender allowlist of an inbox. set is false when it has none.", []string{"inbox"}, map[string]any{"inbox": inbox})),
 		destructive(tool("set_allowlist", "Replace the sender allowlist of an inbox. Each sender is an address or a domain, at most 100. An empty array removes the list. Needs manage.", []string{"inbox", "senders"}, map[string]any{
