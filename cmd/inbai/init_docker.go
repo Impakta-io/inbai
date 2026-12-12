@@ -151,6 +151,7 @@ func initDockerStack(ctx context.Context, opts dockerInitOptions) (dockerInitRes
 	}
 
 	caddy := ""
+	restartCaddy := false
 	services := "PostgreSQL and Stalwart"
 	if opts.Public {
 		upstream, note := caddyUpstream(opts.Existing.APIURL)
@@ -158,6 +159,11 @@ func initDockerStack(ctx context.Context, opts dockerInitOptions) (dockerInitRes
 			progress(opts.Progress, "%s\n", note)
 		}
 		caddy = caddyfileFor(opts.APIHost, upstream)
+		// Compose does not recreate Caddy when only the bind-mounted file
+		// changed, so a rerun that rewrites it restarts Caddy at the end.
+		if prev, err := os.ReadFile(filepath.Join(opts.StackDir, "Caddyfile")); err == nil {
+			restartCaddy = string(prev) != caddy
+		}
 		services = "PostgreSQL, Stalwart, and Caddy"
 	}
 	if err := writeStackFiles(opts.StackDir, stackEnv(project, pgPassword, opts), caddy); err != nil {
@@ -228,6 +234,10 @@ func initDockerStack(ctx context.Context, opts dockerInitOptions) (dockerInitRes
 		default:
 			progress(opts.Progress, "Could not check the stored API key, so it is kept: %v\n", err)
 		}
+	}
+
+	if restartCaddy {
+		restartCaddyService(ctx, opts.StackDir, opts.Progress)
 	}
 
 	return dockerInitResult{
@@ -508,6 +518,15 @@ func caddyfileFor(apiHost, upstream string) string {
 	}
 }
 `
+}
+
+// restartCaddyService restarts Caddy so it reads a rewritten Caddyfile. A
+// failure is a warning: the stack is up, and the operator can run the command.
+func restartCaddyService(ctx context.Context, dir string, w io.Writer) {
+	progress(w, "Restarting Caddy to read the new Caddyfile...\n")
+	if out, err := runCompose(ctx, dir, nil, nil, "-f", "compose.yaml", "restart", "caddy"); err != nil {
+		progress(w, "Warning: Caddy was not restarted (%v: %s). It still serves the old Caddyfile. Run: cd \"%s\" && docker compose -f compose.yaml restart caddy\n", err, trimTail(string(out), 500), dir)
+	}
 }
 
 // validHostName reports whether name is a DNS host name with at least two

@@ -5,11 +5,15 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -289,4 +293,94 @@ func TestInitPublicCaddyFollowsAPIURL(t *testing.T) {
 			t.Errorf("%s: note %v, stderr %q", tc.apiURL, got, stderr.String())
 		}
 	}
+}
+
+// publicRerun runs init --public against a stack dir that holds prev as its
+// Caddyfile (none when prev is empty) and returns the Compose calls, stderr,
+// and the exit code. fail makes a restart call fail.
+func publicRerun(t *testing.T, prev string, fail bool, extra ...string) ([]composeCall, string, int) {
+	t.Helper()
+	recovery := fakeRecovery(t, &recoveryState{keySecret: "shown-once"})
+	https := fakeHTTPS(t, func(string) int { return http.StatusOK }, nil)
+	calls := fakeCompose(t, "")
+	if fail {
+		inner := runCompose
+		runCompose = func(ctx context.Context, dir string, env []string, out io.Writer, args ...string) ([]byte, error) {
+			if slices.Contains(args, "restart") {
+				_, _ = inner(ctx, dir, env, out, args...)
+				return []byte("no such service"), errors.New("exit status 1")
+			}
+			return inner(ctx, dir, env, out, args...)
+		}
+	}
+	dir := t.TempDir()
+	if prev != "" {
+		if err := os.MkdirAll(filepath.Join(dir, "stack"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "stack", "Caddyfile"), []byte(prev), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	args := dockerInitArgs(filepath.Join(dir, "config.json"), recovery, https, append([]string{"--public"}, extra...)...)
+	var stdout, stderr bytes.Buffer
+	code := run(args, &stdout, &stderr, noEnv)
+	return *calls, stderr.String(), code
+}
+
+func restartCalls(calls []composeCall) (n, last int) {
+	for i, c := range calls {
+		if slices.Contains(c.args, "restart") {
+			n++
+			last = i
+		}
+	}
+	return n, last
+}
+
+func TestInitPublicRestartsCaddyOnlyWhenTheCaddyfileChanges(t *testing.T) {
+	same := caddyfileFor("api.example.com", "127.0.0.1:8787")
+	t.Run("first run", func(t *testing.T) {
+		calls, errOut, code := publicRerun(t, "", false)
+		if n, _ := restartCalls(calls); code != 0 || n != 0 || strings.Contains(errOut, "Restarting Caddy") {
+			t.Fatalf("code %d restarts %d stderr %s", code, n, errOut)
+		}
+	})
+	t.Run("unchanged", func(t *testing.T) {
+		calls, _, code := publicRerun(t, same, false)
+		if n, _ := restartCalls(calls); code != 0 || n != 0 {
+			t.Fatalf("code %d restarts %d", code, n)
+		}
+	})
+	for name, extra := range map[string][]string{
+		"changed upstream": {"--api-url", "http://127.0.0.1:9100"},
+		"changed api host": {"--api-host", "mcp.example.com"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls, errOut, code := publicRerun(t, same, false, extra...)
+			n, last := restartCalls(calls)
+			if code != 0 || n != 1 || last != len(calls)-1 {
+				t.Fatalf("code %d restarts %d at %d of %d calls", code, n, last, len(calls))
+			}
+			got := strings.Join(calls[last].args, " ")
+			if got != "-f compose.yaml restart caddy" || calls[last].dir == "" {
+				t.Fatalf("restart call %q in %q", got, calls[last].dir)
+			}
+			if !strings.Contains(errOut, "Restarting Caddy to read the new Caddyfile...") {
+				t.Fatalf("stderr %s", errOut)
+			}
+			for i := 0; i < last; i++ {
+				if slices.Contains(calls[i].args, "up") {
+					return
+				}
+			}
+			t.Fatal("no up call before the restart")
+		})
+	}
+	t.Run("restart fails", func(t *testing.T) {
+		_, errOut, code := publicRerun(t, same, true, "--api-url", "http://127.0.0.1:9100")
+		if code != 0 || !strings.Contains(errOut, "Warning: Caddy was not restarted") || !strings.Contains(errOut, "docker compose -f compose.yaml restart caddy") {
+			t.Fatalf("code %d stderr %s", code, errOut)
+		}
+	})
 }
