@@ -2,9 +2,9 @@ Status: current
 
 # Compose stack
 
-This Compose file runs PostgreSQL 16, Stalwart, and `inbaid` in Docker, all three. Use it when you want `inbaid` in a container too.
+This Compose file runs PostgreSQL 16, Stalwart, and `inbaid` in Docker, all three, and Caddy as a fourth service when you ask for it. Use it when you want `inbaid` in a container too.
 
-Most readers do not need it. `inbai init` already starts PostgreSQL and Stalwart for you, and you run `inbaid` on the host. That path is the [Quickstart](../../docs/guides/quickstart.md) for a trial and [Run inbAI on a public host](../../docs/guides/public-host.md) for a real server, and the public-host path also gives you HTTPS. This stack gives you no HTTPS for the API. Read [What this stack does not do](#what-this-stack-does-not-do) before you choose it.
+Most readers do not need it. `inbai init` already starts PostgreSQL and Stalwart for you, and you run `inbaid` on the host. That path is the [Quickstart](../../docs/guides/quickstart.md) for a trial and [Run inbAI on a public host](../../docs/guides/public-host.md) for a real server, and the public-host path also gives you HTTPS. This stack gives you HTTPS for the API only after the optional [public steps](#public-api-host-with-https). Read [What this stack does not do](#what-this-stack-does-not-do) before you choose it.
 
 Stalwart's data store is PostgreSQL. That layout was exercised in the spike recorded in [ADR 0008](../../docs/adr/0008-stalwart-postgresql-store.md).
 
@@ -14,7 +14,7 @@ Stalwart's data store is PostgreSQL. That layout was exercised in the spike reco
 - `inbai` on the host, for `inbai init`. See [Install](../../docs/guides/install.md).
 - A clone of this repository. The `inbaid` image is built from it, so the first start compiles Go code and takes a few minutes.
 - `openssl`, to make random passwords.
-- Ports 25 and 443 free on the host. This file publishes both on all interfaces.
+- Port 25 free on the host. This file publishes it on all interfaces. For the public steps you also need ports 80 and 443 free and a DNS name for the API.
 
 ## Steps
 
@@ -48,10 +48,10 @@ Recovery mode serves Stalwart's management API on port 8080 inside the container
 
 ```sh
 export INBAI_RECOVERY_PASSWORD="$STALWART_RECOVERY_ADMIN_PASSWORD"
-inbai init --url http://127.0.0.1:8080 --domain example.com
+inbai init --url http://127.0.0.1:8080 --stalwart-url https://127.0.0.1:8443 --domain example.com
 ```
 
-Replace `example.com` with your domain. If the domain already receives mail at another provider, use a subdomain: see [A domain that already has mail](../../docs/guides/domain-setup.md#a-domain-that-already-has-mail).
+`--stalwart-url` stores the address where this file publishes Stalwart's HTTPS, on the loopback interface. Replace `example.com` with your domain. If the domain already receives mail at another provider, use a subdomain: see [A domain that already has mail](../../docs/guides/domain-setup.md#a-domain-that-already-has-mail).
 
 Expected: output that ends like this (the path differs on your computer):
 
@@ -93,7 +93,7 @@ inbai domain add
 
 Expected: a zone file, then one status line per record. Copy the records into DNS and run the command again until each says `published`. The records and statuses are in [Domain setup](../../docs/guides/domain-setup.md).
 
-The port 443 certificate is the one Stalwart generates, so `domain add` skips certificate verification for the stored `127.0.0.1` URL.
+The certificate on `127.0.0.1:8443` is the one Stalwart generates, so `domain add` skips certificate verification for the stored `127.0.0.1` URL.
 
 ### 6. Create an inbox and send a message
 
@@ -107,9 +107,51 @@ Expected: `Created alice@example.com`, `Sent hello to alice@example.com`, then a
 
 Do not export `INBAI_OPERATOR_TOKEN`. `init` stores a generated token, the `inbaid` container reads it from the config, and `inbai` on the host reads it from the same file. An exported value that differs from the stored token makes `inbai` fail with 401. To choose the token yourself, export it before step 3 and before step 2's `docker compose up -d`. It must be at least 32 characters, for example `openssl rand -hex 32`.
 
+## Public API host with HTTPS
+
+Do these steps after step 6 when remote agents, or a hosted MCP client that signs in by URL, must reach the API. They start the `caddy` service, which is in the `public` profile and does not start otherwise. Caddy gets a certificate for your API host name and proxies `/mcp`, `/v1/*`, `/oauth/*`, `/.well-known/*`, and `/healthz` to the `inbaid` container over the Compose network. It answers `404` for every other path, so `/metrics`, `/readyz`, and `/v1/hooks/ingest` stay local. The route list is the one `inbai init --public` uses, and a test keeps the two equal. The sign-in design is in [ADR 0014](../../docs/adr/0014-authorization-code-sign-in.md), and the host requirements are in [Run inbAI on a public host](../../docs/guides/public-host.md).
+
+Stalwart's own HTTPS stays on `127.0.0.1:8443` (`HTTPS_BIND`) in both cases, so its JMAP and management API are never public. Do not set `HTTPS_BIND` to a public address.
+
+### 7. Point a DNS name at the server
+
+Create an `A` record for the API host name, for example `mcp.example.com`, that points at this server's public IPv4 address. Open ports 80 and 443 in the firewall. Caddy needs port 80 for its certificate. Use a name that is not your mail host, because port 443 is Caddy's now.
+
+### 8. Start Caddy and tell `inbaid` its public URL
+
+```sh
+export API_HOST=mcp.example.com
+export INBAI_PUBLIC_URL=https://mcp.example.com
+docker compose --profile public up -d
+```
+
+Replace `mcp.example.com` with your name. `INBAI_PUBLIC_URL` must be the `https` URL with no path, and must match `API_HOST`. Compose recreates `inbaid`, which now reports that URL as the issuer in the OAuth metadata.
+
+Expected: `caddy` is started and `docker compose logs caddy` shows a certificate was obtained. Keep both variables exported on every later `docker compose` command, or the services are recreated without them.
+
+### 9. Check it
+
+```sh
+curl https://mcp.example.com/healthz
+curl -i https://mcp.example.com/readyz
+inbai doctor
+```
+
+Expected: `healthz` answers `ok`, `readyz` answers `404`, and the TLS line of `inbai doctor` passes once the config knows the public URL. Set `publicUrl` in `config.json` to the same URL if `doctor` or `inbai connect` still print `http://127.0.0.1:8787`.
+
+### Upgrade a stack you already run
+
+Earlier versions of this file published Stalwart's HTTPS on port 443 of every interface, which exposed Stalwart's JMAP and management API. Now port 443 is Caddy's and Stalwart's HTTPS is on `127.0.0.1:8443`. To upgrade:
+
+1. Pull this change and export `PG_PASSWORD`, `STALWART_RECOVERY_ADMIN_PASSWORD`, and `INBAI_CONFIG_DIR` again.
+2. Run `docker compose up -d`. Compose recreates `stalwart` with the new binding. Nothing else changes: `inbaid` reaches Stalwart at `https://stalwart` on the Compose network.
+3. Change `stalwartUrl` in `$INBAI_CONFIG_DIR/config.json` from `https://127.0.0.1` to `https://127.0.0.1:8443`, or `inbai domain`, `inbai doctor`, and `inbai domain relay` stop reaching Stalwart. To keep the old address instead, set `HTTPS_BIND=127.0.0.1:443`, and do not start `caddy` on the same host.
+4. Anything Stalwart served on public port 443, such as an MTA-STS policy, is no longer reachable from outside. See [Ports and MTA-STS](../../docs/guides/domain-setup.md#ports-and-mta-sts).
+5. For HTTPS on the API, follow steps 7 to 9.
+
 ## What this stack does not do
 
-- **No HTTPS for the API.** Port 443 is Stalwart's HTTPS listener with a self-signed certificate. `inbaid` publishes only `127.0.0.1:8787`. For remote agents you need your own TLS proxy in front of it, and `INBAI_PUBLIC_URL` set to the proxy's `https` URL in the environment of the `inbaid` service. This file does not pass that variable through, so you add it to `compose.yaml` yourself. `inbai doctor` keeps its TLS line as a fix until a certificate that public clients trust is in place. The public-host guide avoids all of this with `inbai init --public`.
+- **No HTTPS for the API by default.** `inbaid` publishes only `127.0.0.1:8787`. Without the [public steps](#public-api-host-with-https) remote agents cannot reach it, `INBAI_PUBLIC_URL` stays unset, and sign-in by URL does not work. `inbai doctor` keeps its TLS line as a fix until a certificate that public clients trust is in place.
 - **No relay.** After Stalwart has left recovery mode, `inbai domain relay` points other domains at an authenticated SMTP server. See [Outbound mail](../../docs/guides/domain-setup.md#outbound-mail). `INBAI_OPERATOR_PASSWORD` is the operator password from step 3, which is `STALWART_RECOVERY_ADMIN_PASSWORD` unless you changed it.
 - **No second `inbaid` on the host.** Do not run `inbaid serve` next to the container. Port 5432 is not published, so a host process cannot reach this database. Tokens carry the listen address as their audience. The container listens on `0.0.0.0:8787` and a host process on `127.0.0.1:8787`, so one does not accept the other's tokens. A second replica that shares tokens and queues needs the same database and the same `--addr`.
 
@@ -129,11 +171,11 @@ This file pins `stalwartlabs/stalwart:v1`.
 
 ## Restart after a reboot
 
-All three services set `restart: unless-stopped`. After a reboot or a Docker restart, Docker starts them again if the Docker service starts at boot. They stay stopped after `docker compose stop` or `docker compose down`. A container keeps the environment it was created with, so a reboot between step 2 and step 4 starts Stalwart in recovery mode again. Finish step 4 first.
+Every service, `caddy` included, sets `restart: unless-stopped`. After a reboot or a Docker restart, Docker starts them again if the Docker service starts at boot. They stay stopped after `docker compose stop` or `docker compose down`. A container keeps the environment it was created with, so a reboot between step 2 and step 4 starts Stalwart in recovery mode again. Finish step 4 first.
 
 ## Stop and remove
 
-With the same three variables exported, stop the containers and keep the data:
+With the same three variables exported (and `--profile public` if you started Caddy), stop the containers and keep the data:
 
 ```sh
 docker compose down
@@ -146,7 +188,7 @@ Add `-v` to delete the `postgres` and `stalwart` volumes. That deletes all mail,
 | Variable | What it protects | Why it is its own value |
 | --- | --- | --- |
 | `PG_PASSWORD` | The PostgreSQL superuser `stalwart`, which owns every mailbox record and the inbAI database. | Only `postgres`, `stalwart`, and `inbaid` need it, on the Compose network. Port 5432 is not published. |
-| `STALWART_RECOVERY_ADMIN_PASSWORD` | The Stalwart recovery administrator `admin`, which can change any account, domain, and route. | It is the master key to the mail server, and the stack publishes ports 25 and 443 on all interfaces. It should not also open the database. |
+| `STALWART_RECOVERY_ADMIN_PASSWORD` | The Stalwart recovery administrator `admin`, which can change any account, domain, and route. | It is the master key to the mail server, and the stack publishes port 25 on all interfaces. It should not also open the database. |
 | `INBAI_RECOVERY_PASSWORD` | `inbai init` signs in with it, and then sets the same value as the password of `operator@<domain>`, the login that can change the outbound route. | `init` has one password input, so it equals the recovery administrator password at first. |
 
 A leaked value then opens one door and not all of them.

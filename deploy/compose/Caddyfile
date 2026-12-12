@@ -1,0 +1,23 @@
+# Used by the caddy service, which starts with the public profile. Caddy gets a
+# certificate for the host name in API_HOST and proxies the routes remote
+# clients use to the inbaid container. Every other path answers 404, so
+# /metrics, /readyz, and the Stalwart ingest hook stay local. The route lines
+# match the Caddyfile that inbai init --public writes, and a test keeps them
+# equal.
+{
+	# Nothing uses Caddy's admin API. Restart the container to apply a change.
+	admin off
+}
+
+{$API_HOST} {
+	@remote {
+		path /mcp /v1/* /oauth/* /.well-known/* /healthz
+		not path /v1/hooks /v1/hooks/*
+	}
+	handle @remote {
+		reverse_proxy inbaid:8787
+	}
+	handle {
+		respond 404
+	}
+}

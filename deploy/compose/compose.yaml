@@ -29,7 +29,7 @@ services:
     entrypoint: ["/bin/sh", "/entrypoint.sh"]
     ports:
       - "25:25"
-      - "443:443"
+      - "${HTTPS_BIND:-127.0.0.1:8443}:443"
       - "127.0.0.1:8080:8080"
     volumes:
       - ./entrypoint.sh:/entrypoint.sh:ro
@@ -55,11 +55,38 @@ services:
       INBAI_STALWART_URL: https://stalwart
       INBAI_TLS_INSECURE: "1"
       INBAI_SIGNING_KEY: ${INBAI_SIGNING_KEY:-}
+      # Empty means unset. For sign-in by URL, set it to the https URL of the
+      # API host that the caddy service serves.
+      INBAI_PUBLIC_URL: ${INBAI_PUBLIC_URL:-}
     ports:
       - "127.0.0.1:8787:8787"
     volumes:
       - ${INBAI_CONFIG_DIR:?set INBAI_CONFIG_DIR to the directory that contains config.json}:/config:ro
+  # Only with the public profile: docker compose --profile public up -d.
+  # Caddy obtains a certificate for API_HOST (see ./Caddyfile) and proxies the
+  # allowed routes to inbaid over the Compose network, so inbaid needs no extra
+  # published port and this setup needs no host networking.
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    profiles: ["public"]
+    environment:
+      API_HOST: ${API_HOST:-}
+    depends_on:
+      - inbaid
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    # Caddy autosaves its running config under /config. ./Caddyfile is the
+    # source, so the copy is kept in memory and not in the container layer.
+    tmpfs:
+      - /config
 
 volumes:
   postgres:
   stalwart:
+  caddy:
