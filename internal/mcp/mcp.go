@@ -579,8 +579,9 @@ func toolDefs() []map[string]any {
 		}),
 		tool("reply_message", "Reply to a message as the inbox. The reply goes to the original message's Reply-To, or its From when it has none. The server sets the subject when it is empty, and In-Reply-To and References.", []string{"inbox", "messageId"}, map[string]any{
 			"inbox": inbox, "messageId": map[string]any{"type": "string"}, "from": from,
-			"to":   map[string]any{"type": "string", "description": "Optional. Omit it to reply to the original sender. A different address needs send on the inbox as well as reply."},
-			"text": map[string]any{"type": "string"},
+			"to":      map[string]any{"type": "string", "description": "Optional. Omit it to reply to the original sender. A different address needs send on the inbox as well as reply."},
+			"subject": map[string]any{"type": "string", "description": "Optional. Omit it and the server uses Re: followed by the original subject."},
+			"text":    map[string]any{"type": "string"},
 		}),
 		destructive(tool("delete_message", "Delete one message.", []string{"inbox", "messageId"}, map[string]any{"inbox": inbox, "messageId": map[string]any{"type": "string"}})),
 		readOnly(tool("wait_for_message", "Return message changes recorded on the event feed after the cursor, waiting up to timeoutSeconds for one. Without after it waits for changes from now on. Pass the result's after on the next call. The id is the message id and the subject field is the change kind: created, destroyed, or resync. A resync has no id and means changes before it may be missing, so call list_messages to catch up. Needs the event database.", []string{"inbox"}, map[string]any{

@@ -249,6 +249,36 @@ func TestSendAndReplyLeaveFromAndTheReplyRecipientToTheService(t *testing.T) {
 	}
 }
 
+// Every argument the reply_message handler reads (inboxAndMessage and outbound) must be declared in its schema.
+func TestReplyMessageSchemaDeclaresEveryArgumentItReads(t *testing.T) {
+	listed, _ := Dispatch(context.Background(), []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`), &recordBox{})
+	var out struct {
+		Result struct {
+			Tools []struct {
+				Name        string `json:"name"`
+				InputSchema struct {
+					Properties map[string]json.RawMessage `json:"properties"`
+				} `json:"inputSchema"`
+			} `json:"tools"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(listed, &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range out.Result.Tools {
+		if tool.Name != "reply_message" {
+			continue
+		}
+		for _, arg := range []string{"inbox", "messageId", "from", "to", "subject", "text"} {
+			if _, ok := tool.InputSchema.Properties[arg]; !ok {
+				t.Errorf("reply_message reads %q but its schema does not declare it", arg)
+			}
+		}
+		return
+	}
+	t.Fatal("reply_message is not listed")
+}
+
 // recordBox keeps the last message each tool passed on.
 type recordBox struct {
 	Box
