@@ -172,16 +172,18 @@ func TestInitPublicPortInUseWithJSONKeepsTheErrorConvention(t *testing.T) {
 
 func TestInitPublicRerunSkipsThePortCheck(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		env  string // stack .env of the existing install, or ""
-		cfg  config.File
-		want bool // port check skipped
+		name  string
+		env   string // stack .env of the existing install, or ""
+		caddy string // the stack's Caddyfile, or ""
+		cfg   config.File
+		want  bool // port check skipped
 	}{
-		{"public install made by init", "", config.File{PublicURL: "https://api.example.com", StackDir: "STACK"}, true},
-		{"older public install without a public URL", "COMPOSE_PROJECT_NAME=inbai\nSMTP_BIND=25\nHTTPS_BIND=443\n", config.File{StackDir: "STACK"}, true},
-		{"public profile", "COMPOSE_PROFILES=public\nSMTP_BIND=127.0.0.1:2525\n", config.File{StackDir: "STACK"}, true},
-		{"local install", "COMPOSE_PROJECT_NAME=inbai\nSMTP_BIND=127.0.0.1:2525\nHTTPS_BIND=127.0.0.1:8443\n", config.File{StackDir: "STACK"}, false},
-		{"local install without a stack env", "", config.File{StackDir: "STACK"}, false},
+		{"public install made by init", "", caddyfile("api.example.com"), config.File{PublicURL: "https://api.example.com", StackDir: "STACK"}, true},
+		{"older public install without a public URL", "COMPOSE_PROJECT_NAME=inbai\nSMTP_BIND=25\nHTTPS_BIND=443\n", "", config.File{StackDir: "STACK"}, true},
+		{"public profile", "COMPOSE_PROFILES=public\nSMTP_BIND=127.0.0.1:2525\n", "", config.File{StackDir: "STACK"}, true},
+		{"local install", "COMPOSE_PROJECT_NAME=inbai\nSMTP_BIND=127.0.0.1:2525\nHTTPS_BIND=127.0.0.1:8443\n", "", config.File{StackDir: "STACK"}, false},
+		{"local install without a stack env", "", "", config.File{StackDir: "STACK"}, false},
+		{"local install with a public URL set by hand", "SMTP_BIND=127.0.0.1:2525\n", "", config.File{PublicURL: "https://own-proxy.example.com", StackDir: "STACK"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newPreflightFakes(t)
@@ -196,6 +198,11 @@ func TestInitPublicRerunSkipsThePortCheck(t *testing.T) {
 			}
 			if tc.env != "" {
 				if err := os.WriteFile(filepath.Join(stack, ".env"), []byte(tc.env), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.caddy != "" {
+				if err := os.WriteFile(filepath.Join(stack, "Caddyfile"), []byte(tc.caddy), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			}

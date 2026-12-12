@@ -86,7 +86,7 @@ func TestInitLocalAfterPublicRemovesCaddy(t *testing.T) {
 		t.Fatalf("--public removed Caddy %d times", n)
 	}
 
-	code, out := runInit(t, cfgPath)
+	code, out := runInit(t, cfgPath, "--local")
 	if code != 0 {
 		t.Fatalf("local init exit %d: %s", code, out)
 	}

@@ -303,7 +303,7 @@ sudo systemctl status inbaid
 
 Docker must start at boot, so `docker` must be enabled. If a container is stopped because someone stopped it, run `docker compose up -d`. The unit does not wait for the containers to be ready. If `inbaid` gave up before they answered, run `sudo systemctl restart inbaid`.
 
-An install made by an older `inbai` has no restart policy. Run `inbai init` again with the same domain and the same flags to add it.
+An install made by an older `inbai` has no restart policy. Run `inbai init` again with the same domain and the same flags, including `--public`, to add it.
 
 ## Upgrade
 
@@ -330,9 +330,24 @@ Do not edit `<config-dir>/stack/compose.yaml` to change the tag. Every `inbai in
 
 ## Switch back to a local trial
 
-Run `inbai init` again with the same domain and without `--public`. It rewrites the stack without the `public` profile, and it stops and removes the Caddy container if one exists, so ports 80 and 443 are free and the API host is no longer served. It prints `Stopping and removing the Caddy container from an earlier --public run...` when it does. If Docker cannot remove the container, `init` prints a warning and carries on. Then run `docker compose -f "<config-dir>/stack/compose.yaml" --profile public rm --stop --force caddy` yourself.
+`inbai init` without `--public` refuses to run on a public host. It stops before it writes or starts anything:
 
-The `caddy` volume, which holds the certificate, and `<config-dir>/stack/Caddyfile` stay, and a later `--public` run reuses them. `init` does not undo the rest of a public install. `publicUrl` stays in `config.json` until you change it, the systemd service for `inbaid` stays installed, and Stalwart's SMTP port goes back to `127.0.0.1:2525`, so outside mail no longer arrives. Review each before you rely on the host as local.
+```text
+init: this host is a public install; add --public to keep it, or --local to switch it back to a local trial.
+Nothing was written or changed.
+```
+
+So an upgrade or a repair that forgets `--public` cannot take the server offline. To switch the host back on purpose, run `init` with the same domain and `--local`:
+
+```sh
+inbai init --domain agents.example.com --local
+```
+
+It rewrites the stack without the `public` profile, so Stalwart's SMTP port goes back to `127.0.0.1:2525` and mail from outside no longer arrives. It stops and removes the Caddy container, so ports 80 and 443 are free and the API host is no longer served. It removes `publicUrl` from `config.json` when it is the URL `--public` wrote, `https://` and the host in `<config-dir>/stack/Caddyfile`. A `publicUrl` you set by hand for your own reverse proxy stays. The systemd service for `inbaid` stays installed. Restart it with `sudo systemctl restart inbaid` so it reads the new `config.json`, or remove it with `inbai service uninstall`. `init` lists each of these when it is done, and with `--json` it adds a `switchedToLocal` object with `smtpBind`, `caddy` (`removed`, `none`, or `failed`), `publicUrl` (`value`, `cleared`, `detail`), and `service` (`removed`, `detail`).
+
+If Docker cannot remove the Caddy container, `init` prints a warning and carries on. Then run `docker compose -f "<config-dir>/stack/compose.yaml" --profile public rm --stop --force caddy` yourself.
+
+The `caddy` volume, which holds the certificate, and `<config-dir>/stack/Caddyfile` stay, and a later `--public` run reuses them. `--local` on a host that is not public changes nothing, so a script can always pass it.
 
 ## Stop and remove the stack
 

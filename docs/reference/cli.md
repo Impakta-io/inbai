@@ -77,12 +77,14 @@ Operator CLI for inbAI, self-hosted email for AI agents.
 Set up Stalwart, PostgreSQL, the domain, and config.json.
 
 ```text
-inbai init --domain name [--public [--api-host name] [--skip-preflight] [--no-service]] [--no-docker] [--url url] [--api-url url] [--hostname name] [--stalwart-url url] [--stack-dir dir] [--config path] [--json]
+inbai init --domain name [--public [--api-host name] [--skip-preflight] [--no-service] | --local] [--no-docker] [--url url] [--api-url url] [--hostname name] [--stalwart-url url] [--stack-dir dir] [--config path] [--json]
 ```
 
 With Docker Compose, init writes a stack into &lt;config-dir&gt;/stack, starts PostgreSQL and Stalwart, bootstraps the domain, and writes config.json with mode 0600. Ports bind to loopback unless --public is given.
 
 --public publishes SMTP on port 25 and adds a Caddy container on ports 80 and 443 that obtains a certificate for --api-host (default api.&lt;domain&gt;) and proxies it to inbaid on 127.0.0.1:8787. Stalwart's HTTPS stays on loopback. init writes publicUrl https://&lt;api-host&gt; and prints the A record to publish. Public mode needs a Linux host. Before it writes anything, --public checks that ports 25, 80 and 443 are free (an error), that outbound port 25 is open, and that the mail host's reverse DNS matches (warnings); --skip-preflight skips these checks. On a Linux host with systemd, init then runs inbai service install, using sudo when the user is not root, so inbaid runs as a service and starts at boot. --no-service skips that. If the service cannot be installed, init still succeeds and says why. With --json, init does not prompt: it installs the service only when it is root or sudo needs no password.
+
+On a host that is a public install, init without --public refuses before it changes anything. Give --public to keep the host public, or --local to switch it back to a local trial: SMTP returns to loopback, the Caddy container is removed, and the publicUrl --public wrote is cleared (a publicUrl set by hand stays). The inbaid service stays installed; inbai service uninstall removes it. --local on a host that is not public changes nothing.
 
 With --url or --no-docker, init bootstraps a Stalwart that is already running, using INBAI_RECOVERY_PASSWORD. Running init again keeps the domain, accounts, passwords, tokens, and retention already saved.
 
@@ -103,6 +105,8 @@ Flags:
     	Stalwart HTTPS port on 127.0.0.1 in Docker mode (default 8443)
   -json
     	print JSON
+  -local
+    	in Docker mode, switch a public install back to a local trial: SMTP on loopback, Caddy removed, the publicUrl --public wrote cleared
   -no-docker
     	connect to an already-running Stalwart instead of starting Docker Compose
   -no-service

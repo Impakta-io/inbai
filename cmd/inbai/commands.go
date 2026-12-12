@@ -37,7 +37,7 @@ var commands = []cli.Command{
 	{
 		Name:    "init",
 		Summary: "Set up Stalwart, PostgreSQL, the domain, and config.json",
-		Usage:   []string{"inbai init --domain name [--public [--api-host name] [--skip-preflight] [--no-service]] [--no-docker] [--url url] [--api-url url] [--hostname name] [--stalwart-url url] [--stack-dir dir] [--config path] [--json]"},
+		Usage:   []string{"inbai init --domain name [--public [--api-host name] [--skip-preflight] [--no-service] | --local] [--no-docker] [--url url] [--api-url url] [--hostname name] [--stalwart-url url] [--stack-dir dir] [--config path] [--json]"},
 		Description: "With Docker Compose, init writes a stack into <config-dir>/stack, starts PostgreSQL and Stalwart, " +
 			"bootstraps the domain, and writes config.json with mode 0600. Ports bind to loopback unless --public is given.\n\n" +
 			"--public publishes SMTP on port 25 and adds a Caddy container on ports 80 and 443 that obtains a certificate for " +
@@ -48,6 +48,10 @@ var commands = []cli.Command{
 			"On a Linux host with systemd, init then runs inbai service install, using sudo when the user is not root, " +
 			"so inbaid runs as a service and starts at boot. --no-service skips that. If the service cannot be installed, " +
 			"init still succeeds and says why. With --json, init does not prompt: it installs the service only when it is root or sudo needs no password.\n\n" +
+			"On a host that is a public install, init without --public refuses before it changes anything. Give --public to keep the host public, " +
+			"or --local to switch it back to a local trial: SMTP returns to loopback, the Caddy container is removed, and the publicUrl --public wrote is cleared " +
+			"(a publicUrl set by hand stays). The inbaid service stays installed; inbai service uninstall removes it. " +
+			"--local on a host that is not public changes nothing.\n\n" +
 			"With --url or --no-docker, init bootstraps a Stalwart that is already running, using INBAI_RECOVERY_PASSWORD. " +
 			"Running init again keeps the domain, accounts, passwords, tokens, and retention already saved.",
 		Env: []cli.EnvVar{

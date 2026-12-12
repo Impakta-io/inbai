@@ -38,7 +38,7 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
-		writef(stderr, "usage: inbai init --domain name [--public [--api-host name] [--skip-preflight] [--no-service]] [--no-docker] [--url url] [--api-url url] [--hostname name] [--stalwart-url url] [--stack-dir dir] [--config path] [--json]\n")
+		writef(stderr, "usage: inbai init --domain name [--public [--api-host name] [--skip-preflight] [--no-service] | --local] [--no-docker] [--url url] [--api-url url] [--hostname name] [--stalwart-url url] [--stack-dir dir] [--config path] [--json]\n")
 		fs.PrintDefaults()
 	}
 	url := fs.String("url", "http://127.0.0.1:8080", "Stalwart recovery API, reachable on the host (skips local Docker setup)")
@@ -51,6 +51,7 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 	public := fs.Bool("public", false, "in Docker mode, publish SMTP (25) on all interfaces and serve the API with Caddy on 80 and 443 (Linux host)")
 	apiHostFlag := fs.String("api-host", "", "host name Caddy serves the API on with --public (default api.<domain>)")
 	noService := fs.Bool("no-service", false, "with --public, do not install inbaid as a systemd service")
+	local := fs.Bool("local", false, "in Docker mode, switch a public install back to a local trial: SMTP on loopback, Caddy removed, the publicUrl --public wrote cleared")
 	pgPort := fs.Int("pg-port", 5433, "local PostgreSQL port in Docker mode")
 	httpsPort := fs.Int("https-port", 0, "Stalwart HTTPS port on 127.0.0.1 in Docker mode (default 8443)")
 	smtpPort := fs.Int("smtp-port", 0, "Stalwart SMTP port in Docker mode (default 2525, or 25 with --public)")
@@ -108,6 +109,10 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 			return 2
 		}
 	}
+	if msg := localFlagProblem(*local, *public, useExternal); msg != "" {
+		writef(stderr, "init: %s\n", msg)
+		return 2
+	}
 
 	path := *configPath
 	if path == "" {
@@ -134,6 +139,11 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 	if existing.Domain != "" && existing.Domain != *domain {
 		writef(stderr, "config already records domain %s\n", existing.Domain)
 		return 1
+	}
+	toLocal, ok := planLocalSwitch(existing.File, initStackDir(*stackDir, existing.File, path), !useExternal, *public, *local)
+	if !ok {
+		writef(stderr, "%s", publicRerunRefusal)
+		return 2
 	}
 	// Create the config directory before the stack directory inside it, so a
 	// new one gets 0700. MkdirAll leaves an existing directory's mode alone.
@@ -173,14 +183,7 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 			return 1
 		}
 	} else {
-		dir := *stackDir
-		if dir == "" {
-			if existing.StackDir != "" {
-				dir = existing.StackDir
-			} else {
-				dir = filepath.Join(filepath.Dir(path), "stack")
-			}
-		}
+		dir := initStackDir(*stackDir, existing.File, path)
 		project := ""
 		if getenv != nil {
 			project = getenv("COMPOSE_PROJECT_NAME")
@@ -249,6 +252,7 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 		finalStalwart = dockerRes.StalwartURL
 		finalDBURL = dockerRes.DatabaseURL
 		finalStackDir = dockerRes.StackDir
+		toLocal.caddy = dockerRes.Caddy
 	}
 
 	operatorToken := existing.OperatorToken
@@ -300,6 +304,7 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 	if apiHost != "" {
 		cfg.PublicURL = "https://" + apiHost
 	}
+	toLocal.apply(&cfg)
 	if err := writeStoredConfig(path, storedConfig{File: cfg, OperatorPassword: operatorPassword}); err != nil {
 		writef(stderr, "write config: %s\n", err)
 		if result.APIKey != "" {
@@ -349,6 +354,7 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 				payload["mcpUrl"] = cfg.PublicURL + "/mcp"
 				payload["dnsRecords"] = []map[string]string{apiDNSRecord(apiHost)}
 			}
+			toLocal.fill(payload)
 		} else {
 			payload["next"] = "Set STALWART_RECOVERY_MODE=0 and start the stack again before sending mail."
 		}
@@ -403,6 +409,8 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 			}
 			writef(stdout, "Next: publish the mail records and the API A record at your DNS provider, then run: inbai doctor --wait 30m\n")
 		}
+		// Only a run with --local on a public install prints this, and such a run is never installing.
+		toLocal.print(stdout)
 		return 0
 	}
 	writef(stdout, "Set STALWART_RECOVERY_MODE=0 and start the stack again before sending mail.\n")
