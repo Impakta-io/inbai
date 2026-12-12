@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Impakta-io/inbai/internal/config"
@@ -38,6 +39,8 @@ var (
 	// preflightDialLocal returns nil when something accepts connections at
 	// address on this host.
 	preflightDialLocal = dialLocal
+	// preflightHostIPs lists the unicast addresses of this host's interfaces.
+	preflightHostIPs = hostIPs
 	// preflightProbe resolves names and dials the outbound target.
 	preflightProbe doctor.Probe = doctor.Live()
 )
@@ -50,6 +53,72 @@ func dialLocal(ctx context.Context, address string) error {
 	return conn.Close()
 }
 
+// hostIPs returns the IP address of every interface of this host.
+func hostIPs() ([]net.IP, error) {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil, err
+	}
+	var ips []net.IP
+	for _, a := range addrs {
+		switch v := a.(type) {
+		case *net.IPNet:
+			ips = append(ips, v.IP)
+		case *net.IPAddr:
+			ips = append(ips, v.IP)
+		}
+	}
+	return ips, nil
+}
+
+// maxExtraAddresses bounds how many host addresses besides loopback are
+// dialled per port, so a host with thousands of addresses cannot make the
+// check slow. Addresses past the bound are not checked.
+const maxExtraAddresses = 32
+
+// preflightHosts returns the addresses the port check dials, loopback first.
+// Docker publishes a port on 0.0.0.0 and on [::], so a listener on any
+// address of the host stops it. A listener on 0.0.0.0 answers on 127.0.0.1
+// already; the other addresses catch a listener bound to one address only.
+// It takes the IPv4 and IPv6 addresses that need no zone: global and
+// unique-local unicast, and ::1. Link-local addresses need a zone and are
+// skipped. When the interfaces cannot be listed, only loopback is checked.
+func preflightHosts() []string {
+	hosts := []string{"127.0.0.1"}
+	ips, err := preflightHostIPs()
+	if err != nil {
+		return hosts
+	}
+	seen := map[string]bool{"127.0.0.1": true}
+	var v4, v6 []string
+	for _, ip := range ips {
+		if ip == nil || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() {
+			continue
+		}
+		s := ip.String()
+		switch {
+		case ip.To4() != nil:
+			if ip.IsLoopback() {
+				continue // all of 127.0.0.0/8 is the loopback 127.0.0.1 covers
+			}
+			if !seen[s] {
+				seen[s] = true
+				v4 = append(v4, s)
+			}
+		case ip.IsLoopback() || ip.IsGlobalUnicast():
+			if !seen[s] {
+				seen[s] = true
+				v6 = append(v6, s)
+			}
+		}
+	}
+	extra := append(v4, v6...)
+	if len(extra) > maxExtraAddresses {
+		extra = extra[:maxExtraAddresses]
+	}
+	return append(hosts, extra...)
+}
+
 // preflightResult is one entry of the "preflight" array in init --json.
 type preflightResult struct {
 	Name   string `json:"name"`
@@ -58,16 +127,17 @@ type preflightResult struct {
 }
 
 // portsBusyError is the hard failure of the port check.
-type portsBusyError struct{ ports []int }
+type portsBusyError struct{ busy []busyPort }
 
 func (e *portsBusyError) Error() string {
 	var b strings.Builder
-	for _, p := range e.ports {
+	for _, bp := range e.busy {
+		p := bp.port
 		hint := ""
 		if p != 80 && p != 443 {
 			hint = " (SMTP; --smtp-port moves it)"
 		}
-		fmt.Fprintf(&b, "port %d is already in use on this host%s. See what holds it: sudo ss -ltnp 'sport = :%d'\n", p, hint, p)
+		fmt.Fprintf(&b, "port %d is already in use on this host%s: something answers on %s. See what holds it: sudo ss -ltnp 'sport = :%d'\n", p, hint, bp.address, p)
 	}
 	b.WriteString("Free the port and run init again. Nothing was started, and no stack files were written.")
 	return b.String()
@@ -125,7 +195,7 @@ func runPreflight(ctx context.Context, opts preflightOptions) ([]preflightResult
 	if opts.AlreadyPublic {
 		add(preflightResult{"ports", preflightSkipped, "this host already runs a public install, so its own containers hold the ports"})
 	} else if busy := busyPorts(ctx, ports); len(busy) > 0 {
-		return results, &portsBusyError{ports: busy}
+		return results, &portsBusyError{busy: busy}
 	} else if ctx.Err() != nil {
 		add(preflightResult{"ports", preflightSkipped, "ran out of time"})
 	} else {
@@ -162,19 +232,50 @@ func portList(ports []int) string {
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
-// busyPorts returns the ports something already listens on. init usually runs
-// as a normal user, who cannot bind ports below 1024, so it dials loopback: an
-// accepted connection means a listener.
-func busyPorts(ctx context.Context, ports []int) []int {
-	var busy []int
+// busyPort is a port something listens on, and the address that answered.
+type busyPort struct {
+	port    int
+	address string // host:port of the first address in preflightHosts order that answered
+}
+
+// busyPorts returns the ports something already listens on, in the order of
+// ports. init usually runs as a normal user, who cannot bind ports below
+// 1024, so it dials instead of listening: an accepted connection means a
+// listener. It dials every port on every address of preflightHosts at once.
+// The dials share ctx, and each also stops after preflightPortTimeout.
+func busyPorts(ctx context.Context, ports []int) []busyPort {
+	hosts := preflightHosts()
+	var uniq []int
 	seen := map[int]bool{}
 	for _, p := range ports {
-		if seen[p] || ctx.Err() != nil {
-			continue
+		if !seen[p] {
+			seen[p] = true
+			uniq = append(uniq, p)
 		}
-		seen[p] = true
-		if preflightDialLocal(ctx, net.JoinHostPort("127.0.0.1", strconv.Itoa(p))) == nil {
-			busy = append(busy, p)
+	}
+	if ctx.Err() != nil {
+		return nil
+	}
+	hit := make([][]bool, len(uniq))
+	var wg sync.WaitGroup
+	for i, p := range uniq {
+		hit[i] = make([]bool, len(hosts))
+		for j, h := range hosts {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				hit[i][j] = preflightDialLocal(ctx, net.JoinHostPort(h, strconv.Itoa(p))) == nil
+			}()
+		}
+	}
+	wg.Wait()
+	var busy []busyPort
+	for i, p := range uniq {
+		for j, h := range hosts {
+			if hit[i][j] {
+				busy = append(busy, busyPort{p, net.JoinHostPort(h, strconv.Itoa(p))})
+				break
+			}
 		}
 	}
 	return busy

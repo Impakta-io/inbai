@@ -14,7 +14,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Impakta-io/inbai/internal/config"
 	"github.com/Impakta-io/inbai/internal/doctor"
@@ -26,14 +28,20 @@ import (
 type preflightFakes struct {
 	doctor.Probe // the methods preflight does not use stay nil
 
-	busy     map[int]bool // ports something listens on, by number
-	dialErr  error        // outbound port 25
-	ips      []net.IP
-	ipsErr   error
-	ptr      []string
-	ptrErr   error
-	hostSeen string
+	busy map[int]bool // ports something listens on, by number
+	// busyHosts limits busy to these addresses. Nil means every address, as
+	// a listener on 0.0.0.0 does.
+	busyHosts  map[string]bool
+	dialErr    error // outbound port 25
+	ips        []net.IP
+	ipsErr     error
+	ptr        []string
+	ptrErr     error
+	hostIPs    []net.IP // the host's interface addresses; none by default
+	hostIPsErr error
+	hostSeen   string
 
+	mu         sync.Mutex // the preflight dials in parallel
 	localDials []string
 	outDials   []string
 	lookups    int
@@ -62,8 +70,10 @@ func (f *preflightFakes) calls() int {
 
 func newPreflightFakes(t *testing.T) *preflightFakes {
 	t.Helper()
-	origDial, origProbe, origTarget := preflightDialLocal, preflightProbe, preflightMXTarget
-	t.Cleanup(func() { preflightDialLocal, preflightProbe, preflightMXTarget = origDial, origProbe, origTarget })
+	origDial, origIPs, origProbe, origTarget := preflightDialLocal, preflightHostIPs, preflightProbe, preflightMXTarget
+	t.Cleanup(func() {
+		preflightDialLocal, preflightHostIPs, preflightProbe, preflightMXTarget = origDial, origIPs, origProbe, origTarget
+	})
 	return installPreflightFakes()
 }
 
@@ -75,14 +85,17 @@ func installPreflightFakes() *preflightFakes {
 		ptr: []string{"mail.example.com."},
 	}
 	preflightDialLocal = func(_ context.Context, address string) error {
+		host, port, _ := net.SplitHostPort(address)
+		f.mu.Lock()
 		f.localDials = append(f.localDials, address)
-		_, port, _ := net.SplitHostPort(address)
+		f.mu.Unlock()
 		n, _ := strconv.Atoi(port)
-		if f.busy[n] {
+		if f.busy[n] && (f.busyHosts == nil || f.busyHosts[host]) {
 			return nil
 		}
 		return errors.New("connection refused")
 	}
+	preflightHostIPs = func() ([]net.IP, error) { return f.hostIPs, f.hostIPsErr }
 	preflightProbe = f
 	preflightMXTarget = "mx.test.invalid:25"
 	return f
@@ -454,12 +467,146 @@ func TestDialLocalSeesARealListener(t *testing.T) {
 	t.Cleanup(func() { preflightDialLocal = origDial })
 	preflightDialLocal = dialLocal // the real one, not the fake from TestMain
 	port := ln.Addr().(*net.TCPAddr).Port
-	if got := busyPorts(context.Background(), []int{port, port}); len(got) != 1 || got[0] != port {
+	if got := busyPorts(context.Background(), []int{port, port}); len(got) != 1 || got[0].port != port {
 		t.Fatalf("busy %v with a listener on %s", got, addr)
 	}
 	_ = ln.Close()
 	if got := busyPorts(context.Background(), []int{port}); len(got) != 0 {
 		t.Fatalf("busy %v after the listener closed", got)
+	}
+}
+
+func ips(s ...string) []net.IP {
+	var out []net.IP
+	for _, v := range s {
+		out = append(out, net.ParseIP(v))
+	}
+	return out
+}
+
+func TestBusyPortsSeesAListenerOnAnyHostAddress(t *testing.T) {
+	const eth = "203.0.113.7"
+	cases := []struct {
+		name  string
+		host  []net.IP
+		hosts []string // listener addresses; nil means every address
+		want  []string // addresses reported, by port order 25, 80, 443
+	}{
+		{"nothing listens", ips(eth, "2001:db8::7"), []string{}, nil},
+		{"loopback only", ips(eth), []string{"127.0.0.1"}, []string{"127.0.0.1:443"}},
+		{"public address only", ips("127.0.0.1", eth), []string{eth}, []string{eth + ":443"}},
+		{"wildcard is found on loopback", ips(eth), nil, []string{"127.0.0.1:443"}},
+		{"global IPv6 only", ips(eth, "2001:db8::7"), []string{"2001:db8::7"}, []string{"[2001:db8::7]:443"}},
+		{"unique-local IPv6 only", ips("fd00::7"), []string{"fd00::7"}, []string{"[fd00::7]:443"}},
+		{"IPv6 loopback only", ips("::1"), []string{"::1"}, []string{"[::1]:443"}},
+		{"link-local is never dialled", ips("fe80::1", "169.254.1.1"), []string{"fe80::1", "169.254.1.1"}, nil},
+		{"loopback wins over another address", ips(eth), []string{"127.0.0.1", eth}, []string{"127.0.0.1:443"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newPreflightFakes(t)
+			f.busy = map[int]bool{443: true}
+			f.busyHosts = map[string]bool{}
+			for _, h := range tc.hosts {
+				f.busyHosts[h] = true
+			}
+			if tc.hosts == nil {
+				f.busyHosts = nil
+			}
+			f.hostIPs = tc.host
+			var got []string
+			for _, b := range busyPorts(context.Background(), []int{25, 80, 443}) {
+				got = append(got, b.address)
+			}
+			if strings.Join(got, ",") != strings.Join(tc.want, ",") {
+				t.Fatalf("busy %v, want %v", got, tc.want)
+			}
+			for _, d := range f.localDials {
+				if strings.Contains(d, "fe80") || strings.Contains(d, "169.254") {
+					t.Fatalf("dialled link-local address %s", d)
+				}
+			}
+		})
+	}
+}
+
+func TestInitPublicNamesTheAddressOfATakenPort(t *testing.T) {
+	f := newPreflightFakes(t)
+	f.hostIPs = ips("203.0.113.7")
+	f.busy = map[int]bool{443: true}
+	f.busyHosts = map[string]bool{"203.0.113.7": true}
+	calls := fakeCompose(t, "")
+	code, _, stderr, cfgPath := publicInit(t)
+	if code != 1 || !strings.Contains(stderr, "port 443 is already in use on this host: something answers on 203.0.113.7:443.") {
+		t.Fatalf("exit %d stderr %s", code, stderr)
+	}
+	if _, err := os.Stat(cfgPath); err == nil {
+		t.Fatal("config written")
+	}
+	if len(*calls) != 0 {
+		t.Fatalf("docker ran: %v", *calls)
+	}
+}
+
+func TestBusyPortsFallsBackToLoopbackWhenInterfacesCannotBeListed(t *testing.T) {
+	f := newPreflightFakes(t)
+	f.hostIPsErr = errors.New("netlink: permission denied")
+	f.hostIPs = ips("203.0.113.7") // ignored with the error
+	if got := busyPorts(context.Background(), []int{25, 80, 443}); len(got) != 0 {
+		t.Fatalf("busy %v", got)
+	}
+	want := map[string]bool{"127.0.0.1:25": true, "127.0.0.1:80": true, "127.0.0.1:443": true}
+	if len(f.localDials) != len(want) {
+		t.Fatalf("dials %v", f.localDials)
+	}
+	for _, d := range f.localDials {
+		if !want[d] {
+			t.Fatalf("dials %v", f.localDials)
+		}
+	}
+	f.busy = map[int]bool{80: true}
+	got := busyPorts(context.Background(), []int{25, 80, 443})
+	if len(got) != 1 || got[0].address != "127.0.0.1:80" {
+		t.Fatalf("busy %v", got)
+	}
+}
+
+func TestBusyPortsKeepsItsTimeWithManyAddresses(t *testing.T) {
+	newPreflightFakes(t)
+	var all []net.IP
+	for i := 1; i <= 500; i++ {
+		all = append(all, net.IPv4(10, 0, byte(i/250), byte(i%250+1)))
+	}
+	preflightHostIPs = func() ([]net.IP, error) { return all, nil }
+	if n := len(preflightHosts()); n != 1+maxExtraAddresses {
+		t.Fatalf("%d addresses dialled", n)
+	}
+	var mu sync.Mutex
+	dials := 0
+	// A black-holed address: the dial hangs until its context ends.
+	preflightDialLocal = func(ctx context.Context, _ string) error {
+		mu.Lock()
+		dials++
+		mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Minute):
+			return nil
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	got := busyPorts(ctx, []int{25, 80, 443})
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("took %v", elapsed)
+	}
+	if len(got) != 0 {
+		t.Fatalf("busy %v", got)
+	}
+	if want := 3 * (1 + maxExtraAddresses); dials != want {
+		t.Fatalf("%d dials, want %d", dials, want)
 	}
 }
 
