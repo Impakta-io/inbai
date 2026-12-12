@@ -441,7 +441,10 @@ func TestInitDockerStackPublishesNoSubmissionPort(t *testing.T) {
 
 // TestStackComposeServicesRestart keeps the restart policy on every service.
 // Without it the containers stay stopped after a reboot or a Docker restart.
+// Stalwart's policy comes from STALWART_RESTART, which init sets to "no" only
+// in recovery mode, so it defaults to unless-stopped.
 func TestStackComposeServicesRestart(t *testing.T) {
+	policy := map[string]string{"stalwart": "restart: ${STALWART_RESTART:-unless-stopped}"}
 	services := map[string]bool{}
 	current, inServices := "", false
 	for _, line := range strings.Split(string(stackCompose), "\n") {
@@ -455,8 +458,12 @@ func TestStackComposeServicesRestart(t *testing.T) {
 		case inServices && indent == 2 && strings.HasSuffix(trimmed, ":"):
 			current = strings.TrimSuffix(trimmed, ":")
 			services[current] = false
-		case inServices && current != "" && indent == 4 && trimmed == "restart: unless-stopped":
-			services[current] = true
+		case inServices && current != "" && indent == 4 && strings.HasPrefix(trimmed, "restart:"):
+			want := policy[current]
+			if want == "" {
+				want = "restart: unless-stopped"
+			}
+			services[current] = trimmed == want
 		}
 	}
 	for _, name := range []string{"postgres", "stalwart", "caddy"} {
@@ -466,7 +473,7 @@ func TestStackComposeServicesRestart(t *testing.T) {
 	}
 	for name, ok := range services {
 		if !ok {
-			t.Errorf("service %s has no restart: unless-stopped", name)
+			t.Errorf("service %s has no restart policy, or the wrong one", name)
 		}
 	}
 }

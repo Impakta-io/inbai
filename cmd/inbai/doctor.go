@@ -9,8 +9,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"time"
 
 	"github.com/Impakta-io/inbai/internal/config"
@@ -118,7 +120,7 @@ func doctorRound(ctx context.Context, client *stalwart.Client, cfg config.File, 
 		return []doctor.Line{{Text: fmt.Sprintf("Domain %s: domain is not configured in Stalwart; fix: run inbai domain add --domain %s", name, name)}}, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, stalwartDownHint(err, cfg)
 	}
 	parsed, err := stalwart.ParseZone(zone)
 	if err != nil {
@@ -129,6 +131,18 @@ func doctorRound(ctx context.Context, client *stalwart.Client, cfg config.File, 
 		records[i] = doctor.Record{Name: record.Name, Type: record.Type, Value: record.Value}
 	}
 	return doctor.Run(ctx, records, cfg.Hostname, cfg.PublicURL, doctorProbe), nil
+}
+
+// stalwartDownHint adds the next step when nothing answers at Stalwart's URL in
+// Docker mode. A stopped container looks like that, and so does one that an
+// interrupted inbai init left in recovery mode.
+func stalwartDownHint(err error, cfg config.File) error {
+	var dial *net.OpError
+	if cfg.StackDir == "" || !errors.As(err, &dial) || dial.Op != "dial" {
+		return err
+	}
+	return fmt.Errorf("%w\nStalwart does not answer at %s. See the stack's state with: docker compose -f \"%s\" ps -a\n"+
+		"If Stalwart is stopped or inbai init was interrupted, run inbai init again with the same domain and flags", err, cfg.StalwartURL, filepath.Join(cfg.StackDir, "compose.yaml"))
 }
 
 func countOpen(lines []doctor.Line) int {

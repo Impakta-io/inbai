@@ -249,28 +249,38 @@ func (s dockerStack) admin() *stalwart.Client {
 
 // inRecovery runs docker compose with upArgs in recovery mode, waits for the
 // recovery API, calls fn, and restarts Stalwart in normal mode. It leaves
-// recovery mode when a step fails, too.
+// recovery mode when a step fails or ctx is cancelled, too.
+//
+// The recovery container has no restart policy. If init dies before it leaves
+// recovery mode, as with kill -9 or a power cut, the container stays stopped
+// after a reboot instead of serving the recovery API.
 func (s dockerStack) inRecovery(ctx context.Context, upArgs []string, fn func() error) error {
 	recoveryEnv := []string{
 		"STALWART_RECOVERY_MODE=1",
 		"STALWART_RECOVERY_ADMIN=admin:" + s.recoveryPassword,
+		"STALWART_RESTART=no",
+	}
+	fail := func(err error) error {
+		progress(s.progress, "Switching Stalwart out of recovery mode...\n")
+		if leaveErr := s.leaveRecovery(ctx); leaveErr != nil {
+			return errors.Join(err, leaveErr)
+		}
+		return err
 	}
 	if out, err := runCompose(ctx, s.dir, recoveryEnv, nil, append([]string{"-f", "compose.yaml"}, upArgs...)...); err != nil {
-		return fmt.Errorf("docker compose up: %w\n%s", err, trimTail(string(out), 2000))
-	}
-	cleanup := func() {
-		c, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		_ = s.leaveRecovery(c)
+		err = fmt.Errorf("docker compose up: %w\n%s", err, trimTail(string(out), 2000))
+		// Cut short, Compose may have created Stalwart in recovery mode.
+		if ctx.Err() != nil {
+			return fail(err)
+		}
+		return err
 	}
 	progress(s.progress, "Waiting for Stalwart recovery API...\n")
 	if err := s.wait(ctx, "Stalwart recovery API", s.recoveryURL+"/jmap/", false); err != nil {
-		cleanup()
-		return err
+		return fail(err)
 	}
 	if err := fn(); err != nil {
-		cleanup()
-		return err
+		return fail(err)
 	}
 	progress(s.progress, "Switching Stalwart to normal mode...\n")
 	if err := s.leaveRecovery(ctx); err != nil {
@@ -279,14 +289,26 @@ func (s dockerStack) inRecovery(ctx context.Context, upArgs []string, fn func() 
 	return s.wait(ctx, "Stalwart HTTPS API", s.httpsURL+"/jmap/", true)
 }
 
+// errStillInRecovery marks an error after which Stalwart may still run in
+// recovery mode.
+var errStillInRecovery = errors.New("the Stalwart container may still be in recovery mode; run inbai init again to switch it to normal mode")
+
+// leaveRecoveryTimeout bounds the restart out of recovery mode.
+const leaveRecoveryTimeout = time.Minute
+
+// leaveRecovery recreates Stalwart in normal mode. It runs to the end even when
+// ctx is cancelled, because an interrupted init must not leave recovery mode on.
 func (s dockerStack) leaveRecovery(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), leaveRecoveryTimeout)
+	defer cancel()
 	normalEnv := []string{
 		"STALWART_RECOVERY_MODE=0",
 		"STALWART_RECOVERY_ADMIN=",
+		"STALWART_RESTART=unless-stopped",
 	}
 	out, err := runCompose(ctx, s.dir, normalEnv, nil, "-f", "compose.yaml", "up", "-d", "--force-recreate", "stalwart")
 	if err != nil {
-		return fmt.Errorf("restart stalwart out of recovery mode: %w\n%s", err, trimTail(string(out), 2000))
+		return fmt.Errorf("restart stalwart out of recovery mode: %w\n%s\n%w", err, trimTail(string(out), 2000), errStillInRecovery)
 	}
 	return nil
 }

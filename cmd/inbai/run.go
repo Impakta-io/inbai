@@ -223,7 +223,10 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 				return 1
 			}
 		}
-		dockerRes, err := initDockerStack(context.Background(), dockerInitOptions{
+		// Ctrl-C or SIGTERM cancels ctx. initDockerStack then leaves recovery
+		// mode before it returns.
+		ctx, stop := interruptible(context.Background())
+		dockerRes, err := initDockerStack(ctx, dockerInitOptions{
 			Domain:       *domain,
 			Hostname:     *hostname,
 			StackDir:     dir,
@@ -241,6 +244,16 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 			OperatorPassword:      operatorPassword,
 			ResetOperatorPassword: resetOperator,
 		})
+		stop()
+		if sig, ok := interruption(ctx); ok {
+			writef(stderr, "init: stopped by %s before setup finished. %s was not updated.\n", sig.name(), path)
+			if errors.Is(err, errStillInRecovery) {
+				writef(stderr, "init: %s\n", err)
+			} else {
+				writef(stderr, "Stalwart was not left in recovery mode. Run inbai init again to finish.\n")
+			}
+			return sig.exitCode()
+		}
 		if err != nil {
 			writef(stderr, "init: %s\n", err)
 			return 1

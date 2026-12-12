@@ -25,6 +25,8 @@ Each line is `ok` or `fix`. The command exits 0 only when every line is `ok`. Af
 
 The fix text for each line is the one `inbai doctor` prints. [Run inbAI on a public host](public-host.md#7-run-the-check) shows a passing report.
 
+When nothing answers at Stalwart's URL after a Docker-mode `init`, `doctor` prints no lines and exits 1. It prints the connection error, the `docker compose ps -a` command for the stack, and says to run `inbai init` again if Stalwart is stopped or `init` was interrupted. See [Init was interrupted](#init-was-interrupted).
+
 ## Request logs
 
 `inbaid` writes one JSON object per request to standard error. The fields are `time`, `requestId`, `method`, `path`, `status`, and `durationMs`. The path has no query string. Headers and bodies are not written, so a token in `Authorization` does not appear.
@@ -62,9 +64,19 @@ docker compose -p inbai -f "<config-dir>/stack/compose.yaml" down -v
 
 That deletes the earlier install's mail, inboxes, and accounts. Run `inbai init` again afterwards.
 
+## Init was interrupted
+
+Docker-mode `inbai init` starts Stalwart in recovery mode, with a one-time admin password, to set up the domain. It then recreates the container in normal mode.
+
+When init is stopped with Ctrl-C or `SIGTERM`, it switches Stalwart back to normal mode before it exits. It exits with code 130 for Ctrl-C and 143 for `SIGTERM`, and it does not write `config.json`. If the switch fails, init says that the Stalwart container may still be in recovery mode.
+
+When init is killed outright, with `kill -9` or a power cut, it cannot switch back. The container keeps running in recovery mode until the next reboot or Docker restart. A recovery-mode container has no restart policy, so after that it stays stopped instead of serving the recovery API. `inbai doctor` then says that Stalwart does not answer.
+
+In every case, run `inbai init` again with the same domain and flags. It starts Stalwart in recovery mode with a new password, finishes the setup, and switches it back to normal mode.
+
 ## Everything stopped after a reboot
 
-The stack that `inbai init` writes sets `restart: unless-stopped`, so Docker starts its containers again after a reboot. A stack from an older `inbai` has no policy; run `inbai init` again with the same domain to add it. Containers stopped with `docker compose stop` or `down` stay stopped. See [After a reboot](public-host.md#after-a-reboot) for what to check.
+The stack that `inbai init` writes sets `restart: unless-stopped`, so Docker starts its containers again after a reboot. A stack from an older `inbai` has no policy; run `inbai init` again with the same domain to add it. Containers stopped with `docker compose stop` or `down` stay stopped. So does a Stalwart container that an interrupted `init` left in recovery mode; see [Init was interrupted](#init-was-interrupted). See [After a reboot](public-host.md#after-a-reboot) for what to check.
 
 ## `inbai` gets 401 from `inbaid`
 
