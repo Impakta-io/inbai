@@ -393,7 +393,7 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 		} else {
 			writef(stdout, "Start the server with: inbaid serve\n")
 		}
-		writef(stdout, "Stop the stack with: docker compose -f %q down\n", filepath.Join(cfg.StackDir, "compose.yaml"))
+		writef(stdout, "Stop the stack with: docker compose -f \"%s\" down\n", filepath.Join(cfg.StackDir, "compose.yaml"))
 		if installing {
 			if mail, ok := readInitMailRecords(cfg); ok {
 				writef(stdout, "\nPublish these mail DNS records at your DNS provider:\n")

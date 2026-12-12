@@ -319,7 +319,7 @@ func (s dockerStack) wait(ctx context.Context, what, rawURL string, insecure boo
 	case strings.Contains(postgresLog, "password authentication failed"):
 		fmt.Fprintf(&b, "PostgreSQL rejected the password. If an earlier install used Compose project %s, its volumes may hold a different PostgreSQL password.\n", s.project)
 		b.WriteString("Removing them deletes that install's mail and accounts. To remove them, run:\n")
-		fmt.Fprintf(&b, "  docker compose -p %s -f %q down -v\n", s.project, filepath.Join(s.dir, "compose.yaml"))
+		fmt.Fprintf(&b, "  docker compose -p %s -f \"%s\" down -v\n", s.project, filepath.Join(s.dir, "compose.yaml"))
 		b.WriteString("Then run inbai init again.")
 	case strings.Contains(stalwartLog, "Permission denied"):
 		b.WriteString("Stalwart could not write to a path it needs: a mount is not writable by the container user. Check the owner and mode of the mounted directory and of the stack directory, then run inbai init again.")
