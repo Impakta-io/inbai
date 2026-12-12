@@ -181,11 +181,11 @@ func TestInitNeverCallsTheInstallerWhenItShouldNot(t *testing.T) {
 			}
 			return ""
 		})
-		if code != 0 || len(f.calls) != 0 {
+		if code != 2 || len(f.calls) != 0 {
 			t.Fatalf("exit %d, ran %v: %s", code, f.calls, stderr.String())
 		}
-		if strings.Contains(stdout.String(), "as a service") || strings.Contains(stdout.String(), "systemd") {
-			t.Fatalf("external init mentions the service:\n%s", stdout.String())
+		if !strings.Contains(stderr.String(), "--public needs Docker mode") || stdout.Len() != 0 {
+			t.Fatalf("stdout %q stderr %q", stdout.String(), stderr.String())
 		}
 	})
 }

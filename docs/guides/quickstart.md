@@ -61,7 +61,7 @@ The connect code lets an agent register itself with this server. You do not need
 If it fails:
 
 - `config already records domain ...`: this computer already ran `init` for another domain. `init` will not change the domain. Pass that domain, or remove the config file as described in [Install](install.md#config-directory).
-- `init` fails while trying to reach Stalwart on `127.0.0.1:8080`, and never starts Docker: `INBAI_RECOVERY_PASSWORD` is set in your shell, which makes `init` bootstrap a Stalwart you already run instead of starting one. Unset the variable and run `init` again.
+- `init` fails while trying to reach Stalwart on `127.0.0.1:8080`, and never starts Docker: `INBAI_RECOVERY_PASSWORD` is set in your shell, which makes `init` bootstrap a Stalwart you already run instead of starting one. The first line `init` prints says so (`init: external mode, because INBAI_RECOVERY_PASSWORD is set in the environment`). Unset the variable and run `init` again. With `--public`, `--stack-dir`, or a port flag, `init` stops with an error instead.
 - A timeout, with Stalwart and PostgreSQL logs: see [Init times out](troubleshooting.md#init-times-out).
 
 By default every port binds to `127.0.0.1`, so the stack does not clash with services on your computer. The ports are listed in [Run inbAI on a public host](public-host.md#ports).

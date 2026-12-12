@@ -408,7 +408,6 @@ func TestInitWithoutPublicOrInExternalModeMakesNoPreflightCall(t *testing.T) {
 		{"local docker", false, nil},
 		{"local docker json", false, []string{"--json"}},
 		{"external", true, nil},
-		{"external with --public", true, []string{"--public", "--no-docker"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newPreflightFakes(t)
