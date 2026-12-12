@@ -351,10 +351,16 @@ func (s *Service) grantedInMemory(agent, after string, limit int) []store.Grante
 // owner on that exact inbox. perm is read, send, reply, or delete: owner, manage, inbox:create,
 // and inbox:provision are ErrForbidden, and so is * as the inbox. The owner check comes first,
 // so a caller that does not own the inbox learns nothing about agent. agent must be another
-// agent that a credential names. The owner grant is checked again in the transaction that
-// writes the share, so a share cannot outlive a delete that runs at the same time.
+// agent that a credential names. An owner shares only a permission it holds itself on that
+// inbox, so an owner without send, as INBAI_OWNER_SENDS=false makes it, cannot give send away.
+// Both grants are checked again in the transaction that writes the share, so a share cannot
+// outlive a delete or a revoke that runs at the same time.
 func (s *Service) Share(ctx context.Context, caller Caller, identities Identities, inbox, agent string, perm Permission) error {
 	if err := s.permitShare(ctx, caller, inbox, agent, perm); err != nil {
+		return err
+	}
+	// Not in permitShare: Unshare uses it, and an owner may take back a share it no longer holds.
+	if err := s.permit(ctx, caller, inbox, perm); err != nil {
 		return err
 	}
 	if identities == nil {
@@ -430,12 +436,13 @@ func (s *Service) writeShare(ctx context.Context, caller Caller, inbox, agent st
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	held, exists := owner == "", false
+	owns, holds, exists := owner == "", owner == "", false
 	for _, item := range s.grants {
-		held = held || item.agent == owner && item.inbox == inbox && item.perm == PermOwner
+		owns = owns || item.agent == owner && item.inbox == inbox && item.perm == PermOwner
+		holds = holds || item.agent == owner && item.inbox == inbox && item.perm == perm
 		exists = exists || item.agent == agent && item.inbox == inbox && item.perm == perm
 	}
-	if !held {
+	if !owns || !holds {
 		return ErrForbidden
 	}
 	if !exists {

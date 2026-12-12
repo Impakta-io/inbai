@@ -74,9 +74,20 @@ func TestOwnershipGrantsInPostgres(t *testing.T) {
 	if ok, _ := db.HasGrant(ctx, "carol", "inbox-a", "read"); ok {
 		t.Fatal("a refused share was written")
 	}
+	// The owner shares only a permission it holds itself: ada's read was revoked above.
+	if err := db.ShareGrant(ctx, "ada", "owner", "bob", "inbox-a", "read"); !errors.Is(err, ErrNotHeld) {
+		t.Fatalf("share of a permission the owner lacks err %v", err)
+	}
+	if ok, _ := db.HasGrant(ctx, "bob", "inbox-a", "read"); ok {
+		t.Fatal("a share of a permission the owner lacks was written")
+	}
+	if err := db.SaveGrant(ctx, "ada", "inbox-a", "read"); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.ShareGrant(ctx, "ada", "owner", "bob", "inbox-a", "read"); err != nil {
 		t.Fatal(err)
 	}
+	// An empty owner, the operator, shares anything.
 	if err := db.ShareGrant(ctx, "", "owner", "carol", "inbox-a", "send"); err != nil {
 		t.Fatal(err)
 	}
