@@ -108,6 +108,12 @@ func (s *Server) Handler() http.Handler {
 			public.ServeHTTP(w, r)
 			return
 		}
+		// The Origin check comes before authentication, so a refused page learns nothing more.
+		if r.URL.Path == "/mcp" && !mcp.AllowOrigin(r, s.Issuer) {
+			writeProblem(w, http.StatusForbidden, "Forbidden", "Origin is not allowed on /mcp. "+
+				"Send no Origin, the origin of the public URL, or a loopback origin")
+			return
+		}
 		caller, ok := s.authenticate(w, r)
 		if !ok {
 			return
