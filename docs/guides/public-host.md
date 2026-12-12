@@ -328,6 +328,12 @@ The stack pins the image `stalwartlabs/stalwart:v1`. A new `inbai` may pin a new
 
 Do not edit `<config-dir>/stack/compose.yaml` to change the tag. Every `inbai init` rewrites that file from the copy inside the `inbai` program.
 
+## Switch back to a local trial
+
+Run `inbai init` again with the same domain and without `--public`. It rewrites the stack without the `public` profile, and it stops and removes the Caddy container if one exists, so ports 80 and 443 are free and the API host is no longer served. It prints `Stopping and removing the Caddy container from an earlier --public run...` when it does. If Docker cannot remove the container, `init` prints a warning and carries on. Then run `docker compose -f "<config-dir>/stack/compose.yaml" --profile public rm --stop --force caddy` yourself.
+
+The `caddy` volume, which holds the certificate, and `<config-dir>/stack/Caddyfile` stay, and a later `--public` run reuses them. `init` does not undo the rest of a public install. `publicUrl` stays in `config.json` until you change it, the systemd service for `inbaid` stays installed, and Stalwart's SMTP port goes back to `127.0.0.1:2525`, so outside mail no longer arrives. Review each before you rely on the host as local.
+
 ## Stop and remove the stack
 
 Stop `inbaid` first. Then stop the containers and keep their data:

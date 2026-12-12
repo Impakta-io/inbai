@@ -184,6 +184,9 @@ func fakeCompose(t *testing.T, logs string) *[]composeCall {
 	origRun, origWait := runCompose, waitForURL
 	t.Cleanup(func() { runCompose, waitForURL = origRun, origWait })
 	runCompose = func(_ context.Context, dir string, env []string, out io.Writer, args ...string) ([]byte, error) {
+		if isCaddyLookup(args) {
+			return nil, nil // no Caddy container; not a call these tests count
+		}
 		mu.Lock()
 		defer mu.Unlock()
 		calls = append(calls, composeCall{dir: dir, env: append([]string(nil), env...), args: append([]string(nil), args...), out: out})

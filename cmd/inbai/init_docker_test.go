@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -86,6 +87,9 @@ func TestInitDockerModeFullFlowAndIdempotency(t *testing.T) {
 	origRun := runCompose
 	t.Cleanup(func() { runCompose = origRun })
 	runCompose = func(_ context.Context, dir string, env []string, out io.Writer, args ...string) ([]byte, error) {
+		if isCaddyLookup(args) {
+			return nil, nil // no Caddy container; not a call these tests count
+		}
 		calls = append(calls, composeCall{dir: dir, env: append([]string(nil), env...), args: append([]string(nil), args...), out: out})
 		for _, kv := range env {
 			if strings.HasPrefix(kv, "STALWART_RECOVERY_ADMIN=admin:") {
@@ -523,6 +527,9 @@ func TestInitDockerLeavesRecoveryOnBootstrapError(t *testing.T) {
 		waitForURL = origWait
 	})
 	runCompose = func(_ context.Context, dir string, env []string, out io.Writer, args ...string) ([]byte, error) {
+		if isCaddyLookup(args) {
+			return nil, nil // no Caddy container; not a call these tests count
+		}
 		calls = append(calls, composeCall{dir: dir, env: append([]string(nil), env...), args: append([]string(nil), args...), out: out})
 		return []byte("ok"), nil
 	}
@@ -559,4 +566,9 @@ func containsEnv(env []string, want string) bool {
 		}
 	}
 	return false
+}
+
+// isCaddyLookup is init's "is a Caddy container left from --public" check.
+func isCaddyLookup(args []string) bool {
+	return slices.Contains(args, "ps") && slices.Contains(args, "caddy")
 }
