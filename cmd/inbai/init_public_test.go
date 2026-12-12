@@ -216,3 +216,77 @@ func TestCaddyfileExposesOnlyRemoteRoutes(t *testing.T) {
 		t.Errorf("more than one proxy route:\n%s", got)
 	}
 }
+
+func TestLoopbackListenAddr(t *testing.T) {
+	for raw, want := range map[string]string{
+		"http://127.0.0.1:8787":    "127.0.0.1:8787",
+		"http://127.0.0.1:9000/":   "127.0.0.1:9000",
+		"http://localhost:9000":    "localhost:9000",
+		"http://[::1]:9000":        "[::1]:9000",
+		"http://127.0.0.2:00090":   "127.0.0.2:90",
+		"https://127.0.0.1:9000":   "",
+		"http://127.0.0.1":         "",
+		"http://10.0.0.5:9000":     "",
+		"http://api.example.com:1": "",
+		"http://127.0.0.1:0":       "",
+		"http://127.0.0.1:99999":   "",
+		"http://127.0.0.1:+90":     "",
+		"http://127.0.0.1:9000/x":  "",
+		"http://a@127.0.0.1:9000":  "",
+		"http://127.0.0.1:9000?x":  "",
+		"http://[::1%25lo]:9000":   "",
+		"":                         "",
+	} {
+		got, ok := loopbackListenAddr(raw)
+		if got != want || ok != (want != "") {
+			t.Errorf("loopbackListenAddr(%q) = %q, %v; want %q", raw, got, ok, want)
+		}
+	}
+}
+
+func TestCaddyfileFollowsTheUpstream(t *testing.T) {
+	if caddyfile("api.example.com") != caddyfileFor("api.example.com", "127.0.0.1:8787") {
+		t.Error("caddyfile is not the default upstream")
+	}
+	got := caddyfileFor("api.example.com", "127.0.0.1:9000")
+	if !strings.Contains(got, "\t\treverse_proxy 127.0.0.1:9000\n") || strings.Contains(got, "8787") {
+		t.Errorf("Caddyfile:\n%s", got)
+	}
+}
+
+func TestInitPublicCaddyFollowsAPIURL(t *testing.T) {
+	for _, tc := range []struct {
+		apiURL, upstream string
+		note             bool
+	}{
+		{"http://127.0.0.1:9100", "127.0.0.1:9100", false},
+		{"", "127.0.0.1:8787", false},
+		{"https://127.0.0.1:9100", "127.0.0.1:8787", true},
+		{"http://10.0.0.5:9100", "127.0.0.1:8787", true},
+		{"http://127.0.0.1", "127.0.0.1:8787", true},
+	} {
+		recovery := fakeRecovery(t, &recoveryState{keySecret: "shown-once"})
+		https := fakeHTTPS(t, func(string) int { return http.StatusOK }, nil)
+		fakeCompose(t, "")
+		dir := t.TempDir()
+		cfgPath := filepath.Join(dir, "config.json")
+		extra := []string{"--public", "--api-host", "api.example.com"}
+		if tc.apiURL != "" {
+			extra = append(extra, "--api-url", tc.apiURL)
+		}
+		var stdout, stderr bytes.Buffer
+		if code := run(dockerInitArgs(cfgPath, recovery, https, extra...), &stdout, &stderr, noEnv); code != 0 {
+			t.Fatalf("%s: exit %d stderr %s", tc.apiURL, code, stderr.String())
+		}
+		caddy, err := os.ReadFile(filepath.Join(dir, "stack", "Caddyfile"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(caddy), "reverse_proxy "+tc.upstream+"\n") {
+			t.Errorf("%s: Caddyfile:\n%s", tc.apiURL, caddy)
+		}
+		if got := strings.Contains(stderr.String(), "Caddy proxies to 127.0.0.1:8787 and inbaid must listen there"); got != tc.note {
+			t.Errorf("%s: note %v, stderr %q", tc.apiURL, got, stderr.String())
+		}
+	}
+}

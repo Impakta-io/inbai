@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -152,7 +153,11 @@ func initDockerStack(ctx context.Context, opts dockerInitOptions) (dockerInitRes
 	caddy := ""
 	services := "PostgreSQL and Stalwart"
 	if opts.Public {
-		caddy = caddyfile(opts.APIHost)
+		upstream, note := caddyUpstream(opts.Existing.APIURL)
+		if note != "" {
+			progress(opts.Progress, "%s\n", note)
+		}
+		caddy = caddyfileFor(opts.APIHost, upstream)
 		services = "PostgreSQL, Stalwart, and Caddy"
 	}
 	if err := writeStackFiles(opts.StackDir, stackEnv(project, pgPassword, opts), caddy); err != nil {
@@ -416,9 +421,58 @@ func stackEnv(project, pgPassword string, opts dockerInitOptions) string {
 	return b.String()
 }
 
-// inbaidUpstream is the address Caddy proxies to: inbaid serve's default
-// listen address on the host.
+// inbaidUpstream is the address Caddy proxies to unless the stored API URL
+// names another loopback address: inbaid serve's default listen address.
 var inbaidUpstream = strings.TrimPrefix(config.DefaultAPIURL, "http://")
+
+// loopbackListenAddr returns the host:port of apiURL when it is an http URL
+// on a loopback host with a numeric port and nothing else: no user, path,
+// query, or fragment. It is the address inbaid must listen on for that API
+// URL to work. The result is built from the parsed parts, so it holds only an
+// IP address or "localhost", and digits.
+func loopbackListenAddr(apiURL string) (string, bool) {
+	u, err := url.Parse(strings.TrimSpace(apiURL))
+	if err != nil || u.Scheme != "http" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
+		return "", false
+	}
+	if u.Path != "" && u.Path != "/" {
+		return "", false
+	}
+	host, portText := u.Hostname(), u.Port()
+	if host == "" || portText == "" {
+		return "", false
+	}
+	if host != "localhost" {
+		ip := net.ParseIP(host)
+		if ip == nil || !ip.IsLoopback() || strings.Contains(host, "%") {
+			return "", false
+		}
+	}
+	for _, r := range portText {
+		if r < '0' || r > '9' {
+			return "", false
+		}
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil || port < 1 || port > 65535 {
+		return "", false
+	}
+	return net.JoinHostPort(host, strconv.Itoa(port)), true
+}
+
+// caddyUpstream is where Caddy proxies to, given the API URL init stores. It
+// is that URL's host and port when loopbackListenAddr accepts it, else
+// inbaid's default address. note is one plain line for the operator when the
+// stored URL is set and Caddy cannot follow it.
+func caddyUpstream(apiURL string) (upstream, note string) {
+	if strings.TrimSpace(apiURL) == "" {
+		return inbaidUpstream, ""
+	}
+	if addr, ok := loopbackListenAddr(apiURL); ok {
+		return addr, ""
+	}
+	return inbaidUpstream, fmt.Sprintf("Caddy proxies to %s and inbaid must listen there; the API URL %s is not an http loopback address with a port, so Caddy does not follow it.", inbaidUpstream, apiURL)
+}
 
 // caddyfile is the Caddy config for public mode. Caddy obtains a certificate
 // for apiHost and proxies the routes remote clients use to inbaid. Every other
@@ -427,6 +481,12 @@ var inbaidUpstream = strings.TrimPrefix(config.DefaultAPIURL, "http://")
 // ignores case before it compares, so an encoded path does not slip past.
 // apiHost must have passed validHostName.
 func caddyfile(apiHost string) string {
+	return caddyfileFor(apiHost, inbaidUpstream)
+}
+
+// caddyfileFor is caddyfile with the address Caddy proxies to. upstream must
+// have passed loopbackListenAddr or be inbaidUpstream.
+func caddyfileFor(apiHost, upstream string) string {
 	return `# Written by inbai init --public. A rerun of inbai init replaces this file.
 {
 	# Caddy runs on the host network, so its admin API would listen on the
@@ -441,7 +501,7 @@ func caddyfile(apiHost string) string {
 		not path /v1/hooks /v1/hooks/*
 	}
 	handle @remote {
-		reverse_proxy ` + inbaidUpstream + `
+		reverse_proxy ` + upstream + `
 	}
 	handle {
 		respond 404

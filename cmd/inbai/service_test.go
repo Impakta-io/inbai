@@ -225,7 +225,7 @@ func TestInstallServiceAsRoot(t *testing.T) {
 	if f.files["/etc/systemd/system/inbaid.service"] != string(systemd.Unit) {
 		t.Fatal("the installed unit is not the packaged unit, byte for byte")
 	}
-	if got := f.files["/etc/systemd/system/inbaid.service.d/10-inbai.conf"]; got != renderDropIn("ops", fakeConfigPath, fakeInbaidPath) {
+	if got := f.files["/etc/systemd/system/inbaid.service.d/10-inbai.conf"]; got != renderDropInAddr("ops", fakeConfigPath, fakeInbaidPath, strings.TrimPrefix(srv.URL, "http://")) {
 		t.Fatalf("drop-in:\n%s", got)
 	}
 }
@@ -260,7 +260,7 @@ func TestInstallServiceThroughSudoRestartsAnActiveService(t *testing.T) {
 	if strings.Join(f.calls, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("commands:\n%s", strings.Join(f.calls, "\n"))
 	}
-	if got := f.files["/etc/systemd/system/inbaid.service.d/10-inbai.conf"]; !strings.Contains(got, "ExecStart=\nExecStart=/opt/inbai/bin/inbaid serve --config ${INBAI_CONFIG}\n") {
+	if got := f.files["/etc/systemd/system/inbaid.service.d/10-inbai.conf"]; !strings.Contains(got, "ExecStart=\nExecStart=/opt/inbai/bin/inbaid serve --config ${INBAI_CONFIG} --addr 127.0.0.1:") {
 		t.Fatalf("drop-in:\n%s", got)
 	}
 }
@@ -495,5 +495,43 @@ func TestServiceStatus(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), srv.URL+"/healthz: ok") {
 		t.Fatalf("stdout %q", stdout.String())
+	}
+}
+
+func TestRenderDropInAddr(t *testing.T) {
+	const head = "# Written by inbai service install. Running it again replaces this file.\n[Service]\nUser=ops\nEnvironment=INBAI_CONFIG=" + fakeConfigPath + "\n"
+	if got := renderDropInAddr("ops", fakeConfigPath, fakeInbaidPath, "127.0.0.1:8787"); got != renderDropIn("ops", fakeConfigPath, fakeInbaidPath) {
+		t.Fatalf("the default address changed the drop-in:\n%s", got)
+	}
+	got := renderDropInAddr("ops", fakeConfigPath, fakeInbaidPath, "127.0.0.1:9000")
+	if want := head + "ExecStart=\nExecStart=" + fakeInbaidPath + " serve --config ${INBAI_CONFIG} --addr 127.0.0.1:9000\n"; got != want {
+		t.Fatalf("drop-in:\n%s", got)
+	}
+}
+
+func TestInstallServiceListensWhereTheAPIURLSays(t *testing.T) {
+	for _, tc := range []struct {
+		apiURL   string
+		wantAddr string
+	}{
+		{"http://127.0.0.1:9100", "127.0.0.1:9100"},
+		{"http://127.0.0.1:8787", ""},
+		{"https://api.example.com", ""},
+		{"http://10.0.0.5:9100", ""},
+		{"http://127.0.0.1", ""},
+	} {
+		f := &fakeRun{}
+		h := fakeServiceHostValue("linux", f)
+		useServiceHost(t, h)
+		p, err := h.plan(serviceOptions{ConfigPath: serviceTestConfig(t, tc.apiURL)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(p.DropIn, " --addr "); got != (tc.wantAddr != "") {
+			t.Errorf("%s: drop-in:\n%s", tc.apiURL, p.DropIn)
+		}
+		if tc.wantAddr != "" && !strings.Contains(p.DropIn, " serve --config ${INBAI_CONFIG} --addr "+tc.wantAddr+"\n") {
+			t.Errorf("%s: drop-in:\n%s", tc.apiURL, p.DropIn)
+		}
 	}
 }

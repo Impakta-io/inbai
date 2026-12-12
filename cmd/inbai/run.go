@@ -123,6 +123,10 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 		writef(stderr, "read config: %s\n", err)
 		return 1
 	}
+	if apiURL != "" {
+		// The stored API URL decides where Caddy proxies with --public.
+		existing.APIURL = apiURL
+	}
 	if existing.OperatorToken == "" && getenv != nil {
 		if supplied := strings.TrimSpace(getenv("INBAI_OPERATOR_TOKEN")); supplied != "" {
 			if err := config.CheckOperatorToken(supplied); err != nil {

@@ -177,15 +177,28 @@ func checkSystemdValue(what, value string) error {
 
 // renderDropIn is the drop-in that sets what the packaged unit leaves to the host.
 func renderDropIn(userName, configPath, inbaid string) string {
+	return renderDropInAddr(userName, configPath, inbaid, "")
+}
+
+// renderDropInAddr is renderDropIn with the address inbaid listens on. An addr
+// that is empty or inbaid's default adds no --addr.
+func renderDropInAddr(userName, configPath, inbaid, addr string) string {
+	if addr == inbaidUpstream {
+		addr = ""
+	}
 	var b strings.Builder
 	b.WriteString("# Written by inbai service install. Running it again replaces this file.\n")
 	b.WriteString("[Service]\n")
 	fmt.Fprintf(&b, "User=%s\n", userName)
 	fmt.Fprintf(&b, "Environment=INBAI_CONFIG=%s\n", configPath)
-	if inbaid != defaultInbaidPath {
+	if inbaid != defaultInbaidPath || addr != "" {
 		// An empty ExecStart= clears the unit's, then the next line sets ours.
 		b.WriteString("ExecStart=\n")
-		fmt.Fprintf(&b, "ExecStart=%s serve --config ${INBAI_CONFIG}\n", inbaid)
+		fmt.Fprintf(&b, "ExecStart=%s serve --config ${INBAI_CONFIG}", inbaid)
+		if addr != "" {
+			fmt.Fprintf(&b, " --addr %s", addr)
+		}
+		b.WriteString("\n")
 	}
 	return b.String()
 }
@@ -243,6 +256,8 @@ func (h serviceHost) plan(opts serviceOptions) (servicePlan, error) {
 	if cfg, err := readConfig(path); err == nil && cfg.APIURL != "" {
 		apiURL = cfg.APIURL
 	}
+	// inbaid listens where the API URL says, so the CLI and Caddy reach it.
+	listenAddr, _ := loopbackListenAddr(apiURL)
 	if path, err = h.abs(path); err != nil {
 		return servicePlan{}, serviceFail("config path: %v", err)
 	}
@@ -268,7 +283,7 @@ func (h serviceHost) plan(opts serviceOptions) (servicePlan, error) {
 		Inbaid: inbaid,
 		APIURL: strings.TrimRight(apiURL, "/"),
 		Unit:   systemd.Unit,
-		DropIn: renderDropIn(name, path, inbaid),
+		DropIn: renderDropInAddr(name, path, inbaid, listenAddr),
 		Root:   h.euid() == 0,
 	}, nil
 }
