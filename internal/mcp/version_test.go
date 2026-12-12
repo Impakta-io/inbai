@@ -12,6 +12,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/Impakta-io/inbai/internal/version"
 )
 
 func TestInitializeNegotiatesTheRevision(t *testing.T) {
@@ -141,5 +143,28 @@ func TestBatchSizeIsCapped(t *testing.T) {
 	if err := json.Unmarshal(over, &single); !ok || err != nil || single.Error == nil || single.Error.Code != -32600 ||
 		!strings.Contains(single.Error.Message, fmt.Sprint(MaxBatch)) {
 		t.Fatalf("batch of %d: %s", MaxBatch+1, over)
+	}
+}
+
+func TestInitializeReportsTheBuildVersion(t *testing.T) {
+	orig := version.Version
+	t.Cleanup(func() { version.Version = orig })
+	version.Version = "9.8.7-test"
+
+	req := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`
+	raw, ok := Dispatch(context.Background(), []byte(req), nil)
+	var resp struct {
+		Result struct {
+			ServerInfo struct {
+				Name    string `json:"name"`
+				Version string `json:"version"`
+			} `json:"serverInfo"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(raw, &resp); !ok || err != nil {
+		t.Fatalf("initialize %s %v", raw, err)
+	}
+	if resp.Result.ServerInfo.Version != "9.8.7-test" {
+		t.Fatalf("serverInfo.version = %q, want the build version 9.8.7-test: %s", resp.Result.ServerInfo.Version, raw)
 	}
 }
