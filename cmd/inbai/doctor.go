@@ -141,7 +141,7 @@ func stalwartDownHint(err error, cfg config.File) error {
 	if cfg.StackDir == "" || !errors.As(err, &dial) || dial.Op != "dial" {
 		return err
 	}
-	return fmt.Errorf("%w\nStalwart does not answer at %s. See the stack's state with: docker compose -f %q ps -a\n"+
+	return fmt.Errorf("%w\nStalwart does not answer at %s. See the stack's state with: docker compose -f \"%s\" ps -a\n"+
 		"If Stalwart is stopped or inbai init was interrupted, run inbai init again with the same domain and flags", err, cfg.StalwartURL, filepath.Join(cfg.StackDir, "compose.yaml"))
 }
 
