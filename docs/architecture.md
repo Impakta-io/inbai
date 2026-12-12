@@ -84,7 +84,7 @@ MCP tools are defined once and served two ways: Streamable HTTP at `/mcp` on `in
 
 ## Scaling rules
 
-- `inbaid` keeps no state on disk or in memory between requests.
+- With a database, `inbaid` keeps no state on disk or in memory between requests. Without one, the state named above stays in the process, so only one `inbaid` can run.
 - Coordination goes through PostgreSQL.
 - Stalwart is reached only through `MailBackend`.
 - Nothing in inbAI depends on a Stalwart Enterprise feature.
