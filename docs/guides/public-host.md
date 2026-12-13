@@ -303,7 +303,7 @@ docker compose ps -a
 sudo systemctl status inbaid
 ```
 
-Docker must start at boot, so `docker` must be enabled. If a container is stopped because someone stopped it, run `docker compose up -d`. If Stalwart is stopped and nobody stopped it, an interrupted `init` may have left it in recovery mode. Run `inbai init` again with the same domain and flags to finish the setup. The unit does not wait for the containers to be ready. If `inbaid` gave up before they answered, run `sudo systemctl restart inbaid`.
+Docker must start at boot, so `docker` must be enabled. If a container is stopped because someone stopped it, run `docker compose up -d`. If Stalwart is stopped and nobody stopped it, an interrupted `init` may have left it in recovery mode. Run `inbai init` again with the same domain and flags to finish the setup. The unit does not wait for the containers to be ready. If PostgreSQL does not answer within 10 seconds of `inbaid` starting, `inbaid` exits with an error, and systemd starts it again every 5 seconds until PostgreSQL answers, so you do not need to restart it. If it keeps failing, read why with `journalctl -u inbaid -e`.
 
 An install made by an older `inbai` has no restart policy. Run `inbai init` again with the same domain and the same flags, including `--public`, to add it.
 
