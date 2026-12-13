@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -57,9 +58,14 @@ func serve(args []string, stdout, stderr io.Writer, getenv func(string) string) 
 		writef(stderr, "config: %s\n", err)
 		return 1
 	}
+	explicit := *configPath != ""
 	cfg, cfgErr := readConfig(path)
 	token := resolveToken(cfg, getenv)
 	if token == "" {
+		if errors.Is(cfgErr, os.ErrNotExist) {
+			writef(stderr, "%s, or set INBAI_OPERATOR_TOKEN\n", missingConfigMessage(path, explicit))
+			return 2
+		}
 		writef(stderr, "INBAI_OPERATOR_TOKEN is required\n")
 		return 2
 	}
@@ -70,6 +76,10 @@ func serve(args []string, stdout, stderr io.Writer, getenv func(string) string) 
 	if err := config.CheckSigningKey([]byte(getenv("INBAI_SIGNING_KEY"))); err != nil {
 		writef(stderr, "%s\n", err)
 		return 2
+	}
+	if errors.Is(cfgErr, os.ErrNotExist) {
+		writef(stderr, "%s\n", missingConfigMessage(path, explicit))
+		return 1
 	}
 	if cfgErr != nil {
 		writef(stderr, "read config: %s\n", cfgErr)
@@ -270,6 +280,16 @@ func configPathOf(explicit string) (string, error) {
 		return "", err
 	}
 	return filepath.Join(dir, "inbai", "config.json"), nil
+}
+
+// missingConfigMessage says the config file is not there and names the path
+// that was looked for. An explicit --config path is one the operator typed,
+// so the message points at the flag as well.
+func missingConfigMessage(path string, explicit bool) string {
+	if explicit {
+		return "config file " + path + " does not exist: check --config, or run inbai init to write it"
+	}
+	return "config file not found at " + path + ": run inbai init to write it"
 }
 
 func readConfig(path string) (config.File, error) {

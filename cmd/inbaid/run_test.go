@@ -186,3 +186,65 @@ func TestServeRefusesAShortTokenFromConfig(t *testing.T) {
 		t.Fatalf("exit %d stderr %s", code, stderr.String())
 	}
 }
+
+func TestServeSaysWhenTheConfigFileIsMissing(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	t.Setenv("AppData", home)
+	defaultPath, err := configPathOf("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	explicit := filepath.Join(t.TempDir(), "missing.json")
+	cases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"default path", []string{"serve"}, "config file not found at " + defaultPath + ": run inbai init to write it"},
+		{"explicit path", []string{"serve", "--config", explicit}, "config file " + explicit + " does not exist: check --config, or run inbai init to write it"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := run(tc.args, &stdout, &stderr, func(string) string { return "" })
+			if code != 2 || !strings.Contains(stderr.String(), tc.want+", or set INBAI_OPERATOR_TOKEN") {
+				t.Fatalf("exit %d stderr %s", code, stderr.String())
+			}
+			if strings.Contains(stderr.String(), "INBAI_OPERATOR_TOKEN is required") {
+				t.Fatalf("names only the token: %s", stderr.String())
+			}
+		})
+	}
+}
+
+func TestServeNamesAMissingConfigFileWhenTheTokenIsSet(t *testing.T) {
+	explicit := filepath.Join(t.TempDir(), "missing.json")
+	var stdout, stderr bytes.Buffer
+	env := func(k string) string {
+		if k == "INBAI_OPERATOR_TOKEN" {
+			return "0123456789abcdef0123456789abcdef0123"
+		}
+		return ""
+	}
+	code := run([]string{"serve", "--config", explicit}, &stdout, &stderr, env)
+	if code != 1 || !strings.Contains(stderr.String(), "config file "+explicit+" does not exist") {
+		t.Fatalf("exit %d stderr %s", code, stderr.String())
+	}
+}
+
+func TestIMAPServeDoesNotReadAMissingConfigFile(t *testing.T) {
+	explicit := filepath.Join(t.TempDir(), "missing.json")
+	var stdout, stderr bytes.Buffer
+	env := func(k string) string {
+		if k == "INBAI_MAIL" {
+			return "imap"
+		}
+		return ""
+	}
+	code := run([]string{"serve", "--config", explicit}, &stdout, &stderr, env)
+	if code != 2 || stderr.String() != "INBAI_OPERATOR_TOKEN is required\n" {
+		t.Fatalf("exit %d stderr %s", code, stderr.String())
+	}
+}

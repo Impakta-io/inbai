@@ -145,7 +145,7 @@ Use this on a host where you cannot run `inbai service install`, or to see what 
    systemctl status inbaid
    ```
 
-   Expected: `Active: active (running)`. If the unit is `failed`, read its output with `journalctl -u inbaid -e`. The usual causes are a wrong `User=` or `INBAI_CONFIG` (the message is `INBAI_OPERATOR_TOKEN is required` or says the config is missing a service API key and to run `inbai init`), or the PostgreSQL and Stalwart containers not running.
+   Expected: `Active: active (running)`. If the unit is `failed`, read its output with `journalctl -u inbaid -e`. The usual causes are a wrong `User=` or `INBAI_CONFIG` (the message names the config file that was not found and says to run `inbai init`, or says the config is missing a service API key and to run `inbai init`), or the PostgreSQL and Stalwart containers not running.
 
 An override you made with `systemctl edit` is `override.conf`. It is read after the `10-inbai.conf` that `inbai service install` writes, so it wins. Remove it with `sudo systemctl revert inbaid` if you switch to `inbai service install`. Keep your own changes in such an override and not in `inbaid.service` itself: `inbai service install`, and every later `inbai init --public`, replaces that file with the packaged unit.
 
