@@ -79,6 +79,8 @@ Each tool in `tools/list` has `annotations`. `delete_inbox`, `share_inbox`, `uns
 
 `list_inboxes`, `list_messages`, and `search_messages` return the newest messages first, up to one page. The result carries `next`. When `next` is not empty, call the tool again with the same arguments and `cursor` set to that value to get the following, older page. An empty `next` means the last page. A message that arrives between pages is newer than every cursor, so it does not shift or repeat a page. It shows on a fresh first page.
 
+Treat `next` as an opaque string. Pass back exactly the value you got, to the same server and connection that returned it. Its form is not part of the contract and differs between `/mcp` and `inbai mcp serve`.
+
 ## Sender and reply recipient
 
 `send_message` and `reply_message` send as the inbox. Without `from` the message uses the inbox's own address. Any other `from` must be an address the mail server lets that inbox send as. Otherwise the tool returns an error and nothing is sent.
