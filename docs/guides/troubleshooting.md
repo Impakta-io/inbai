@@ -47,6 +47,17 @@ The response header `X-Request-Id` is the same value. Send that header when you 
 
 `inbai init --public` connects to the port on `127.0.0.1` before it writes anything. If something answers, it stops with `port 25 is already in use on this host` and prints a command such as `sudo ss -ltnp 'sport = :25'`. Run that command to see the process, stop it (often a system mail server such as Postfix, or a web server on 80 or 443), and run `init` again. Nothing was written, so a rerun is safe. Port 25 can move with `--smtp-port`, but 80 and 443 cannot, because Caddy needs them. A rerun on a host that already has a public install skips this check. `--skip-preflight` skips it too, and Docker then fails on the port instead.
 
+## Init says this host is a public install
+
+`inbai init` without `--public` on a host set up with `--public` stops with:
+
+```text
+init: this host is a public install; add --public to keep it, or --local to switch it back to a local trial.
+Nothing was written or changed.
+```
+
+Nothing was written, started, or stopped. To upgrade or repair the public host, run the same command again with `--public`. To turn the host into a local trial on purpose, add `--local` instead: SMTP goes back to loopback, so outside mail stops arriving, and Caddy is removed, so the API host stops answering. See [Switch back to a local trial](public-host.md#switch-back-to-a-local-trial). If you set `publicUrl` by hand for your own reverse proxy on a local install, `init` does not count that as public.
+
 ## Init times out
 
 Docker-mode `inbai init` pulls images first and prints Docker's progress. Stalwart then has 5 minutes to answer. When it does not, init prints the Stalwart container's state (for example `stalwart exited with code 2`), then the last 40 lines of the Stalwart log, then the last 15 lines of the PostgreSQL log, and stops. It ends with a hint chosen from those logs:

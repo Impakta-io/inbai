@@ -77,6 +77,9 @@ type dockerInitResult struct {
 	DatabaseURL string
 	StalwartURL string
 	StackDir    string
+	// Caddy is what a run without --public did with a Caddy container left by
+	// an earlier --public run: caddyNone, caddyRemoved or caddyFailed.
+	Caddy string
 }
 
 func (o *dockerInitOptions) applyDefaults() error {
@@ -158,8 +161,9 @@ func initDockerStack(ctx context.Context, opts dockerInitOptions) (dockerInitRes
 	if err := writeStackFiles(opts.StackDir, stackEnv(project, pgPassword, opts), caddy); err != nil {
 		return dockerInitResult{}, fmt.Errorf("write stack files: %w", err)
 	}
+	caddyState := ""
 	if !opts.Public {
-		stopCaddy(ctx, opts.StackDir, opts.Progress)
+		caddyState = stopCaddy(ctx, opts.StackDir, opts.Progress)
 	}
 
 	// Pull first, with its own timeout, so a slow download is visible and
@@ -233,6 +237,7 @@ func initDockerStack(ctx context.Context, opts dockerInitOptions) (dockerInitRes
 		DatabaseURL: fmt.Sprintf("postgres://stalwart:%s@127.0.0.1:%d/inbai?sslmode=disable", url.QueryEscape(pgPassword), opts.PGPort),
 		StalwartURL: opts.StalwartURL,
 		StackDir:    opts.StackDir,
+		Caddy:       caddyState,
 	}, nil
 }
 
@@ -241,23 +246,25 @@ func initDockerStack(ctx context.Context, opts dockerInitOptions) (dockerInitRes
 // manages caddy, and the old container would keep ports 80 and 443 and keep
 // proxying the API host. "--profile public" makes Compose see the service. The
 // caddy volume and the Caddyfile stay for a later --public run. Nothing here
-// fails init: no container is the normal local case.
-func stopCaddy(ctx context.Context, dir string, out io.Writer) {
+// fails init: no container is the normal local case. It returns caddyNone,
+// caddyRemoved or caddyFailed.
+func stopCaddy(ctx context.Context, dir string, out io.Writer) string {
 	base := []string{"-f", "compose.yaml", "--profile", "public"}
 	ids, err := runCompose(ctx, dir, nil, nil, append(base, "ps", "-a", "-q", "caddy")...)
 	if err != nil {
 		progress(out, "Warning: could not look for a Caddy container from an earlier --public run: %v\n", err)
-		return
+		return caddyFailed
 	}
 	if strings.TrimSpace(string(ids)) == "" {
-		return
+		return caddyNone
 	}
 	progress(out, "Stopping and removing the Caddy container from an earlier --public run...\n")
 	if msg, err := runCompose(ctx, dir, nil, nil, append(base, "rm", "--stop", "--force", "caddy")...); err != nil {
 		progress(out, "Warning: could not remove the Caddy container, so it may still serve ports 80 and 443: %v\n%s", err, trimTail(string(msg), 500))
-		return
+		return caddyFailed
 	}
 	progress(out, "Caddy is stopped. Its certificate volume and Caddyfile are kept for a later --public run.\n")
+	return caddyRemoved
 }
 
 // dockerStack is the local Compose stack while init runs.

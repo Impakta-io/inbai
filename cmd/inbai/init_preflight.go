@@ -83,16 +83,18 @@ type preflightOptions struct {
 
 // alreadyPublicInstall reports whether this host already runs a public stack
 // made by init, so its own containers hold ports 25, 80 and 443. A config with
-// a public URL and a stack directory says so. An older inbai wrote no public
-// URL, so the stack's .env is read too: the public profile, or an SMTP or
-// HTTPS port published on every interface, means the same. A local install
-// binds both to 127.0.0.1.
+// the public URL init --public wrote, which matches the stack's Caddyfile,
+// says so. A public URL set by hand for the operator's own reverse proxy does
+// not. An older inbai wrote no public URL, so the stack's .env is read too:
+// the public profile, or an SMTP or HTTPS port published on every interface,
+// means the same. A local install binds both to 127.0.0.1. init without
+// --public uses the same test to refuse to switch a public host to local.
 func alreadyPublicInstall(existing config.File, stackDir string) bool {
-	if existing.PublicURL != "" && existing.StackDir != "" {
-		return true
-	}
 	if stackDir == "" {
 		return false
+	}
+	if existing.StackDir != "" && initWrotePublicURL(existing.PublicURL, stackDir) {
+		return true
 	}
 	env := filepath.Join(stackDir, ".env")
 	if readEnvValue(env, "COMPOSE_PROFILES") == "public" {
