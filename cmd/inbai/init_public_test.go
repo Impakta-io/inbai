@@ -5,11 +5,15 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -215,4 +219,168 @@ func TestCaddyfileExposesOnlyRemoteRoutes(t *testing.T) {
 	if strings.Count(got, "reverse_proxy") != 1 {
 		t.Errorf("more than one proxy route:\n%s", got)
 	}
+}
+
+func TestLoopbackListenAddr(t *testing.T) {
+	for raw, want := range map[string]string{
+		"http://127.0.0.1:8787":    "127.0.0.1:8787",
+		"http://127.0.0.1:9000/":   "127.0.0.1:9000",
+		"http://localhost:9000":    "localhost:9000",
+		"http://[::1]:9000":        "[::1]:9000",
+		"http://127.0.0.2:00090":   "127.0.0.2:90",
+		"https://127.0.0.1:9000":   "",
+		"http://127.0.0.1":         "",
+		"http://10.0.0.5:9000":     "",
+		"http://api.example.com:1": "",
+		"http://127.0.0.1:0":       "",
+		"http://127.0.0.1:99999":   "",
+		"http://127.0.0.1:+90":     "",
+		"http://127.0.0.1:9000/x":  "",
+		"http://a@127.0.0.1:9000":  "",
+		"http://127.0.0.1:9000?x":  "",
+		"http://[::1%25lo]:9000":   "",
+		"":                         "",
+	} {
+		got, ok := loopbackListenAddr(raw)
+		if got != want || ok != (want != "") {
+			t.Errorf("loopbackListenAddr(%q) = %q, %v; want %q", raw, got, ok, want)
+		}
+	}
+}
+
+func TestCaddyfileFollowsTheUpstream(t *testing.T) {
+	if caddyfile("api.example.com") != caddyfileFor("api.example.com", "127.0.0.1:8787") {
+		t.Error("caddyfile is not the default upstream")
+	}
+	got := caddyfileFor("api.example.com", "127.0.0.1:9000")
+	if !strings.Contains(got, "\t\treverse_proxy 127.0.0.1:9000\n") || strings.Contains(got, "8787") {
+		t.Errorf("Caddyfile:\n%s", got)
+	}
+}
+
+func TestInitPublicCaddyFollowsAPIURL(t *testing.T) {
+	for _, tc := range []struct {
+		apiURL, upstream string
+		note             bool
+	}{
+		{"http://127.0.0.1:9100", "127.0.0.1:9100", false},
+		{"", "127.0.0.1:8787", false},
+		{"https://127.0.0.1:9100", "127.0.0.1:8787", true},
+		{"http://10.0.0.5:9100", "127.0.0.1:8787", true},
+		{"http://127.0.0.1", "127.0.0.1:8787", true},
+	} {
+		recovery := fakeRecovery(t, &recoveryState{keySecret: "shown-once"})
+		https := fakeHTTPS(t, func(string) int { return http.StatusOK }, nil)
+		fakeCompose(t, "")
+		dir := t.TempDir()
+		cfgPath := filepath.Join(dir, "config.json")
+		extra := []string{"--public", "--api-host", "api.example.com"}
+		if tc.apiURL != "" {
+			extra = append(extra, "--api-url", tc.apiURL)
+		}
+		var stdout, stderr bytes.Buffer
+		if code := run(dockerInitArgs(cfgPath, recovery, https, extra...), &stdout, &stderr, noEnv); code != 0 {
+			t.Fatalf("%s: exit %d stderr %s", tc.apiURL, code, stderr.String())
+		}
+		caddy, err := os.ReadFile(filepath.Join(dir, "stack", "Caddyfile"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(caddy), "reverse_proxy "+tc.upstream+"\n") {
+			t.Errorf("%s: Caddyfile:\n%s", tc.apiURL, caddy)
+		}
+		if got := strings.Contains(stderr.String(), "Caddy proxies to 127.0.0.1:8787 and inbaid must listen there"); got != tc.note {
+			t.Errorf("%s: note %v, stderr %q", tc.apiURL, got, stderr.String())
+		}
+	}
+}
+
+// publicRerun runs init --public against a stack dir that holds prev as its
+// Caddyfile (none when prev is empty) and returns the Compose calls, stderr,
+// and the exit code. fail makes a restart call fail.
+func publicRerun(t *testing.T, prev string, fail bool, extra ...string) ([]composeCall, string, int) {
+	t.Helper()
+	recovery := fakeRecovery(t, &recoveryState{keySecret: "shown-once"})
+	https := fakeHTTPS(t, func(string) int { return http.StatusOK }, nil)
+	calls := fakeCompose(t, "")
+	if fail {
+		inner := runCompose
+		runCompose = func(ctx context.Context, dir string, env []string, out io.Writer, args ...string) ([]byte, error) {
+			if slices.Contains(args, "restart") {
+				_, _ = inner(ctx, dir, env, out, args...)
+				return []byte("no such service"), errors.New("exit status 1")
+			}
+			return inner(ctx, dir, env, out, args...)
+		}
+	}
+	dir := t.TempDir()
+	if prev != "" {
+		if err := os.MkdirAll(filepath.Join(dir, "stack"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "stack", "Caddyfile"), []byte(prev), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	args := dockerInitArgs(filepath.Join(dir, "config.json"), recovery, https, append([]string{"--public"}, extra...)...)
+	var stdout, stderr bytes.Buffer
+	code := run(args, &stdout, &stderr, noEnv)
+	return *calls, stderr.String(), code
+}
+
+func restartCalls(calls []composeCall) (n, last int) {
+	for i, c := range calls {
+		if slices.Contains(c.args, "restart") {
+			n++
+			last = i
+		}
+	}
+	return n, last
+}
+
+func TestInitPublicRestartsCaddyOnlyWhenTheCaddyfileChanges(t *testing.T) {
+	same := caddyfileFor("api.example.com", "127.0.0.1:8787")
+	t.Run("first run", func(t *testing.T) {
+		calls, errOut, code := publicRerun(t, "", false)
+		if n, _ := restartCalls(calls); code != 0 || n != 0 || strings.Contains(errOut, "Restarting Caddy") {
+			t.Fatalf("code %d restarts %d stderr %s", code, n, errOut)
+		}
+	})
+	t.Run("unchanged", func(t *testing.T) {
+		calls, _, code := publicRerun(t, same, false)
+		if n, _ := restartCalls(calls); code != 0 || n != 0 {
+			t.Fatalf("code %d restarts %d", code, n)
+		}
+	})
+	for name, extra := range map[string][]string{
+		"changed upstream": {"--api-url", "http://127.0.0.1:9100"},
+		"changed api host": {"--api-host", "mcp.example.com"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls, errOut, code := publicRerun(t, same, false, extra...)
+			n, last := restartCalls(calls)
+			if code != 0 || n != 1 || last != len(calls)-1 {
+				t.Fatalf("code %d restarts %d at %d of %d calls", code, n, last, len(calls))
+			}
+			got := strings.Join(calls[last].args, " ")
+			if got != "-f compose.yaml restart caddy" || calls[last].dir == "" {
+				t.Fatalf("restart call %q in %q", got, calls[last].dir)
+			}
+			if !strings.Contains(errOut, "Restarting Caddy to read the new Caddyfile...") {
+				t.Fatalf("stderr %s", errOut)
+			}
+			for i := 0; i < last; i++ {
+				if slices.Contains(calls[i].args, "up") {
+					return
+				}
+			}
+			t.Fatal("no up call before the restart")
+		})
+	}
+	t.Run("restart fails", func(t *testing.T) {
+		_, errOut, code := publicRerun(t, same, true, "--api-url", "http://127.0.0.1:9100")
+		if code != 0 || !strings.Contains(errOut, "Warning: Caddy was not restarted") || !strings.Contains(errOut, "docker compose -f compose.yaml restart caddy") {
+			t.Fatalf("code %d stderr %s", code, errOut)
+		}
+	})
 }
