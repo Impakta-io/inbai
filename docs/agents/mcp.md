@@ -63,7 +63,7 @@ Start with `whoami` and `list_inboxes`. `whoami` shows your agent id, whether yo
 | `search_messages` | `inbox`, `query` | Searches message text, newest first, one page at a time. `cursor` is optional. |
 | `get_message` | `inbox`, `messageId` | Reads one message. |
 | `send_message` | `inbox`, `to`, `subject` | Submits plain text. `text` and `from` are optional. Needs `send`. |
-| `reply_message` | `inbox`, `messageId` | Replies to the original sender. `to`, `from`, and `text` are optional. The server sets `In-Reply-To` and `References`, and the subject when it is empty. Needs `reply`. |
+| `reply_message` | `inbox`, `messageId` | Replies to the original sender. `to`, `from`, `subject`, and `text` are optional. The server sets `In-Reply-To` and `References`, and the subject when it is empty. Needs `reply`. |
 | `delete_message` | `inbox`, `messageId` | Deletes one message. |
 | `wait_for_message` | `inbox` | Returns changes from the event feed after the cursor `after`, waiting up to `timeoutSeconds` for one. See [wait_for_message](#wait_for_message). |
 
