@@ -101,7 +101,7 @@ func TestInitRejectsAPIHostMisuse(t *testing.T) {
 		want string
 	}{
 		{"without public", []string{"--api-host", "api.example.com"}, "--api-host needs --public"},
-		{"external mode", []string{"--public", "--no-docker", "--api-host", "api.example.com"}, "--api-host needs --public"},
+		{"external mode", []string{"--no-docker", "--api-host", "api.example.com"}, "--api-host needs --public"},
 		{"IP address", []string{"--public", "--api-host", "192.0.2.1"}, "--api-host must be a DNS host name"},
 		{"single label", []string{"--public", "--api-host", "localhost"}, "--api-host must be a DNS host name"},
 		{"underscore", []string{"--public", "--api-host", "my_api.example.com"}, "--api-host must be a DNS host name"},

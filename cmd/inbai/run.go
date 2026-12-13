@@ -34,6 +34,29 @@ func writef(w io.Writer, format string, args ...any) {
 // submissionPortNotice is what init prints when --submission-port is given.
 const submissionPortNotice = "--submission-port is ignored: inbAI does not publish SMTP submission; agents send through the API"
 
+// externalReason names what put init in external mode, for messages.
+func externalReason(noDocker, url bool) string {
+	var why []string
+	if url {
+		why = append(why, "--url is set")
+	}
+	if noDocker {
+		why = append(why, "--no-docker is set")
+	}
+	if len(why) == 0 {
+		why = append(why, recoveryPasswordEnv+" is set in the environment")
+	}
+	return strings.Join(why, " and ")
+}
+
+// progressWriter is where init prints progress: standard error, or nowhere with --json.
+func progressWriter(stderr io.Writer, asJSON bool) io.Writer {
+	if asJSON {
+		return io.Discard
+	}
+	return stderr
+}
+
 func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -93,6 +116,34 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 	if useExternal && password == "" {
 		writef(stderr, "init needs %s\n", recoveryPasswordEnv)
 		return 2
+	}
+	// An empty mail host stays empty: Bootstrap and the Docker stack default it to mail.<domain>.
+	mailHostname := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(*hostname), "."))
+	if visited["hostname"] && !validHostName(mailHostname) {
+		writef(stderr, "init: --hostname must be a DNS host name such as mail.example.com, got %q\n", *hostname)
+		return 2
+	}
+	if useExternal {
+		var dockerOnly []string
+		for _, name := range []string{"public", "stack-dir", "pg-port", "https-port", "smtp-port", "recovery-port"} {
+			if visited[name] {
+				dockerOnly = append(dockerOnly, "--"+name)
+			}
+		}
+		if len(dockerOnly) > 0 {
+			verb := "needs"
+			if len(dockerOnly) > 1 {
+				verb = "need"
+			}
+			writef(stderr, "init: %s %s Docker mode, but init runs in external mode because %s. Drop %s, or unset %s and drop --url and --no-docker to use Docker mode\n",
+				strings.Join(dockerOnly, ", "), verb, externalReason(*noDocker, visited["url"]), strings.Join(dockerOnly, ", "), recoveryPasswordEnv)
+			return 2
+		}
+	}
+	// Docker mode is the default and says nothing. External mode says what chose it,
+	// because a variable left in the shell is enough.
+	if useExternal {
+		writef(progressWriter(stderr, *asJSON), "init: external mode, because %s\n", externalReason(*noDocker, visited["url"]))
 	}
 	// apiHost is set only when this run serves the API publicly with Caddy.
 	apiHost := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(*apiHostFlag), "."))
@@ -178,7 +229,7 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 			Password: password,
 		}, stalwart.Input{
 			Domain:           *domain,
-			Hostname:         *hostname,
+			Hostname:         mailHostname,
 			OperatorPassword: password,
 			CreateAPIKey:     existing.APIKey == "",
 		})
@@ -200,7 +251,7 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 			if *skipPreflight {
 				preflight = skippedPreflight()
 			} else {
-				mailHost := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(*hostname), "."))
+				mailHost := mailHostname
 				if mailHost == "" {
 					mailHost = "mail." + strings.ToLower(strings.TrimSuffix(*domain, "."))
 				}
@@ -235,7 +286,7 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 		ctx, stop := interruptible(context.Background())
 		dockerRes, err := initDockerStack(ctx, dockerInitOptions{
 			Domain:       *domain,
-			Hostname:     *hostname,
+			Hostname:     mailHostname,
 			StackDir:     dir,
 			Project:      project,
 			Public:       *public,

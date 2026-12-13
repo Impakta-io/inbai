@@ -89,7 +89,7 @@ Leave out `--docker` if Docker is already installed. The flags, the other ways t
 
 ## 4. Set up the server
 
-Run this as the Linux user that will own the configuration. Make sure `INBAI_RECOVERY_PASSWORD` is not set in your shell: when it is set, `init` skips Docker and tries to reach a Stalwart you run yourself.
+Run this as the Linux user that will own the configuration. Make sure `INBAI_RECOVERY_PASSWORD` is not set in your shell: when it is set, `init` skips Docker and tries to reach a Stalwart you run yourself. With `--public` it stops with an error that names the variable.
 
 ```sh
 inbai init --public --domain agents.example.com
