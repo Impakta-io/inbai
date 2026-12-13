@@ -16,3 +16,7 @@ Operators and headless agents both need to call the API. A protected HTTP MCP se
 ## Consequences
 
 One mechanism covers the CLI, REST, and MCP. Revocation takes effect on the next request. The project does not embed a full identity provider in the first release.
+
+## Notes
+
+- 2026-12-12: Grants are read from PostgreSQL only when `inbaid` has a database. Without one it holds grants and client credentials in the server process, and signs tokens with a key that is generated in memory unless `INBAI_SIGNING_KEY` is set, so a restart loses both. See the note in [ADR 0005](0005-postgresql-for-state-and-jobs.md) and [Architecture](../architecture.md).
