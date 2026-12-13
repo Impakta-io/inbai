@@ -43,12 +43,17 @@ func useMailRecords(t *testing.T, read func(call int) (mailRecords, error)) *int
 func TestInitPublicPrintsTheMailRecordsAndWhatToDoNext(t *testing.T) {
 	fakeCompose(t, "")
 	calls := useMailRecords(t, func(int) (mailRecords, error) { return fakeMailRecords(), nil })
-	code, stdout, stderr, _ := publicInit(t)
+	code, stdout, stderr, cfgPath := publicInit(t)
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
 	if *calls != 1 {
 		t.Fatalf("zone read %d times", *calls)
+	}
+	stack := filepath.Join(filepath.Dir(cfgPath), "stack", "compose.yaml")
+	wantStop := "Stop the stack with: docker compose -f \"" + stack + "\" down\n"
+	if !strings.Contains(stdout, wantStop) {
+		t.Errorf("stdout lacks %q:\n%s", wantStop, stdout)
 	}
 	stop := strings.Index(stdout, "Stop the stack with:")
 	records := strings.Index(stdout, "example.com. 3600 IN MX 10 mail.example.com.\n")

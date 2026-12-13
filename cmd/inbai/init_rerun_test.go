@@ -661,7 +661,7 @@ func TestInitDockerTimeoutPasswordHint(t *testing.T) {
 		"Compose project inbai",
 		"different PostgreSQL password",
 		"deletes that install's mail and accounts",
-		fmt.Sprintf("docker compose -p inbai -f %q down -v", composePath),
+		fmt.Sprintf("docker compose -p inbai -f \"%s\" down -v", composePath),
 	} {
 		if !strings.Contains(stderr, want) {
 			t.Fatalf("stderr missing %q:\n%s", want, stderr)
