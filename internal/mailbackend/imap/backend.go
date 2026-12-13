@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Impakta-io/inbai/internal/mailbackend"
 )
@@ -215,7 +216,7 @@ func (b *Backend) Get(ctx context.Context, account, messageID string) (mailbacke
 		if _, err := s.command("SELECT", "INBOX"); err != nil {
 			return err
 		}
-		items, err := s.command("UID", "FETCH", messageID, "(UID BODY.PEEK[TEXT])")
+		items, err := s.command("UID", "FETCH", messageID, textFetch)
 		if err != nil {
 			return err
 		}
@@ -223,7 +224,7 @@ func (b *Backend) Get(ctx context.Context, account, messageID string) (mailbacke
 		if !ok || len(got.literals) == 0 {
 			return fmt.Errorf("imap: message %s was not found", messageID)
 		}
-		text := string(got.literals[0])
+		text, truncated := capText(got.literals[0])
 		// The whole header, not only the fields read here: AuthenticationOf
 		// needs where Authentication-Results sits among the other fields.
 		authItems, err := s.command("UID", "FETCH", messageID, "(UID FLAGS BODY.PEEK[HEADER])")
@@ -238,6 +239,7 @@ func (b *Backend) Get(ctx context.Context, account, messageID string) (mailbacke
 		message = mailbackend.Message{
 			ID:             messageID,
 			Text:           text,
+			TextTruncated:  truncated,
 			From:           headerField(header, "From"),
 			ReplyTo:        headerField(header, "Reply-To"),
 			Authentication: mailbackend.AuthenticationOf(headerFields(header), b.authservID, isJunk(flagsOf(auth.text))),
@@ -245,6 +247,27 @@ func (b *Backend) Get(ctx context.Context, account, messageID string) (mailbacke
 		return nil
 	})
 	return message, err
+}
+
+// textFetch asks for the body after the header, up to one byte past
+// mailbackend.MaxTextBytes: a partial fetch (RFC 3501 section 6.4.5), so the
+// server sends no more than that. The extra byte shows whether the body is
+// longer, and where the rune at the limit starts. The body is not MIME-decoded.
+var textFetch = fmt.Sprintf("(UID BODY.PEEK[TEXT]<0.%d>)", mailbackend.MaxTextBytes+1)
+
+// capText returns body, cut to at most mailbackend.MaxTextBytes, and whether it
+// was cut. The cut moves back past UTF-8 continuation bytes, at most three, so
+// it does not split a rune. A server that ignores the partial fetch and sends
+// the whole body is cut the same way.
+func capText(body []byte) (string, bool) {
+	if len(body) <= mailbackend.MaxTextBytes {
+		return string(body), false
+	}
+	end := mailbackend.MaxTextBytes
+	for back := 1; back < utf8.UTFMax && !utf8.RuneStart(body[end]); back++ {
+		end--
+	}
+	return string(body[:end]), true
 }
 
 // Delete marks one UID deleted and expunges it.

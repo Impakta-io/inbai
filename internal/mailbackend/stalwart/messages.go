@@ -22,7 +22,7 @@ func SearchMessages(ctx context.Context, client *Client, accountID, query string
 // maxBodyValueBytes caps the text body Stalwart returns for one message.
 // A longer body arrives cut at this size, with isTruncated set on the part.
 // Only the text part is read; HTML is never used, so it is not fetched.
-const maxBodyValueBytes = 1 << 20
+const maxBodyValueBytes = mailbackend.MaxTextBytes
 
 // GetMessage returns one message, including its plain-text body and threading headers.
 // authservID is the authserv-id our Stalwart writes in Authentication-Results,
