@@ -45,7 +45,7 @@ The response header `X-Request-Id` is the same value. Send that header when you 
 
 ## Init says port 25, 80, or 443 is in use
 
-`inbai init --public` connects to the port on `127.0.0.1` before it writes anything. If something answers, it stops with `port 25 is already in use on this host` and prints a command such as `sudo ss -ltnp 'sport = :25'`. Run that command to see the process, stop it (often a system mail server such as Postfix, or a web server on 80 or 443), and run `init` again. Nothing was written, so a rerun is safe. Port 25 can move with `--smtp-port`, but 80 and 443 cannot, because Caddy needs them. A rerun on a host that already has a public install skips this check. `--skip-preflight` skips it too, and Docker then fails on the port instead.
+`inbai init --public` connects to the port on `127.0.0.1` and on each address of the host's network interfaces (IPv4, and IPv6 other than link-local) before it writes anything. If something answers, it stops with `port 25 is already in use on this host`, names the address that answered, and prints a command such as `sudo ss -ltnp 'sport = :25'`. Run that command to see the process, stop it (often a system mail server such as Postfix, or a web server on 80 or 443), and run `init` again. Nothing was written, so a rerun is safe. Port 25 can move with `--smtp-port`, but 80 and 443 cannot, because Caddy needs them. A rerun on a host that already has a public install skips this check. `--skip-preflight` skips it too, and Docker then fails on the port instead.
 
 ## Init says this host is a public install
 
