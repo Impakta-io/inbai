@@ -335,8 +335,10 @@ paths:
         as on GET, and then the form token. A correct connect code registers a new agent, as POST /v1/register
         does, labelled with the client's host and holding inbox:create on *, with no agent key. It creates a
         connection for that client and agent and an authorization code that is single use, lives 60 seconds, and
-        is bound to the client, the redirect URI, the challenge, and the MCP URL. The answer is a 303 to the
-        redirect URI with code, state, and iss.
+        is bound to the client, the redirect URI, the challenge, and the MCP URL. The answer is a 200 with a
+        page that sends the browser on to the redirect URI with code, state, and iss, by a refresh and a link.
+        It is a page and not a redirect because a browser applies the page's form-action rule to every
+        redirect that follows a form post, and a client's redirect URI often redirects again.
 
         A reconnect code from POST /v1/agents/{name}/reconnect registers no agent. It creates the connection
         and the authorization code for the code's agent, and the code is used up in the same transaction. It
@@ -362,8 +364,10 @@ paths:
                   type: string
                   description: The connect code or a reconnect code.
       responses:
-        "303":
-          description: Sent back to the redirect URI with code, state, and iss, or with an error.
+        "200":
+          description: A page that sends the browser on to the redirect URI with code, state, and iss, or with an error.
+          content:
+            text/html: {}
         "400":
           description: A wrong code shows the page again. A form token that does not match the parameters, or expired, is an error page.
           content:

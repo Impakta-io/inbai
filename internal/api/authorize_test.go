@@ -126,23 +126,70 @@ func expectPage(t *testing.T, res *http.Response, status int, text, what string)
 	return body
 }
 
-// expectRedirect checks a redirect to the client's redirect URI and returns its query.
+// expectRedirect checks a redirect to the client's redirect URI and returns its query. It is
+// the answer to a GET.
 func expectRedirect(t *testing.T, res *http.Response, base, what string) url.Values {
 	t.Helper()
 	_ = res.Body.Close()
 	location := res.Header.Get("Location")
-	if res.StatusCode != http.StatusSeeOther || !strings.HasPrefix(location, claudeRedirect+"?") {
+	if res.StatusCode != http.StatusSeeOther {
 		t.Fatalf("%s: %d location %q", what, res.StatusCode, location)
 	}
-	u, err := url.Parse(location)
+	return redirectQuery(t, location, base, what)
+}
+
+// redirectQuery checks that target is the client's redirect URI with iss and state, and
+// returns its query.
+func redirectQuery(t *testing.T, target, base, what string) url.Values {
+	t.Helper()
+	if !strings.HasPrefix(target, claudeRedirect+"?") {
+		t.Fatalf("%s: target %q", what, target)
+	}
+	u, err := url.Parse(target)
 	if err != nil {
 		t.Fatal(err)
 	}
 	q := u.Query()
 	if q.Get("iss") != base || q.Get("state") != "st-123" {
-		t.Fatalf("%s: location %s", what, location)
+		t.Fatalf("%s: target %s", what, target)
 	}
 	return q
+}
+
+var (
+	continueRefresh = regexp.MustCompile(`<meta http-equiv="refresh" content="0;url=([^"]+)">`)
+	continueLink    = regexp.MustCompile(`<a href="([^"]+)">Continue</a>`)
+)
+
+// expectContinue checks the answer to the form's POST: a page, not a redirect, that moves on
+// to the client's redirect URI by itself and has a link there. A browser applies form-action
+// to every redirect after a form post, so a redirect here would be blocked as soon as the
+// client's redirect URI redirects again. It returns the query of the target.
+func expectContinue(t *testing.T, res *http.Response, base, what string) url.Values {
+	t.Helper()
+	body := readBody(t, res)
+	if res.StatusCode != http.StatusOK || res.Header.Get("Location") != "" || res.Header.Get("Refresh") != "" {
+		t.Fatalf("%s: %d location %q refresh %q %s", what, res.StatusCode, res.Header.Get("Location"), res.Header.Get("Refresh"), body)
+	}
+	for header, want := range map[string]string{
+		"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+		"Referrer-Policy":         "no-referrer",
+		"Cache-Control":           "no-store",
+	} {
+		if got := res.Header.Get(header); got != want {
+			t.Fatalf("%s: %s %q, want %q", what, header, got, want)
+		}
+	}
+	refresh, link := continueRefresh.FindStringSubmatch(body), continueLink.FindStringSubmatch(body)
+	if refresh == nil || link == nil || strings.Contains(body, "<form") || strings.Contains(strings.ToLower(body), "<script") ||
+		!strings.Contains(body, "sent back to <strong>claude.ai</strong>") {
+		t.Fatalf("%s: page %s", what, body)
+	}
+	target := html.UnescapeString(refresh[1])
+	if html.UnescapeString(link[1]) != target {
+		t.Fatalf("%s: the link %q and the refresh %q differ", what, link[1], refresh[1])
+	}
+	return redirectQuery(t, target, base, what)
 }
 
 func TestSignInPageShowsHostsAndIsLockedDown(t *testing.T) {
@@ -164,7 +211,7 @@ func TestSignInPageShowsHostsAndIsLockedDown(t *testing.T) {
 			t.Fatalf("%s: %d %s", client, res.StatusCode, body)
 		}
 		for header, want := range map[string]string{
-			"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://claude.ai; frame-ancestors 'none'; base-uri 'none'",
+			"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
 			"X-Frame-Options":         "DENY",
 			"Referrer-Policy":         "no-referrer",
 			"Cache-Control":           "no-store",
@@ -215,8 +262,8 @@ func TestSignInNeverRedirectsForAnUntrustedClientOrRedirect(t *testing.T) {
 	expectPage(t, getPage(t, srv.URL, dup), http.StatusBadRequest, "repeats a parameter", "repeated parameter")
 	// The loopback port is free.
 	res := getPage(t, srv.URL, authorizeQuery(srv.URL, client, challenge, map[string]string{"redirect_uri": "http://127.0.0.1:49152/cb"}))
-	if body := readBody(t, res); res.StatusCode != http.StatusOK || !strings.Contains(res.Header.Get("Content-Security-Policy"), "form-action 'self' http://127.0.0.1:49152;") {
-		t.Fatalf("loopback port: %d %s %s", res.StatusCode, res.Header.Get("Content-Security-Policy"), body)
+	if body := readBody(t, res); res.StatusCode != http.StatusOK || !strings.Contains(body, "sent back to <strong>127.0.0.1:49152</strong>") {
+		t.Fatalf("loopback port: %d %s", res.StatusCode, body)
 	}
 }
 
@@ -294,7 +341,7 @@ func TestSignInWithTheConnectCode(t *testing.T) {
 	expectPage(t, submit(t, srv.URL, noToken), http.StatusBadRequest, "expired or was changed", "no form token")
 
 	form.Set("code", strings.ToLower(code))
-	q := expectRedirect(t, submit(t, srv.URL, form), srv.URL, "right code")
+	q := expectContinue(t, submit(t, srv.URL, form), srv.URL, "right code")
 	issued := q.Get("code")
 	if len(issued) != 43 || q.Get("error") != "" {
 		t.Fatalf("redirect query %v", q)
