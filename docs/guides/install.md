@@ -96,7 +96,7 @@ inbai version
 inbaid version
 ```
 
-Expected: one line each, such as `inbai 0.1.0-alpha.5`. A build from source prints `0.0.0-dev`.
+Expected: one line each, such as `inbai 0.1.0-alpha.6`. A build from source prints `0.0.0-dev`.
 
 ## Run inbaid as a service
 
