@@ -41,9 +41,23 @@ var (
 	preflightDialLocal = dialLocal
 	// preflightHostIPs lists the unicast addresses of this host's interfaces.
 	preflightHostIPs = hostIPs
-	// preflightProbe resolves names and dials the outbound target.
+	// preflightDialOutbound returns nil when the outbound target accepts a
+	// connection.
+	preflightDialOutbound = dialOutbound
+	// preflightProbe resolves names for the reverse DNS check.
 	preflightProbe doctor.Probe = doctor.Live()
 )
+
+// dialOutbound connects to address over IPv4 only. Stalwart sends from a
+// container on a Compose network without IPv6, so its mail leaves over IPv4,
+// and a host whose IPv6 route is open says nothing about that path.
+func dialOutbound(ctx context.Context, address string) error {
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp4", address)
+	if err != nil {
+		return err
+	}
+	return conn.Close()
+}
 
 func dialLocal(ctx context.Context, address string) error {
 	conn, err := (&net.Dialer{Timeout: preflightPortTimeout}).DialContext(ctx, "tcp", address)
@@ -290,10 +304,10 @@ func checkOutboundSMTP(ctx context.Context) preflightResult {
 	}
 	dialCtx, cancel := context.WithTimeout(ctx, preflightMXTimeout)
 	defer cancel()
-	if err := preflightProbe.Dial(dialCtx, preflightMXTarget); err != nil {
-		return preflightResult{name, preflightWarning, "outbound port 25 looks blocked. Mail to other servers will not be delivered until your provider opens it or you set a relay with inbai domain relay. See \"If outbound port 25 is blocked\" in docs/guides/public-host.md."}
+	if err := preflightDialOutbound(dialCtx, preflightMXTarget); err != nil {
+		return preflightResult{name, preflightWarning, "outbound port 25 looks blocked over IPv4. Mail to other servers will not be delivered until your provider opens it or you set a relay with inbai domain relay. See \"If outbound port 25 is blocked\" in docs/guides/public-host.md."}
 	}
-	return preflightResult{name, preflightOK, "outbound port 25 is open"}
+	return preflightResult{name, preflightOK, "outbound port 25 is open over IPv4"}
 }
 
 func checkReverseDNS(ctx context.Context, host string) preflightResult {

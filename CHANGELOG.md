@@ -4,6 +4,14 @@ Status: current
 
 Versions follow semantic versioning. Pre-alpha releases are marked as such and callers should not depend on API stability yet. The release process is in [releasing.md](docs/contributing/releasing.md).
 
+## Unreleased
+
+Changes since `v0.1.0-alpha.6`. No upgrade steps.
+
+### Fixed
+
+- The outbound port 25 check of `inbai init --public` connects over IPv4 only, as the mail server does. Before, on a host with IPv6 it could connect over IPv6 and report the port open while IPv4 was blocked (#149).
+
 ## v0.1.0-alpha.6 (2026-12-14)
 
 Pre-alpha release. Changes since `v0.1.0-alpha.5`. Read the **Upgrade** lines under Changed before upgrading.
