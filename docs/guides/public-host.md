@@ -14,10 +14,10 @@ Check each item before you start. Items 1 to 3 depend on the provider, so check 
 2. **Inbound and outbound TCP port 25 open.** Many providers block outbound port 25 on new accounts. Ask your provider, or test it from the server (this command is a generic network test, not part of inbAI):
 
    ```sh
-   nc -vz -w 5 gmail-smtp-in.l.google.com 25
+   nc -4 -vz -w 5 gmail-smtp-in.l.google.com 25
    ```
 
-   Expected: a line that says the connection succeeded. If it times out, outbound port 25 is blocked. You can still receive mail, but you must send through a relay. See [If outbound port 25 is blocked](#if-outbound-port-25-is-blocked).
+   Expected: a line that says the connection succeeded. `-4` makes the test use IPv4, as the mail server does. If it times out, outbound port 25 is blocked. You can still receive mail, but you must send through a relay. See [If outbound port 25 is blocked](#if-outbound-port-25-is-blocked).
 3. **Reverse DNS you can set.** The provider must let you set the PTR record of the server's IP address, to your mail host name (step 1).
 4. **Ports 25, 80, and 443 free.** Run `sudo ss -ltn 'sport = :25 or sport = :80 or sport = :443'` on the server. Expected: no output. If a web server or mail server already uses one of these ports, stop it or use another machine.
 5. **Docker Engine with the Compose plugin**, and a user who can run `docker`. [Step 3](#3-install-docker-and-inbai) shows how to check and install it.
@@ -102,7 +102,7 @@ Add `--api-host <name>` for another API host name, or `--hostname <name>` for an
 Before it writes or starts anything, `init --public` checks the host and prints one line per check to standard error:
 
 - **Ports 25, 80, and 443 are free.** `init` connects to each port on `127.0.0.1` and on each address of the host's network interfaces (IPv4, and IPv6 other than link-local), so a server bound to one address is found too. If something answers, `init` names the port and the address, prints `sudo ss -ltnp 'sport = :25'` (with that port) so you can see what holds it, and stops without writing anything. With `--smtp-port`, it checks that port instead of 25. A rerun on a host that already runs a public install skips this check, because the stack's own containers hold the ports.
-- **Outbound port 25 is open.** `init` opens a connection to a public mail server on port 25 and closes it at once. If that fails, `init` warns and goes on. Mail to other servers is not delivered until your provider opens the port or you set a relay; see [If outbound port 25 is blocked](#if-outbound-port-25-is-blocked).
+- **Outbound port 25 is open.** `init` opens a connection to a public mail server on port 25 over IPv4 and closes it at once. It uses IPv4 because the mail server's container sends over IPv4, so an open IPv6 route does not count. If that fails, `init` warns and goes on. Mail to other servers is not delivered until your provider opens the port or you set a relay; see [If outbound port 25 is blocked](#if-outbound-port-25-is-blocked).
 - **Reverse DNS.** `init` looks up the mail host name and the PTR record of its address. A name that does not resolve yet, or a PTR that is missing or is not the mail host name, gives a warning. Receivers such as Gmail reject or junk mail from a host without matching reverse DNS. Fix it at your VPS provider; `inbai doctor` checks it again in step 7.
 
 The checks together take at most 15 seconds. Pass `--skip-preflight` to skip them. `--json` adds a `preflight` array to the final output, with `name`, `status` (`ok`, `warning`, or `skipped`), and `detail` for each check.

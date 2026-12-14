@@ -70,9 +70,9 @@ func (f *preflightFakes) calls() int {
 
 func newPreflightFakes(t *testing.T) *preflightFakes {
 	t.Helper()
-	origDial, origIPs, origProbe, origTarget := preflightDialLocal, preflightHostIPs, preflightProbe, preflightMXTarget
+	origDial, origIPs, origProbe, origTarget, origOut := preflightDialLocal, preflightHostIPs, preflightProbe, preflightMXTarget, preflightDialOutbound
 	t.Cleanup(func() {
-		preflightDialLocal, preflightHostIPs, preflightProbe, preflightMXTarget = origDial, origIPs, origProbe, origTarget
+		preflightDialLocal, preflightHostIPs, preflightProbe, preflightMXTarget, preflightDialOutbound = origDial, origIPs, origProbe, origTarget, origOut
 	})
 	return installPreflightFakes()
 }
@@ -97,6 +97,7 @@ func installPreflightFakes() *preflightFakes {
 	}
 	preflightHostIPs = func() ([]net.IP, error) { return f.hostIPs, f.hostIPsErr }
 	preflightProbe = f
+	preflightDialOutbound = f.Dial
 	preflightMXTarget = "mx.test.invalid:25"
 	return f
 }
@@ -269,7 +270,7 @@ func TestInitPublicBlockedOutboundPortWarnsAndContinues(t *testing.T) {
 		t.Fatalf("exit %d stderr %s", code, stderr)
 	}
 	for _, want := range []string{
-		"Preflight warning: outbound port 25 looks blocked",
+		"Preflight warning: outbound port 25 looks blocked over IPv4",
 		"will not be delivered",
 		"If outbound port 25 is blocked",
 		"inbai domain relay",
@@ -348,7 +349,7 @@ func TestInitPublicHumanOutputGoesToStderr(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Preflight ports: ports 25, 80 and 443 are free",
-		"Preflight outbound-smtp: outbound port 25 is open",
+		"Preflight outbound-smtp: outbound port 25 is open over IPv4",
 		"Preflight reverse-dns: reverse DNS of 192.0.2.10 matches mail.example.com",
 	} {
 		if !strings.Contains(stderr, want) {
@@ -639,5 +640,26 @@ func TestInitPublicDomainMismatchStillFailsFirst(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "config already records domain other.example") || len(f.localDials) != 0 {
 		t.Fatalf("stderr %s dials %v", stderr.String(), f.localDials)
+	}
+}
+
+// The mail server sends over IPv4, so the outbound check must not pass on the
+// strength of an IPv6 route. Neither dial leaves this machine.
+func TestDialOutboundUsesIPv4Only(t *testing.T) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := dialOutbound(ctx, ln.Addr().String()); err != nil {
+		t.Fatalf("IPv4 listener: %v", err)
+	}
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	err = dialOutbound(ctx, net.JoinHostPort("::1", port))
+	var addrErr *net.AddrError
+	if !errors.As(err, &addrErr) {
+		t.Fatalf("IPv6 address: got %v, want an address error", err)
 	}
 }
