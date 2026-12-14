@@ -124,7 +124,7 @@ func signInFlow(t *testing.T, authorize, mcpURL, client, connectCode, seed strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	back := expectRedirect(t, res, strings.TrimSuffix(mcpURL, "/mcp"), "sign-in")
+	back := expectContinue(t, res, strings.TrimSuffix(mcpURL, "/mcp"), "sign-in")
 	return back.Get("code"), verifier
 }
 

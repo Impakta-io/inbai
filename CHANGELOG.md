@@ -6,10 +6,15 @@ Versions follow semantic versioning. Pre-alpha releases are marked as such and c
 
 ## Unreleased
 
-Changes since `v0.1.0-alpha.6`. No upgrade steps.
+Changes since `v0.1.0-alpha.6`. Read the **Upgrade** line under Changed before upgrading.
+
+### Changed
+
+- **Upgrade:** `POST /oauth/authorize` answers a correct code with status `200` and a page that sends the browser on to the redirect URI, by a refresh and a link. Before, it answered `303`. A browser is not affected. A program that read the `Location` header of that answer must read the target from the page, or register with `POST /v1/register` (#150).
 
 ### Fixed
 
+- Sign-in by URL works with an app whose redirect URI redirects again, such as Cursor. Before, the browser blocked the second redirect under the page's `form-action` rule, and pressing Connect did nothing (#150).
 - The outbound port 25 check of `inbai init --public` connects over IPv4 only, as the mail server does. Before, on a host with IPv6 it could connect over IPv6 and report the port open while IPv4 was blocked (#149).
 
 ## v0.1.0-alpha.6 (2026-12-14)

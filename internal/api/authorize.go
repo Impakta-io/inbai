@@ -60,6 +60,8 @@ type signInPage struct {
 	ServerHost   string
 	RedirectHost string
 	Fields       []pageField
+	// Continue is where the page sends the person on by itself, after a sign-in.
+	Continue string
 }
 
 var signInTemplate = template.Must(template.New("signin").Parse(`<!DOCTYPE html>
@@ -68,6 +70,9 @@ var signInTemplate = template.Must(template.New("signin").Parse(`<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
+{{- if .Continue}}
+<meta http-equiv="refresh" content="0;url={{.Continue}}">
+{{- end}}
 <title>Connect to inbAI</title>
 <style>
 body { font-family: system-ui, sans-serif; margin: 0; background: #f6f6f4; color: #1d1d1b; }
@@ -99,15 +104,18 @@ button { margin-top: 1rem; padding: .6rem 1.2rem; font-size: 1rem; }
 </form>
 <p class="note">The person who runs this server gives out both codes. Enter one only if you started this connection yourself.</p>
 {{- end}}
+{{- if .Continue}}
+<p>You are being sent back to <strong>{{.RedirectHost}}</strong>.</p>
+<p><a href="{{.Continue}}">Continue</a> if nothing happens.</p>
+{{- end}}
 </main>
 </body>
 </html>
 `))
 
 // writeSignInPage writes the page with the headers that keep it from being framed, cached, or
-// sent as a referrer, and lets its form post only here and to redirectOrigin, where a
-// successful post is sent on.
-func (s *Server) writeSignInPage(w http.ResponseWriter, status int, page signInPage, redirectOrigin string) {
+// sent as a referrer, and lets its form post only here.
+func (s *Server) writeSignInPage(w http.ResponseWriter, status int, page signInPage) {
 	var buf bytes.Buffer
 	if err := signInTemplate.Execute(&buf, page); err != nil {
 		logError(w, err)
@@ -115,13 +123,9 @@ func (s *Server) writeSignInPage(w http.ResponseWriter, status int, page signInP
 		buf.Reset()
 		buf.WriteString("sign-in page failed\n")
 	}
-	formAction := "'self'"
-	if redirectOrigin != "" {
-		formAction += " " + redirectOrigin
-	}
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action "+formAction+"; frame-ancestors 'none'; base-uri 'none'")
+	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("Cache-Control", "no-store")
@@ -133,7 +137,7 @@ func (s *Server) writeSignInPage(w http.ResponseWriter, status int, page signInP
 // signInError shows a page with message and no form. It is the answer whenever the client or
 // the redirect URI cannot be trusted, so nothing is sent to the redirect URI.
 func (s *Server) signInError(w http.ResponseWriter, status int, message string) {
-	s.writeSignInPage(w, status, signInPage{Message: message}, "")
+	s.writeSignInPage(w, status, signInPage{Message: message})
 }
 
 // checkedAuthorize is an authorization request whose client and redirect URI passed.
@@ -229,6 +233,11 @@ func (s *Server) mcpResource(resource string) bool {
 
 // redirectTo sends the person to the checked redirect URI with params, and with state and iss.
 // The URI has no fragment, so the parameters are added to its query.
+//
+// A GET is answered with a redirect. The form's POST is answered with a page that moves on by
+// itself and has a link. A browser applies form-action to every redirect that follows a form
+// post, and an app's redirect URI often redirects again, to another host or into a desktop
+// app. No list of sources can name those hops, so the post must not end in a redirect.
 func (s *Server) redirectTo(w http.ResponseWriter, r *http.Request, checked checkedAuthorize, params url.Values) {
 	if state := checked.req.get("state"); state != "" {
 		params.Set("state", state)
@@ -240,6 +249,10 @@ func (s *Server) redirectTo(w http.ResponseWriter, r *http.Request, checked chec
 	} else {
 		target += "?" + params.Encode()
 	}
+	if r.Method == http.MethodPost {
+		s.writeSignInPage(w, http.StatusOK, signInPage{RedirectHost: checked.redirect.Host, Continue: target})
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	http.Redirect(w, r, target, http.StatusSeeOther)
@@ -247,13 +260,6 @@ func (s *Server) redirectTo(w http.ResponseWriter, r *http.Request, checked chec
 
 func (s *Server) redirectError(w http.ResponseWriter, r *http.Request, checked checkedAuthorize, code, description string) {
 	s.redirectTo(w, r, checked, url.Values{"error": {code}, "error_description": {description}})
-}
-
-// redirectOrigin is the scheme, host, and port of the redirect URI, as a Content-Security-Policy
-// source. The redirect URI passed auth.CheckRedirectURI, so its host has no character that
-// could end the source.
-func redirectOrigin(u *url.URL) string {
-	return u.Scheme + "://" + u.Host
 }
 
 // signInForm shows the form for a checked request. message is shown above it.
@@ -275,7 +281,7 @@ func (s *Server) signInForm(w http.ResponseWriter, status int, checked checkedAu
 		ServerHost:   server,
 		RedirectHost: checked.redirect.Host,
 		Fields:       fields,
-	}, redirectOrigin(checked.redirect))
+	})
 }
 
 // authorizePage is GET /oauth/authorize: it checks the request and shows the page.
