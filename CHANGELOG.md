@@ -4,9 +4,9 @@ Status: current
 
 Versions follow semantic versioning. Pre-alpha releases are marked as such and callers should not depend on API stability yet. The release process is in [releasing.md](docs/contributing/releasing.md).
 
-## Unreleased
+## v0.1.0-alpha.6 (2026-12-14)
 
-Changes since `v0.1.0-alpha.5`. Read the **Upgrade** lines under Changed before upgrading.
+Pre-alpha release. Changes since `v0.1.0-alpha.5`. Read the **Upgrade** lines under Changed before upgrading.
 
 ### Changed
 
