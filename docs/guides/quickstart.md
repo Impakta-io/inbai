@@ -29,7 +29,7 @@ inbai version
 inbaid version
 ```
 
-Expected: one line each, such as `inbai 0.1.0-alpha.6` (a build from source prints `0.0.0-dev`). `inbai` is the command-line client. `inbaid` is the server.
+Expected: one line each, such as `inbai 0.1.0-alpha.7` (a build from source prints `0.0.0-dev`). `inbai` is the command-line client. `inbaid` is the server.
 
 ## 3. Set up the local stack
 
