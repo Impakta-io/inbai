@@ -6,6 +6,8 @@ package mcp
 import (
 	"bytes"
 	"context"
+	_ "embed"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -38,6 +40,35 @@ func negotiate(params json.RawMessage) string {
 		return init.ProtocolVersion
 	}
 	return ProtocolVersions[0]
+}
+
+// The icon a client may show for this server. icon.png is icon.svg drawn at 64 by 64 pixels.
+//
+//go:embed icon.png
+var iconPNG []byte
+
+//go:embed icon.svg
+var iconSVG []byte
+
+// serverIcons are the icons as data URIs, so a client fetches nothing and the stdio server has
+// them too. PNG comes first: every client that shows icons must support it, and SVG is optional.
+var serverIcons = []map[string]any{
+	{"src": "data:image/png;base64," + base64.StdEncoding.EncodeToString(iconPNG), "mimeType": "image/png", "sizes": []string{"64x64"}},
+	{"src": "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(iconSVG), "mimeType": "image/svg+xml", "sizes": []string{"any"}},
+}
+
+// serverInfo describes this server in the initialize result, with the fields the negotiated
+// revision defines: a title for display since 2025-06-18, and icons since 2025-11-25. A
+// revision is a date, so the comparison of the strings is the comparison of the dates.
+func serverInfo(revision string) map[string]any {
+	info := map[string]any{"name": "inbai", "version": version.Version}
+	if revision >= "2025-06-18" {
+		info["title"] = "inbAI"
+	}
+	if revision >= "2025-11-25" {
+		info["icons"] = serverIcons
+	}
+	return info
 }
 
 // Instructions is the server-level guidance the initialize result gives an MCP client.
@@ -152,10 +183,11 @@ func dispatchOne(ctx context.Context, raw []byte, box Box) ([]byte, bool) {
 	}
 	switch req.Method {
 	case "initialize":
+		revision := negotiate(req.Params)
 		return respond(req.ID, map[string]any{
-			"protocolVersion": negotiate(req.Params),
+			"protocolVersion": revision,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]any{"name": "inbai", "version": version.Version},
+			"serverInfo":      serverInfo(revision),
 			"instructions":    Instructions,
 		}, nil), true
 	case "tools/list":

@@ -4,6 +4,14 @@ Status: current
 
 Versions follow semantic versioning. Pre-alpha releases are marked as such and callers should not depend on API stability yet. The release process is in [releasing.md](docs/contributing/releasing.md).
 
+## Unreleased
+
+Changes since `v0.1.0-alpha.7`. No upgrade steps.
+
+### Added
+
+- MCP `initialize` gives a client a title and icons to show for the server. `serverInfo.title` is `inbAI` from revision `2025-06-18` on, and with revision `2025-11-25` `serverInfo.icons` holds a 64 by 64 pixel PNG and an SVG as `data:` URIs. `serverInfo.name` stays `inbai`. Whether an app shows them is up to the app (#152).
+
 ## v0.1.0-alpha.7 (2026-12-14)
 
 Pre-alpha release. Changes since `v0.1.0-alpha.6`. Read the **Upgrade** line under Changed before upgrading.
