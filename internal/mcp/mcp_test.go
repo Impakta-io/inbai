@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -117,6 +118,50 @@ func TestWaitWithACursorReturnsOnlyNewerEvents(t *testing.T) {
 	again, _ := Dispatch(context.Background(), waitCall(`"after":4,"timeoutSeconds":0.05`), box)
 	if !strings.Contains(string(again), `\"messages\":[]`) || !strings.Contains(string(again), `\"after\":4`) {
 		t.Fatalf("wait %s", again)
+	}
+}
+
+// waitEntries decodes a wait_for_message result into its entries as generic maps.
+func waitEntries(t *testing.T, raw []byte) []map[string]any {
+	t.Helper()
+	var rpc struct {
+		Result struct {
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(raw, &rpc); err != nil || len(rpc.Result.Content) != 2 {
+		t.Fatalf("result %s: %v", raw, err)
+	}
+	var payload struct {
+		Messages []map[string]any `json:"messages"`
+	}
+	if err := json.Unmarshal([]byte(rpc.Result.Content[1].Text), &payload); err != nil {
+		t.Fatal(err)
+	}
+	return payload.Messages
+}
+
+func TestWaitEntriesCarryOnlyWhatAnEventHas(t *testing.T) {
+	log := &store.Memory{}
+	box := feedBox(t, log)
+	putEvents(t, log, "m-1")
+	if err := log.Put(context.Background(), "inbox-a", "", "", []store.Record{{Kind: "resync"}}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := Dispatch(context.Background(), waitCall(`"after":0,"timeoutSeconds":5`), box)
+	entries := waitEntries(t, got)
+	if len(entries) != 2 {
+		t.Fatalf("entries %s", got)
+	}
+	for i, want := range []map[string]any{
+		{"id": "m-1", "kind": "created", "subject": "created"},
+		{"id": "", "kind": "resync", "subject": "resync"},
+	} {
+		if !reflect.DeepEqual(entries[i], want) {
+			t.Fatalf("entry %d is %v, want %v", i, entries[i], want)
+		}
 	}
 }
 
@@ -300,7 +345,7 @@ func (b *recordBox) Reply(_ context.Context, _, _ string, msg mailbackend.Outbou
 	return nil
 }
 func (b *recordBox) Delete(context.Context, string, string) error { return nil }
-func (b *recordBox) Wait(context.Context, string, *int64, time.Duration) ([]mailbackend.Message, int64, error) {
+func (b *recordBox) Wait(context.Context, string, *int64, time.Duration) ([]Change, int64, error) {
 	return nil, 0, nil
 }
 

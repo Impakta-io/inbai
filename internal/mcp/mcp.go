@@ -93,7 +93,7 @@ type Box interface {
 	// Wait returns events after the cursor, or waits for one until the timeout.
 	// A nil cursor waits for events recorded after the call starts.
 	// The returned cursor is the one to pass next time.
-	Wait(context.Context, string, *int64, time.Duration) ([]mailbackend.Message, int64, error)
+	Wait(context.Context, string, *int64, time.Duration) ([]Change, int64, error)
 
 	// WhoAmI returns the caller's own id and limits.
 	WhoAmI(context.Context) (Me, error)
@@ -458,13 +458,25 @@ func pageResult(messages []mailbackend.Message, next string) map[string]any {
 	return externalResult(messages, map[string]any{"next": next})
 }
 
-func waitResult(messages []mailbackend.Message, after int64) map[string]any {
+// Change is one entry of a wait_for_message result: a change recorded on the event feed.
+// It is not a message. It has no preview, receivedAt, or authentication; get_message reads
+// the message. Subject repeats Kind so callers that read subject keep working.
+type Change struct {
+	// ID is the message id, empty for a resync.
+	ID string `json:"id"`
+	// Kind is created, destroyed, or resync.
+	Kind string `json:"kind"`
+	// Subject repeats Kind, for compatibility.
+	Subject string `json:"subject"`
+}
+
+func waitResult(messages []Change, after int64) map[string]any {
 	return externalResult(messages, map[string]any{"after": after})
 }
 
-func externalResult(messages []mailbackend.Message, payload map[string]any) map[string]any {
+func externalResult[T any](messages []T, payload map[string]any) map[string]any {
 	if messages == nil {
-		messages = []mailbackend.Message{}
+		messages = []T{}
 	}
 	payload["externalContent"] = true
 	payload["messages"] = messages
@@ -617,7 +629,7 @@ func toolDefs() []map[string]any {
 			"text":    map[string]any{"type": "string"},
 		}),
 		destructive(tool("delete_message", "Delete one message.", []string{"inbox", "messageId"}, map[string]any{"inbox": inbox, "messageId": map[string]any{"type": "string"}})),
-		readOnly(tool("wait_for_message", "Return message changes recorded on the event feed after the cursor, waiting up to timeoutSeconds for one. Without after it waits for changes from now on. Pass the result's after on the next call. The id is the message id and the subject field is the change kind: created, destroyed, or resync. A resync has no id and means changes before it may be missing, so call list_messages to catch up. Needs the event database.", []string{"inbox"}, map[string]any{
+		readOnly(tool("wait_for_message", "Return message changes recorded on the event feed after the cursor, waiting up to timeoutSeconds for one. Without after it waits for changes from now on. Pass the result's after on the next call. Each entry has id (the message id), kind (created, destroyed, or resync), and subject, which repeats kind and is kept for compatibility. An entry has no preview, receivedAt, or authentication: call get_message to read the message. A resync has no id and means changes before it may be missing, so call list_messages to catch up. Needs the event database.", []string{"inbox"}, map[string]any{
 			"inbox":          inbox,
 			"after":          map[string]any{"type": "integer", "minimum": 0, "description": "Event id from the previous result's after. Omit it to wait for changes from now on."},
 			"timeoutSeconds": map[string]any{"type": "number", "description": "Seconds to wait. The default is 5 and the maximum is 25."},

@@ -222,7 +222,7 @@ func (b apiBox) Delete(ctx context.Context, inbox, messageID string) error {
 	return b.client.deleteMessage(ctx, inbox, messageID)
 }
 
-func (b apiBox) Wait(ctx context.Context, inbox string, after *int64, timeout time.Duration) ([]mailbackend.Message, int64, error) {
+func (b apiBox) Wait(ctx context.Context, inbox string, after *int64, timeout time.Duration) ([]mcp.Change, int64, error) {
 	seconds := int(timeout.Seconds())
 	if seconds < 0 {
 		seconds = 0
@@ -231,9 +231,9 @@ func (b apiBox) Wait(ctx context.Context, inbox string, after *int64, timeout ti
 	if err != nil {
 		return nil, 0, err
 	}
-	out := make([]mailbackend.Message, len(records))
+	out := make([]mcp.Change, len(records))
 	for i, record := range records {
-		out[i] = mailbackend.Message{ID: record.MessageID, Subject: record.Kind}
+		out[i] = mcp.Change{ID: record.MessageID, Kind: record.Kind, Subject: record.Kind}
 	}
 	return out, next, nil
 }

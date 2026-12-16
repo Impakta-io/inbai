@@ -64,7 +64,7 @@ func (s ServiceBox) Delete(ctx context.Context, inbox, messageID string) error {
 
 // Wait reads the event feed. A nil after starts from the newest event when the call begins,
 // so a change recorded while it waits is returned and older history is not.
-func (s ServiceBox) Wait(ctx context.Context, inbox string, after *int64, timeout time.Duration) ([]mailbackend.Message, int64, error) {
+func (s ServiceBox) Wait(ctx context.Context, inbox string, after *int64, timeout time.Duration) ([]Change, int64, error) {
 	var from int64
 	if after != nil {
 		from = *after
@@ -79,9 +79,9 @@ func (s ServiceBox) Wait(ctx context.Context, inbox string, after *int64, timeou
 	if err != nil {
 		return nil, 0, s.public(err)
 	}
-	out := make([]mailbackend.Message, len(records))
+	out := make([]Change, len(records))
 	for i, record := range records {
-		out[i] = mailbackend.Message{ID: record.MessageID, Subject: record.Kind}
+		out[i] = Change{ID: record.MessageID, Kind: record.Kind, Subject: record.Kind}
 		from = record.ID
 	}
 	return out, from, nil
