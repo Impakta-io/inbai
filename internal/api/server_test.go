@@ -226,6 +226,9 @@ func TestListPagesWithACursor(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &page); err != nil || res.StatusCode != http.StatusOK || len(page.Messages) != 1 || page.Messages[0].ID != "a" || page.Next == "" {
 		t.Fatalf("first %d %s", res.StatusCode, body)
 	}
+	if strings.Contains(body, `"authentication"`) {
+		t.Fatalf("list entry has an authentication key: %s", body)
+	}
 	res = call(t, srv.URL, http.MethodGet, "/v1/inboxes/alice-id/messages?limit=1&cursor="+page.Next, "operator-token", "", "")
 	body = readBody(t, res)
 	page = struct {

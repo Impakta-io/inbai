@@ -241,6 +241,38 @@ func (d directBox) Get(context.Context, string, string) (mailbackend.Message, er
 	return d.msg, nil
 }
 
+func TestMCPStdioListEntriesHaveNoAuthenticationKey(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"messages":[{"id":"m1","subject":"s"}]}`))
+	}))
+	defer srv.Close()
+	box := apiBox{client: apiClient{base: srv.URL, token: "t"}}
+	for _, tool := range []string{"list_messages", "search_messages"} {
+		raw := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"` + tool + `","arguments":{"inbox":"inbox-a","query":"s"}}}`
+		got, _ := mcp.Dispatch(context.Background(), []byte(raw), box)
+		var rpc struct {
+			Result struct {
+				Content []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal(got, &rpc); err != nil || len(rpc.Result.Content) == 0 {
+			t.Fatalf("%s: %s %v", tool, got, err)
+		}
+		var page struct {
+			Messages []map[string]any `json:"messages"`
+		}
+		text := rpc.Result.Content[len(rpc.Result.Content)-1].Text
+		if err := json.Unmarshal([]byte(text), &page); err != nil || len(page.Messages) != 1 {
+			t.Fatalf("%s: %s %v", tool, text, err)
+		}
+		if _, ok := page.Messages[0]["authentication"]; ok {
+			t.Fatalf("%s entry has an authentication key: %v", tool, page.Messages[0])
+		}
+	}
+}
+
 func TestMCPStdioGetMessageMatchesTheHTTPShape(t *testing.T) {
 	denied := false
 	want := mailbackend.Message{
@@ -248,7 +280,7 @@ func TestMCPStdioGetMessageMatchesTheHTTPShape(t *testing.T) {
 		ReceivedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
 		MessageID:  []string{"<a@x>"}, InReplyTo: []string{"<b@x>"}, References: []string{"<b@x>"},
 		SenderAllowed:  &denied,
-		Authentication: mailbackend.Authentication{SPF: "pass", DKIM: "fail", DMARC: "none", Spam: "spam"},
+		Authentication: &mailbackend.Authentication{SPF: "pass", DKIM: "fail", DMARC: "none", Spam: "spam"},
 		Attachments:    []mailbackend.Attachment{{Name: "a.txt", Type: "text/plain", Size: 3, BlobID: "blob1"}},
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -261,6 +293,17 @@ func TestMCPStdioGetMessageMatchesTheHTTPShape(t *testing.T) {
 	direct, _ := mcp.Dispatch(context.Background(), raw, directBox{apiBox: box, msg: want})
 	if string(got) != string(direct) {
 		t.Fatalf("stdio %s\nhttp   %s", got, direct)
+	}
+	// A read with nothing recorded keeps its empty object.
+	empty := want
+	empty.Authentication = &mailbackend.Authentication{}
+	srv2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(empty)
+	}))
+	defer srv2.Close()
+	gotEmpty, _ := mcp.Dispatch(context.Background(), raw, apiBox{client: apiClient{base: srv2.URL, token: "t"}})
+	if !strings.Contains(string(gotEmpty), `authentication\":{}`) {
+		t.Errorf("read with no results lost its empty object: %s", gotEmpty)
 	}
 	for _, field := range []string{`senderAllowed\":false`, `spf\":\"pass`, `spam\":\"spam`} {
 		if !strings.Contains(string(got), field) {

@@ -5,6 +5,7 @@ package stalwart
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -197,7 +198,7 @@ func TestGetReportsOnlyOurServersAuthenticationResults(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got.Authentication != tc.want {
+			if got.Authentication == nil || *got.Authentication != tc.want {
 				t.Fatalf("authentication %+v, want %+v", got.Authentication, tc.want)
 			}
 		})
@@ -205,7 +206,7 @@ func TestGetReportsOnlyOurServersAuthenticationResults(t *testing.T) {
 	srv := authResultsServer(t, inboundBlock)
 	defer srv.Close()
 	got, err := Mail{Client: &Client{BaseURL: srv.URL, APIKey: "key"}}.Get(context.Background(), "alice-id", "msg")
-	if err != nil || got.Authentication != (mailbackend.Authentication{}) {
+	if err != nil || got.Authentication == nil || *got.Authentication != (mailbackend.Authentication{}) {
 		t.Fatalf("no authserv-id: %+v %v", got.Authentication, err)
 	}
 }
@@ -330,5 +331,60 @@ func TestQueryMessagesSortsNewestFirstAndAnchorsAfterTheCursor(t *testing.T) {
 	}
 	if query["anchor"] != "d" || query["anchorOffset"] != float64(1) || query["limit"] != float64(3) {
 		t.Fatalf("paging %#v", query)
+	}
+}
+
+// jsonKeys marshals v and returns the top-level keys of the JSON object.
+func jsonKeys(t *testing.T, v any) map[string]any {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestListAndSearchHaveNoAuthenticationKeyAndAReadKeepsIt(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		names, _ := allCalls(t, r.Body)
+		switch names[0] {
+		case "Mailbox/query":
+			writeMethods(w, []any{[]any{"Mailbox/query", map[string]any{"ids": []string{"inbox-box"}}, "q"}})
+		case "Email/query":
+			writeMethods(w, []any{[]any{"Email/query", map[string]any{"ids": []string{"msg"}}, "q"}})
+		case "Email/get":
+			writeMethods(w, []any{[]any{"Email/get", map[string]any{"list": []any{map[string]any{"id": "msg", "subject": "hello", "preview": "body"}}}, "g"}})
+		}
+	}))
+	defer srv.Close()
+	mail := Mail{Client: &Client{BaseURL: srv.URL, APIKey: "key"}, AuthservID: "mail.example.com"}
+	listed, _, err := mail.List(context.Background(), "alice-id", mailbackend.Page{})
+	if err != nil || len(listed) != 1 {
+		t.Fatalf("list %+v %v", listed, err)
+	}
+	if _, ok := jsonKeys(t, listed[0])["authentication"]; ok {
+		t.Fatal("list entry has an authentication key")
+	}
+	found, _, err := mail.Search(context.Background(), "alice-id", "hello", mailbackend.Page{})
+	if err != nil || len(found) != 1 {
+		t.Fatalf("search %+v %v", found, err)
+	}
+	if _, ok := jsonKeys(t, found[0])["authentication"]; ok {
+		t.Fatal("search entry has an authentication key")
+	}
+	// A read with nothing recorded still reports an empty object.
+	read := authResultsServer(t, "")
+	defer read.Close()
+	got, err := Mail{Client: &Client{BaseURL: read.URL, APIKey: "key"}, AuthservID: "mail.example.com"}.Get(context.Background(), "alice-id", "msg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth, ok := jsonKeys(t, got)["authentication"].(map[string]any)
+	if !ok || len(auth) != 0 {
+		t.Fatalf("read authentication %v, want {}", jsonKeys(t, got)["authentication"])
 	}
 }
