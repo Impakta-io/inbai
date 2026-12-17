@@ -28,13 +28,13 @@ Two groups of records matter.
 | `mismatch` | A record exists at that name, but its value differs. |
 | `lookup failed` | The DNS query itself failed, so the record is unknown. |
 
-The command exits 0 in every case, because the first run happens before the records exist.
+The command exits 0 for every status, because the first run happens before the records exist.
 
 ```sh
 inbai domain add
 ```
 
-`--domain` selects a domain other than the one stored by `inbai init`. `inbai domain add` creates that domain in Stalwart when the server does not have it, and prints `Created domain <name> in Stalwart.` (`"created": true` with `--json`). It creates only the domain you named. `--config` selects the config file. `--tls-insecure` skips certificate verification for a host that is not localhost. Localhost skips verification on its own, because the stack uses the certificate Stalwart generates.
+`--domain` selects a domain other than the one stored by `inbai init`. `inbai domain add` creates that domain in Stalwart when the server does not have it, and prints `Created domain <name> in Stalwart.` (`"created": true` with `--json`). It creates only the domain you named. It then asks the running `inbaid` to put the domain on its list, and exits 1 when `inbaid` does not answer, after it printed the records. How agents get to use the domain is in [More mail domains](public-host.md#more-mail-domains). `--config` selects the config file. `--tls-insecure` skips certificate verification for a host that is not localhost. Localhost skips verification on its own, because the stack uses the certificate Stalwart generates.
 
 The check covers MX and TXT records, which is where SPF, DKIM, and DMARC are published. Reverse DNS, port 25, TLS, and blocklists are checked by [`inbai doctor`](troubleshooting.md#inbai-doctor). `inbai doctor` only reads. For a domain Stalwart does not have, it reports `domain is not configured in Stalwart` with the fix `inbai domain add --domain <name>` and exits 1.
 

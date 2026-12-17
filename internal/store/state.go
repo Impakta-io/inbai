@@ -350,3 +350,45 @@ func (p *Postgres) ListRetention(ctx context.Context) ([]RetentionRow, error) {
 	}
 	return out, rows.Err()
 }
+
+// AddDomain puts a mail domain on the list as operator-only. A domain already on the list
+// is left as it is, so its open flag stays.
+func (p *Postgres) AddDomain(ctx context.Context, name string) error {
+	_, err := p.pool.Exec(ctx, `INSERT INTO mail_domain (name) VALUES ($1) ON CONFLICT (name) DO NOTHING`, name)
+	return err
+}
+
+// SaveDomain puts a mail domain on the list, or updates it, with open as given.
+func (p *Postgres) SaveDomain(ctx context.Context, name string, open bool) error {
+	_, err := p.pool.Exec(ctx, `
+INSERT INTO mail_domain (name, open) VALUES ($1, $2)
+ON CONFLICT (name) DO UPDATE SET open = EXCLUDED.open`, name, open)
+	return err
+}
+
+// Domain returns whether a mail domain is open to agents. ok is false when it is not on the list.
+func (p *Postgres) Domain(ctx context.Context, name string) (open, ok bool, err error) {
+	err = p.pool.QueryRow(ctx, `SELECT open FROM mail_domain WHERE name = $1`, name).Scan(&open)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, false, nil
+	}
+	return open, err == nil, err
+}
+
+// ListDomains returns every mail domain on the list, by name.
+func (p *Postgres) ListDomains(ctx context.Context) ([]DomainRow, error) {
+	rows, err := p.pool.Query(ctx, `SELECT name, open, created_at FROM mail_domain ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []DomainRow
+	for rows.Next() {
+		var row DomainRow
+		if err := rows.Scan(&row.Name, &row.Open, &row.Created); err != nil {
+			return nil, err
+		}
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}

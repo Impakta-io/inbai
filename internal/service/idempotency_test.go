@@ -49,8 +49,8 @@ func TestCreateKeyStoredWithSpecPlacementStillMatches(t *testing.T) {
 			t.Fatal(err)
 		}
 		id, err := svc.CreateInbox(ctx, operator, mailbackend.InboxSpec{Local: "alice"}, "old")
-		if err != nil || id != "old-id" || mail.creates != 0 {
-			t.Fatalf("repeat of a stored create id %q err %v creates %d", id, err, mail.creates)
+		if err != nil || id.ID != "old-id" || mail.creates != 0 {
+			t.Fatalf("repeat of a stored create id %q err %v creates %d", id.ID, err, mail.creates)
 		}
 		if _, err := svc.CreateInbox(ctx, operator, mailbackend.InboxSpec{Local: "alice", QuotaBytes: 1}, "old"); !errors.Is(err, ErrKeyReused) {
 			t.Fatalf("different create err = %v, want ErrKeyReused", err)
@@ -58,6 +58,86 @@ func TestCreateKeyStoredWithSpecPlacementStillMatches(t *testing.T) {
 		// A backend that names no placement hashes the same create differently.
 		if createHash(&fakeMail{}, mailbackend.InboxSpec{Local: "alice"}, false) == stored {
 			t.Fatal("unplaced backend matched a placed create")
+		}
+	})
+}
+
+// The hashes a server stored before a create could name a domain. A request with no domain,
+// and one that names the primary domain, must keep them.
+func TestRequestHashesWithoutADomainAreUnchanged(t *testing.T) {
+	alice := mailbackend.InboxSpec{Local: "alice"}
+	for name, pair := range map[string][2]string{
+		"create":       {createHash(&fakeMail{}, alice, false), "2adf43291fba8a1eb59a2459a5907742bb8cf6f5bf0034609c30a4146ee43364"},
+		"owned create": {createHash(&fakeMail{}, alice, true), "ac590256e58564a87c891f7db95a3ae19116e7e7f5671366cf47acc5bb921245"},
+		"generate":     {generateHash(&fakeMail{}, "u", generateRequest("u", 2)), "83b1a42b4e595e902d016c8a39dc14d39d1ed553d0a3199d4f8847a7edc5912c"},
+	} {
+		if pair[0] != pair[1] {
+			t.Fatalf("%s hash %s, want the stored %s", name, pair[0], pair[1])
+		}
+	}
+	sum := sha256.Sum256([]byte(`{"op":"create","domainId":"","roleId":"","local":"alice","quotaBytes":0,"domain":"second.example"}`))
+	if got := createHash(&fakeMail{}, mailbackend.InboxSpec{Local: "alice", Domain: "second.example"}, false); got != hex.EncodeToString(sum[:]) {
+		t.Fatalf("create hash with a domain %s, want %s", got, hex.EncodeToString(sum[:]))
+	}
+}
+
+// A key is bound to the domain of its request: the same key with another domain is ErrKeyReused.
+// A key stored before a create could name a domain answers a request for the primary domain.
+func TestKeyReusedForADifferentDomain(t *testing.T) {
+	idempotencyBackends(t, func(t *testing.T, open func(mailbackend.Backend) *Service) {
+		ctx := context.Background()
+		mail := &fakeMail{created: "new-id"}
+		svc := open(mail)
+		svc.domainList = &memDomains{rows: map[string]bool{"second.example": true}}
+		create := func(domain, key string) (Inbox, error) {
+			return svc.CreateInbox(ctx, operator, mailbackend.InboxSpec{Local: "alice", Domain: domain}, key)
+		}
+
+		stored := "2adf43291fba8a1eb59a2459a5907742bb8cf6f5bf0034609c30a4146ee43364"
+		hold, _, _, err := svc.reserve(ctx, kindCreate, idempotencyKey(operator, "alice", "old"), stored)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.complete(ctx, hold, "old-id"); err != nil {
+			t.Fatal(err)
+		}
+		for _, domain := range []string{"", "example.com"} {
+			if got, err := create(domain, "old"); err != nil || got.ID != "old-id" || got.Address != "alice@example.com" {
+				t.Fatalf("repeat of a stored create in %q: %+v err %v", domain, got, err)
+			}
+		}
+		if _, err := create("second.example", "old"); !errors.Is(err, ErrKeyReused) {
+			t.Fatalf("stored key with another domain err = %v, want ErrKeyReused", err)
+		}
+		if mail.creates != 0 {
+			t.Fatalf("creates = %d, want 0", mail.creates)
+		}
+
+		first, err := create("second.example", "new")
+		if err != nil || first.Address != "alice@second.example" {
+			t.Fatalf("create %+v err %v", first, err)
+		}
+		if _, err := create("", "new"); !errors.Is(err, ErrKeyReused) {
+			t.Fatalf("same key in the primary domain err = %v, want ErrKeyReused", err)
+		}
+		again, err := create("Second.Example", "new")
+		if err != nil || !reflect.DeepEqual(again, first) || mail.creates != 1 {
+			t.Fatalf("repeat %+v err %v creates %d, want %+v and 1", again, err, mail.creates, first)
+		}
+
+		made, err := svc.Generate(ctx, operator, generateRequest("u", 2), "gen")
+		if err != nil {
+			t.Fatal(err)
+		}
+		other := generateRequest("u", 2)
+		other.Domain = "second.example"
+		if _, err := svc.Generate(ctx, operator, other, "gen"); !errors.Is(err, ErrKeyReused) {
+			t.Fatalf("generate with another domain err = %v, want ErrKeyReused", err)
+		}
+		unnamed := generateRequest("u", 2)
+		unnamed.Domain = ""
+		if got, err := svc.Generate(ctx, operator, unnamed, "gen"); err != nil || !reflect.DeepEqual(got.Inboxes, made.Inboxes) || len(mail.batches) != 1 {
+			t.Fatalf("generate repeat with no domain %+v err %v batches %v", got, err, mail.batches)
 		}
 	})
 }
@@ -106,10 +186,15 @@ func (g *gateMail) count() int {
 }
 
 // idempotencyBackends runs a test once with keys in memory and once in PostgreSQL
-// when INBAI_TEST_DATABASE is set. open returns a fresh service over mail.
+// when INBAI_TEST_DATABASE is set. open returns a fresh service over mail, with example.com
+// as its primary domain.
 func idempotencyBackends(t *testing.T, run func(t *testing.T, open func(mailbackend.Backend) *Service)) {
 	t.Run("memory", func(t *testing.T) {
-		run(t, New)
+		run(t, func(mail mailbackend.Backend) *Service {
+			svc := New(mail)
+			svc.SetPrimaryDomain("example.com")
+			return svc
+		})
 	})
 	t.Run("postgres", func(t *testing.T) {
 		dsn := os.Getenv("INBAI_TEST_DATABASE")
@@ -141,6 +226,7 @@ func idempotencyBackends(t *testing.T, run func(t *testing.T, open func(mailback
 		}
 		run(t, func(mail mailbackend.Backend) *Service {
 			svc := New(mail)
+			svc.SetPrimaryDomain("example.com")
 			svc.SetDB(db)
 			return svc
 		})
@@ -232,8 +318,8 @@ func TestKeyReusedForADifferentRequest(t *testing.T) {
 			t.Fatalf("create with a different quota err = %v, want ErrKeyReused", err)
 		}
 		id, err := svc.CreateInbox(ctx, operator, mailbackend.InboxSpec{Local: "alice"}, "c")
-		if err != nil || id != "id-1" || mail.creates != 1 {
-			t.Fatalf("create repeat id %q err %v creates %d", id, err, mail.creates)
+		if err != nil || id.ID != "id-1" || mail.creates != 1 {
+			t.Fatalf("create repeat id %q err %v creates %d", id.ID, err, mail.creates)
 		}
 	})
 }

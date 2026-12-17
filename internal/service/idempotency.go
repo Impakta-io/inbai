@@ -200,6 +200,8 @@ type inboxPlacer interface {
 // as empty strings.
 // owned is true for a create through inbox:create. It is left out of the hash when false, so
 // keys stored before it existed still match, and a key is never answered across the two kinds.
+// spec.Domain is empty for the primary domain and is left out of the hash then, for the same
+// reason. A key used again for another domain is a different request.
 func createHash(backend mailbackend.Backend, spec mailbackend.InboxSpec, owned bool) string {
 	var first, second string
 	if placer, ok := backend.(inboxPlacer); ok {
@@ -212,7 +214,8 @@ func createHash(backend mailbackend.Backend, spec mailbackend.InboxSpec, owned b
 		Local      string `json:"local"`
 		QuotaBytes int64  `json:"quotaBytes"`
 		Owned      bool   `json:"owned,omitempty"`
-	}{"create", first, second, spec.Local, spec.QuotaBytes, owned})
+		Domain     string `json:"domain,omitempty"`
+	}{"create", first, second, spec.Local, spec.QuotaBytes, owned, spec.Domain})
 }
 
 // generateHash is the request hash for a bulk generate. prefix is the normalized prefix.

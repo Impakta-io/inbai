@@ -54,6 +54,7 @@ type Job struct {
 }
 
 // GenerateRequest asks for many addresses in one domain.
+// Domain is empty for the primary domain. createDomain decides whether the caller may use it.
 // Wait runs the work before returning. Otherwise a count above the sync limit becomes a job.
 type GenerateRequest struct {
 	Prefix     string
@@ -73,6 +74,7 @@ type GenerateResult struct {
 }
 
 // BulkPayload is the work stored in job_queue for an asynchronous Generate call.
+// Domain is the full name of the domain, the primary domain's too.
 type BulkPayload struct {
 	JobID      string `json:"jobId"`
 	Prefix     string `json:"prefix"`
@@ -96,6 +98,7 @@ func (s *Service) SetSyncLimit(n int) {
 // Generate creates count addresses. An operator may do that.
 // An agent may do that when it holds inbox:provision on *.
 // Local parts are prefix plus a zero-padded index, starting at 00000.
+// The addresses are in req.Domain, or in the primary domain when it is empty. See createDomain.
 // idemKey is the Idempotency-Key. A repeat of a completed key returns the same inboxes,
 // or the same job id when the first request was queued. See reserve for a repeat that is
 // still running or names a different request.
@@ -103,6 +106,13 @@ func (s *Service) Generate(ctx context.Context, caller Caller, req GenerateReque
 	if err := s.permitProvision(ctx, caller); err != nil {
 		return GenerateResult{}, err
 	}
+	domain, err := s.createDomain(ctx, caller, req.Domain)
+	if err != nil {
+		return GenerateResult{}, err
+	}
+	// From here the request names its domain in full, the primary domain's too. The request
+	// hash and a queued job always did, so a key stored before domains were listed still matches.
+	req.Domain = s.placed(domain)
 	prefix := strings.ToLower(strings.TrimSpace(req.Prefix))
 	if prefix == "" || strings.ContainsAny(prefix, " @/\t") {
 		return GenerateResult{}, fmt.Errorf("%w: prefix is not a local part", ErrInvalid)
@@ -119,8 +129,8 @@ func (s *Service) Generate(ctx context.Context, caller Caller, req GenerateReque
 	if req.QuotaBytes != 0 && !s.quotaAllowed(caller, req.QuotaBytes) {
 		return GenerateResult{}, fmt.Errorf("%w: an agent may not set quotaBytes above the server default of %d", ErrForbidden, s.storageQuota)
 	}
-	// The key is bound to the caller only. Prefix and count are in the hash, so the same
-	// key with another prefix or count is ErrKeyReused instead of a separate request.
+	// The key is bound to the caller only. Prefix, count, and domain are in the hash, so the
+	// same key with another prefix, count, or domain is ErrKeyReused instead of a separate request.
 	hold, saved, done, err := s.reserve(ctx, kindGenerate, idempotencyKey(caller, "", idemKey), generateHash(s.mail, prefix, req))
 	if err != nil {
 		return GenerateResult{}, err
@@ -172,6 +182,7 @@ func (s *Service) generate(ctx context.Context, caller Caller, req GenerateReque
 	for i := range specs {
 		specs[i] = mailbackend.InboxSpec{
 			Local:      fmt.Sprintf("%s%05d", prefix, i),
+			Domain:     s.specDomain(req.Domain),
 			QuotaBytes: quotaBytes,
 		}
 	}
@@ -215,6 +226,7 @@ func (s *Service) generate(ctx context.Context, caller Caller, req GenerateReque
 }
 
 // RunBulkJob executes one queued bulk-create job and updates its status row.
+// Generate checked the domain when it queued the job. It is not checked again here.
 func (s *Service) RunBulkJob(ctx context.Context, payload BulkPayload) error {
 	quotaBytes := payload.QuotaBytes
 	if quotaBytes == 0 {
@@ -224,6 +236,7 @@ func (s *Service) RunBulkJob(ctx context.Context, payload BulkPayload) error {
 	for i := range specs {
 		specs[i] = mailbackend.InboxSpec{
 			Local:      fmt.Sprintf("%s%05d", payload.Prefix, i),
+			Domain:     s.specDomain(payload.Domain),
 			QuotaBytes: quotaBytes,
 		}
 	}
@@ -352,6 +365,7 @@ func (s *Service) finishJob(job *Job, specs []mailbackend.InboxSpec, domain stri
 // createAll creates the addresses and returns the new inboxes and the
 // addresses that were already taken. Those are skipped, not returned as
 // inboxes. When every address was taken, nothing was created and it is ErrConflict.
+// domain is the full name of the domain the addresses are in.
 func (s *Service) createAll(ctx context.Context, specs []mailbackend.InboxSpec, domain string, progress func(done, total int)) ([]Inbox, []string, error) {
 	made := make([]Inbox, 0, len(specs))
 	var existing []string

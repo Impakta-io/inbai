@@ -53,15 +53,16 @@ func ListInboxes(ctx context.Context, client *Client, page mailbackend.Page) ([]
 	}
 	raw, err = client.invoke(ctx, "g", "x:Account/get", map[string]any{
 		"ids":        ids,
-		"properties": []string{"name"},
+		"properties": []string{"name", "domainId"},
 	})
 	if err != nil {
 		return nil, "", err
 	}
 	var got struct {
 		List []struct {
-			ID   string `json:"id"`
-			Name string `json:"name"`
+			ID       string `json:"id"`
+			Name     string `json:"name"`
+			DomainID string `json:"domainId"`
 		} `json:"list"`
 	}
 	if err := json.Unmarshal(raw, &got); err != nil {
@@ -69,7 +70,7 @@ func ListInboxes(ctx context.Context, client *Client, page mailbackend.Page) ([]
 	}
 	out := make([]mailAccount, 0, len(got.List))
 	for _, item := range got.List {
-		out = append(out, mailAccount{ID: item.ID, Local: item.Name})
+		out = append(out, mailAccount{ID: item.ID, Local: item.Name, DomainID: item.DomainID})
 	}
 	return out, next, nil
 }
@@ -116,6 +117,8 @@ func InboxExists(ctx context.Context, client *Client, id string) (bool, error) {
 type mailAccount struct {
 	ID    string
 	Local string
+	// DomainID is the id of the account's domain, and empty when the server did not name one.
+	DomainID string
 }
 
 // DeleteInbox removes one account.

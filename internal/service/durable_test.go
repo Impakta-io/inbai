@@ -101,6 +101,7 @@ func TestBulkJobQueuedForAnotherReplica(t *testing.T) {
 	}
 
 	first := New(&fakeMail{})
+	first.SetPrimaryDomain("example.com")
 	first.SetDB(db)
 	first.SetSyncLimit(1)
 
@@ -175,6 +176,7 @@ func TestQueuedJobIsReadOnlyByItsAgentOrAnOperator(t *testing.T) {
 	}
 	operator := Caller{Operator: true}
 	first := New(&fakeMail{})
+	first.SetPrimaryDomain("example.com")
 	first.SetDB(db)
 	first.SetSyncLimit(1)
 	for _, agent := range []string{"jobs-ada", "jobs-bob"} {

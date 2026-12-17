@@ -141,6 +141,7 @@ func newOwnEnv(db *store.Postgres, suffix string) ownEnv {
 		accounts: map[string]string{},
 	}
 	svc := New(mail)
+	svc.SetPrimaryDomain("example.com")
 	if db != nil {
 		svc.SetDB(db)
 	}
@@ -171,7 +172,7 @@ func (e ownEnv) create(t *testing.T, caller Caller, local string) string {
 	if err != nil {
 		t.Fatalf("create %s: %v", local, err)
 	}
-	return id
+	return id.ID
 }
 
 // held is what ListInboxes returns to an agent, every page, as inbox id to permissions.
@@ -817,8 +818,8 @@ func TestRepeatWithTheKeyFinishesTheGrants(t *testing.T) {
 		// A repeat after the takeover time writes the grants. It does not create again.
 		env.svc.now = func() time.Time { return time.Now().Add(idempotencyTakeover + time.Minute) }
 		got, err := env.svc.CreateInbox(ctx, ada, spec, "k1")
-		if err != nil || got != id {
-			t.Fatalf("repeat %s err %v", got, err)
+		if err != nil || got.ID != id {
+			t.Fatalf("repeat %s err %v", got.ID, err)
 		}
 		if creates, _, _ := env.mail.state(); creates != 1 {
 			t.Fatalf("the repeat created again: %d creates", creates)
@@ -837,8 +838,8 @@ func TestRepeatWithTheKeyFinishesTheGrants(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if got, err := env.svc.CreateInbox(ctx, ada, spec, "k1"); err != nil || got != id {
-			t.Fatalf("repeat after done %s err %v", got, err)
+		if got, err := env.svc.CreateInbox(ctx, ada, spec, "k1"); err != nil || got.ID != id {
+			t.Fatalf("repeat after done %s err %v", got.ID, err)
 		}
 		if held := env.held(t, ada); len(held) != 0 {
 			t.Fatalf("a repeat restored revoked grants: %v", held)
@@ -894,10 +895,10 @@ func TestDeletingAnUnownedAccountForgetsItsKey(t *testing.T) {
 		}
 		env.mail.prefix += "new-"
 		again, err := env.svc.CreateInbox(ctx, ada, spec, "k1")
-		if err != nil || again == id {
-			t.Fatalf("repeat %s err %v", again, err)
+		if err != nil || again.ID == id {
+			t.Fatalf("repeat %s err %v", again.ID, err)
 		}
-		if held := env.held(t, ada); !reflect.DeepEqual(held, map[string][]Permission{again: ownerGrants}) {
+		if held := env.held(t, ada); !reflect.DeepEqual(held, map[string][]Permission{again.ID: ownerGrants}) {
 			t.Fatalf("ada holds %v", held)
 		}
 	})

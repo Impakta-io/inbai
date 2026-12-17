@@ -40,7 +40,7 @@ flowchart LR
   internet --> stalwart
 ```
 
-- `inbai` is the operator CLI. `init`, `domain add`, `domain relay`, and `doctor` talk to Stalwart. `backup` and `restore` open the inbAI database, and so does `init` to store the first connect code. The other commands call the REST API on `inbaid`.
+- `inbai` is the operator CLI. `init`, `domain add`, `domain relay`, and `doctor` talk to Stalwart. `domain add` for a domain other than the config domain also calls `inbaid`. `backup` and `restore` open the inbAI database, and so does `init` to store the first connect code. The other commands call the REST API on `inbaid`.
 - `inbaid` is the server. REST and MCP are transports over one service layer.
 - The service layer is the only place that checks grants.
 - PostgreSQL holds inbAI state and the job queue. Stalwart holds messages.
@@ -67,6 +67,12 @@ The token endpoint redeems an authorization code in one transaction: the stateme
 Each inbox is one account in the mail server. The service layer talks to a `MailBackend` interface. Stalwart is the implementation that provisions accounts. A second implementation reads an existing mailbox over IMAP and submits mail over SMTP. It does not create accounts. `inbaid` uses it when `INBAI_MAIL=imap`.
 
 Domain setup prints the zone file Stalwart computes, including MX, SPF, DKIM, and DMARC. `inbai domain add` does that and checks the MX and TXT records. `inbai doctor` also checks reverse DNS, port 25, TLS on port 443 of the public API host (or of the mail host when no public URL is set), and the Spamhaus ZEN and SpamCop blocklists. Direct delivery is the default. `inbai domain relay` sends other domains through an authenticated SMTP relay, and `--off` restores MX delivery. The service account cannot change that route. Sending has quotas per inbox, per domain, and per workspace, a rate limit per recipient domain, a suppression list fed by hard bounces, and a way to suspend an agent.
+
+One server serves several mail domains. The config domain is the primary one: it needs no setup beyond `inbai init`, and an inbox created without a domain goes there. `inbai domain add --domain example.org` creates another domain in Stalwart and puts it on a list in PostgreSQL.
+
+A domain on the list is open to agents or operator-only, and a new one is operator-only until `inbai domain open`. The service layer reads the list on every inbox create, so a change applies to the next request on every replica, with no restart. Closing a domain stops agents from creating inboxes there and changes nothing for the inboxes it holds.
+
+The operator creates inboxes in any domain on the list. An agent that may create inboxes creates them in open domains only, and a domain that is not open gets the same `403` as one the server does not have. Without a database the server has the primary domain only, and the domain routes answer `503`. The decision is in [ADR 0016](adr/0016-mail-domain-list.md).
 
 The API preserves `Message-ID`, `In-Reply-To`, and `References`. Inbound mail is untrusted input. A message read includes `authentication` with SPF, DKIM, and DMARC results, and `spam` when the message is marked junk. The results come only from the top-most `Authentication-Results` header, when our own mail server wrote it at the top of the trace block. Mail submitted on our own server carries no verified results. The rule is in [untrusted mail](agents/untrusted-mail.md). A result that was not recorded is absent. An inbox can carry a sender allowlist. When it does, the same read includes `senderAllowed`. The list does not reject mail. MCP results mark message bodies as external content.
 

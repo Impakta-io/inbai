@@ -34,12 +34,15 @@ func (e *RefusedError) Error() string {
 	return e.Type + ": " + e.Description
 }
 
-// InboxSpec is an address to create in the backend's domain. Local is the
-// part before the @. Where the account goes on the mail server, such as a
-// domain or role record, is the backend's own configuration.
+// InboxSpec is an address to create. Local is the part before the @.
+// Domain is the name of the domain after it, and empty is the backend's own
+// domain. The service decides which domains a caller may name. How a domain
+// name maps to a record on the mail server, and which role record the account
+// gets, is the backend's own configuration.
 // QuotaBytes sets the account disk storage quota in bytes when greater than zero.
 type InboxSpec struct {
 	Local      string
+	Domain     string
 	QuotaBytes int64
 }
 
@@ -71,7 +74,9 @@ type Attachment struct {
 	BlobID string `json:"blobId,omitempty"`
 }
 
-// Account is one mailbox the backend already has.
+// Account is one mailbox the backend already has. Local is the part before the
+// @ for an account in the backend's own domain, and the whole address for an
+// account in another domain.
 type Account struct {
 	ID    string
 	Local string

@@ -196,6 +196,12 @@ CREATE TABLE IF NOT EXISTS retention_policy (
     days int NOT NULL,
     workspace_id text NOT NULL DEFAULT 'default'
 );
+CREATE TABLE IF NOT EXISTS mail_domain (
+    name text PRIMARY KEY,
+    open boolean NOT NULL DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    workspace_id text NOT NULL DEFAULT 'default'
+);
 CREATE TABLE IF NOT EXISTS sender_allowlist (
     inbox text PRIMARY KEY,
     senders jsonb NOT NULL,
@@ -277,6 +283,7 @@ var workspaceTables = []string{
 	"reconnect_code",
 	"audit_event",
 	"retention_policy",
+	"mail_domain",
 	"sender_allowlist",
 	"signing_key",
 	"job_queue",
@@ -892,6 +899,9 @@ func (p *Postgres) Export(ctx context.Context) (Snapshot, error) {
 	if err := readRetention(ctx, tx, &snap); err != nil {
 		return Snapshot{}, err
 	}
+	if err := readDomains(ctx, tx, &snap); err != nil {
+		return Snapshot{}, err
+	}
 	if err := readAllowlist(ctx, tx, &snap); err != nil {
 		return Snapshot{}, err
 	}
@@ -970,6 +980,9 @@ func (p *Postgres) Import(ctx context.Context, snap Snapshot) error {
 		return err
 	}
 	if err := writeRetention(ctx, tx, snap); err != nil {
+		return err
+	}
+	if err := writeDomains(ctx, tx, snap); err != nil {
 		return err
 	}
 	if err := writeAllowlist(ctx, tx, snap); err != nil {
@@ -1210,6 +1223,39 @@ func writeRetention(ctx context.Context, tx pgx.Tx, snap Snapshot) error {
 	}
 	for _, row := range snap.Retention {
 		if _, err := tx.Exec(ctx, `INSERT INTO retention_policy (scope, days) VALUES ($1, $2)`, row.Scope, row.Days); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func readDomains(ctx context.Context, tx pgx.Tx, snap *Snapshot) error {
+	rows, err := tx.Query(ctx, `SELECT name, open, created_at FROM mail_domain ORDER BY name`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var row DomainRow
+		if err := rows.Scan(&row.Name, &row.Open, &row.Created); err != nil {
+			return err
+		}
+		snap.Domains = append(snap.Domains, row)
+	}
+	return rows.Err()
+}
+
+// writeDomains replaces the domain list. A file written before the list existed has none,
+// and the restore leaves the server's list as it is.
+func writeDomains(ctx context.Context, tx pgx.Tx, snap Snapshot) error {
+	if snap.Domains == nil {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `TRUNCATE mail_domain`); err != nil {
+		return err
+	}
+	for _, row := range snap.Domains {
+		if _, err := tx.Exec(ctx, `INSERT INTO mail_domain (name, open, created_at) VALUES ($1, $2, $3)`, row.Name, row.Open, row.Created); err != nil {
 			return err
 		}
 	}

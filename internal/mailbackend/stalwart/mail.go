@@ -17,8 +17,9 @@ type Mail struct {
 	// inbai init sets and stores as hostname in config.json. When it is
 	// empty, messages carry no SPF, DKIM, or DMARC result.
 	AuthservID string
-	// DomainID is the Stalwart id of the domain new inboxes are created in.
-	// LookupDomainID finds it from the domain name.
+	// DomainID is the Stalwart id of the config domain. An inbox whose spec
+	// names no domain is created in it. LookupDomainID finds it from the
+	// domain name.
 	DomainID string
 	// RoleID is the Stalwart role every new inbox account gets: the inbox
 	// role inbai init creates and stores as inboxRoleId in config.json.
@@ -26,25 +27,49 @@ type Mail struct {
 }
 
 func (m Mail) CreateInbox(ctx context.Context, spec mailbackend.InboxSpec) (string, error) {
-	return CreateInbox(ctx, m.Client, m.input(spec))
+	in, err := m.inputs(ctx, []mailbackend.InboxSpec{spec})
+	if err != nil {
+		return "", err
+	}
+	return CreateInbox(ctx, m.Client, in[0])
 }
 
 func (m Mail) CreateInboxes(ctx context.Context, specs []mailbackend.InboxSpec) ([]string, error) {
-	in := make([]InboxInput, len(specs))
-	for i, spec := range specs {
-		in[i] = m.input(spec)
+	in, err := m.inputs(ctx, specs)
+	if err != nil {
+		return nil, err
 	}
 	return CreateInboxes(ctx, m.Client, in)
 }
 
-// input places spec in the domain and role this Mail was built with.
-func (m Mail) input(spec mailbackend.InboxSpec) InboxInput {
-	return InboxInput{DomainID: m.DomainID, RoleID: m.RoleID, Local: spec.Local, QuotaBytes: spec.QuotaBytes}
+// inputs places each spec in its domain and in the role this Mail was built
+// with. A spec that names no domain goes to DomainID, with no call to the
+// server. Any other domain name is looked up on the server, once per call
+// for each name, so a change to the domains needs no restart.
+func (m Mail) inputs(ctx context.Context, specs []mailbackend.InboxSpec) ([]InboxInput, error) {
+	found := map[string]string{}
+	in := make([]InboxInput, len(specs))
+	for i, spec := range specs {
+		id := m.DomainID
+		if spec.Domain != "" {
+			looked, ok := found[spec.Domain]
+			if !ok {
+				var err error
+				if looked, err = LookupDomainID(ctx, m.Client, spec.Domain); err != nil {
+					return nil, err
+				}
+				found[spec.Domain] = looked
+			}
+			id = looked
+		}
+		in[i] = InboxInput{DomainID: id, RoleID: m.RoleID, Local: spec.Local, QuotaBytes: spec.QuotaBytes}
+	}
+	return in, nil
 }
 
-// InboxPlacement returns the domain id and role id new inboxes are created
-// with. The service binds a create's Idempotency-Key to them, as it did when
-// it passed them in each InboxSpec, so a key stored then still matches.
+// InboxPlacement returns the config domain's id and the role id new inboxes
+// are created with. The service binds a create's Idempotency-Key to them, as
+// it did when it passed them in each InboxSpec, so a key stored then still matches.
 func (m Mail) InboxPlacement() (string, string) {
 	return m.DomainID, m.RoleID
 }
@@ -102,14 +127,30 @@ func (m Mail) Delete(ctx context.Context, accountID, messageID string) error {
 	return DeleteMessage(ctx, m.Client, accountID, messageID)
 }
 
+// ListInboxes returns one page of accounts. An account in the config domain
+// has its local part as Local. An account in another domain has its address,
+// so the caller does not need the server's domain ids.
 func (m Mail) ListInboxes(ctx context.Context, page mailbackend.Page) ([]mailbackend.Account, string, error) {
 	raw, next, err := ListInboxes(ctx, m.Client, page)
+	if err != nil {
+		return nil, "", err
+	}
+	var other []string
+	for _, account := range raw {
+		if account.DomainID != "" && account.DomainID != m.DomainID {
+			other = append(other, account.DomainID)
+		}
+	}
+	names, err := domainNames(ctx, m.Client, other)
 	if err != nil {
 		return nil, "", err
 	}
 	out := make([]mailbackend.Account, len(raw))
 	for i, account := range raw {
 		out[i] = mailbackend.Account{ID: account.ID, Local: account.Local}
+		if name := names[account.DomainID]; name != "" {
+			out[i].Local = account.Local + "@" + name
+		}
 	}
 	return out, next, nil
 }

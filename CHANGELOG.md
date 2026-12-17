@@ -6,11 +6,18 @@ Versions follow semantic versioning. Pre-alpha releases are marked as such and c
 
 ## Unreleased
 
-Changes since `v0.1.0-alpha.7`. No upgrade steps.
+Changes since `v0.1.0-alpha.7`. Read the **Upgrade** line under Changed before upgrading.
 
 ### Added
 
+- **More mail domains.** One server serves several mail domains. `inbai domain add --domain example.org` adds a domain, which starts operator-only: the operator creates inboxes in it and agents do not. `inbai domain open` and `inbai domain close` change that on the next request, with no restart, and `inbai domain list` prints each domain. `POST /v1/inboxes`, `POST /v1/inboxes/generate`, the MCP tool `create_inbox`, `inbai inbox create`, and `inbai inbox generate` take an optional `domain`; without it the inbox is in the config domain as before. `GET /v1/me` and `whoami` list the domains the caller may create inboxes in as `domains`. An agent that names a domain that is not open gets `403`, with the same answer for a domain the server does not have. Closing a domain leaves its inboxes working. The routes are `GET /v1/domains` and `PUT /v1/domains/{name}`, operator only, and the list needs PostgreSQL. The decision is in [ADR 0016](docs/adr/0016-mail-domain-list.md).
 - MCP `initialize` gives a client a title and icons to show for the server. `serverInfo.title` is `inbAI` from revision `2025-06-18` on, and with revision `2025-11-25` `serverInfo.icons` holds a 64 by 64 pixel PNG and an SVG as `data:` URIs. `serverInfo.name` stays `inbai`. Whether an app shows them is up to the app (#152).
+
+### Changed
+
+- **Upgrade:** `inbai domain add --domain <name>` for a domain other than the config domain also asks the running `inbaid` to put the domain on its list. When `inbaid` does not answer, or runs without PostgreSQL, the command still creates the domain in Stalwart and prints the records, and then exits 1. Before, it exited 0 and did not need `inbaid`. `inbai domain add` for the config domain is unchanged.
+- A backup also holds the mail domain list. A file written by an earlier version restores and leaves the list as it is.
+- The operator's `GET /v1/inboxes` and `inbai inbox list` show an inbox in another domain with its own address. Before, every address ended in the config domain.
 
 ### Fixed
 

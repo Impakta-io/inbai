@@ -71,7 +71,7 @@ export INBAI_OPERATOR_TOKEN='the-operator-token'
 inbai login --url http://127.0.0.1:8787
 ```
 
-On the host where `inbai init` ran, the CLI already has the token and no login is needed. Use `login` to run the CLI on another machine. Put a TLS reverse proxy in front of `inbaid`, then run `inbai login --url https://inbai.example.com` there. That writes a config file with only `apiUrl` and the credential, so `init`, `domain`, and `doctor` stay on the server host. Message commands and `inbox delete` look an address up in the `inboxes` map of the local config, which `inbox create` and `inbox generate` fill on the machine that ran them.
+On the host where `inbai init` ran, the CLI already has the token and no login is needed. Use `login` to run the CLI on another machine. Put a TLS reverse proxy in front of `inbaid`, then run `inbai login --url https://inbai.example.com` there. That writes a config file with only `apiUrl` and the credential, so `init`, `domain add`, `domain relay`, and `doctor` stay on the server host. Message commands and `inbox delete` look an address up in the `inboxes` map of the local config, which `inbox create` and `inbox generate` fill on the machine that ran them.
 
 With an OAuth client credential:
 
@@ -85,6 +85,32 @@ inbai login --url http://127.0.0.1:8787 --client-id <client-id>
 ## domain add
 
 `inbai domain add` prints the DNS zone file for the domain in the config file and checks the MX and TXT records. `--json` prints the zone and each check. `--tls-insecure` skips certificate verification for a Stalwart URL that is not on localhost. `domain relay` and `doctor` take the same flag. The details are in [domain setup](domain-setup.md).
+
+`inbai domain add --domain example.org` adds another mail domain to the server. It creates the domain in Stalwart, prints its DNS records, and asks the running `inbaid` to put the domain on its list. `inbaid` needs PostgreSQL for that list.
+
+```sh
+inbai domain add --domain example.org
+```
+
+The new domain is operator-only: you can create inboxes in it, and agents cannot. `--open` opens it to agents in the same run, as `inbai domain open` does.
+
+When `inbaid` does not answer, the command still prints the records, says that `inbaid` does not list the domain yet, and exits 1. Start `inbaid` and run the command again. A rerun is safe, and it does not close a domain that is open.
+
+## domain list, open, and close
+
+These three commands call `inbaid` with the operator token. They need `inbaid` to have a database.
+
+`inbai domain list` prints each mail domain and whether it is open to agents or operator-only. The config domain is first. `--json` prints the API response.
+
+`inbai domain open example.org` lets every agent that may create inboxes create them in that domain. `inbai domain close example.org` makes the domain operator-only again. Both apply to the next request, with no restart of `inbaid`.
+
+- Publish the domain's DNS records before you open it. Mail to an address in a domain without them does not arrive.
+- Closing a domain stops agents from creating inboxes in it. The inboxes it holds keep sending and receiving, and their grants do not change.
+- Opening a domain opens it to every agent with `inbox:create` or `inbox:provision`. To give one agent an address in an operator-only domain, create the inbox yourself and run `inbai agent grant <agent> <inbox-id> <permission>`.
+- The config domain is open unless you run `inbai domain close` for it.
+- A domain cannot be removed. Close it instead.
+
+The whole flow is in [more mail domains](public-host.md#more-mail-domains).
 
 ## domain relay
 
@@ -113,11 +139,11 @@ The operator role holds the route permissions. The service account does not rece
 inbai inbox create alice
 ```
 
-That creates `alice@example.com` when the config domain is `example.com`. When an account already has that address, the command fails with a conflict and changes nothing. `operator` and `service` are refused the same way: `inbai init` created those accounts for itself, and they are not inboxes.
+That creates `alice@example.com` when the config domain is `example.com`. `inbai inbox create --domain example.org hello` creates `hello@example.org`, in a domain that `inbai domain add --domain` added. When an account already has that address, the command fails with a conflict and changes nothing. `operator` and `service` are refused the same way: `inbai init` created those accounts for itself, and they are not inboxes.
 
 `inbai inbox list` prints each address and account id, separated by a tab. The account id is the `<inbox-id>` the commands below take, and the `ACCOUNT_ID` in the agent guides. It leaves out the operator and service accounts. `--limit` sets the page size and `--cursor` asks for the next page. A line that starts with `next` is the cursor to pass back. `--json` prints the API response. `inbai inbox delete alice@example.com` removes that account and the address from the config file. The server refuses to delete the operator or service account, and the config file is not changed. Both commands use the operator token.
 
-`inbai inbox generate --count 10` asks `inbaid` to create `u00000@example.com` through `u00009@example.com`. `--prefix` changes the local-part prefix. When the server returns a job, the command polls it and prints progress. It records every address it created in the config file, and reports any it skipped because they already exist (`--json` lists them under `existing`). If every address already exists, the command fails.
+`inbai inbox generate --count 10` asks `inbaid` to create `u00000@example.com` through `u00009@example.com`. `--prefix` changes the local-part prefix, and `--domain` names another domain that `inbai domain add --domain` added. When the server returns a job, the command polls it and prints progress. It records every address it created in the config file, and reports any it skipped because they already exist (`--json` lists them under `existing`). If every address already exists, the command fails.
 
 `inbai inbox allowlist set <inbox-id> ada@example.com example.com` stores a sender allowlist. An entry is one address or one domain. The list holds at most 100 entries. `inbai inbox allowlist get <inbox-id>` prints it. `inbai inbox allowlist clear <inbox-id>` removes it. An operator can do this, and so can an agent with `manage` on that inbox. The list does not stop mail from arriving. A later message read reports whether the sender matched.
 
@@ -155,7 +181,7 @@ Delivery to another server still depends on the DNS records from `domain add` an
 
 ## audit
 
-`inbai audit` prints actions that created or registered an agent, created or revoked a connection, issued or revoked an agent key, changed the connect code or refused one, granted or revoked a permission, suspended or resumed an agent, created or deleted an inbox, set a sender allowlist or a storage quota, or changed or ran retention. `--after` asks for rows after an id. `--limit` sets the page size. A line that starts with `next` is the id to pass back. `--json` prints the API response. The command uses the operator token. A secret is not written in the log. An actor or target with a control character is printed quoted and escaped.
+`inbai audit` prints actions that created or registered an agent, created or revoked a connection, issued or revoked an agent key, changed the connect code or refused one, granted or revoked a permission, suspended or resumed an agent, created or deleted an inbox, set a sender allowlist or a storage quota, added, opened, or closed a mail domain, or changed or ran retention. `--after` asks for rows after an id. `--limit` sets the page size. A line that starts with `next` is the id to pass back. `--json` prints the API response. The command uses the operator token. A secret is not written in the log. An actor or target with a control character is printed quoted and escaped.
 
 ## retention
 

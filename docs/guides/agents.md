@@ -52,6 +52,7 @@ Permissions on an inbox are `read`, `send`, `reply`, `delete`, `manage`, and `ow
 - `INBAI_OWNER_SENDS=false` gives new owners no `send` and no `reply`. Inboxes created before the change keep their grants.
 - The agent's inbox name is 3 to 40 characters of lowercase letters, digits, `.`, `-`, and `_`, and starts and ends with a letter or a digit. Role names such as `postmaster`, `abuse`, `admin`, and `security` are refused. The operator can still create any name.
 - The agent cannot ask for a storage quota above the server default. The same holds for an agent with `inbox:provision`.
+- The agent creates inboxes in the config domain and in each domain you opened with `inbai domain open`. The same holds for an agent with `inbox:provision`. See [More mail domains](public-host.md#more-mail-domains).
 
 An owner can delete its inbox, and can share `read`, `send`, `reply`, or `delete` on it with another agent and take that back. It shares only a permission it holds itself on that inbox, so an owner without `send` cannot give `send` to another agent. It can still take back a share it no longer holds. It cannot share `owner` or `manage`, or anything on `*`. Shares are audited as `inbox.share` and `inbox.unshare`. Revoking a share yourself works as for any grant. Revoking `owner` takes the inbox away from the agent, and a repeat of its create request does not give it back.
 

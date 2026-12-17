@@ -23,11 +23,12 @@ func inboxCreate(args []string, stdout, stderr io.Writer, getenv func(string) st
 	configPath := fs.String("config", "", "config file (default inbai/config.json in the user config directory)")
 	asJSON := fs.Bool("json", false, "print JSON")
 	quotaBytes := fs.Int64("quota-bytes", 0, "optional per-inbox disk storage cap in bytes")
+	domain := fs.String("domain", "", "domain to create the inbox in (default is the config domain)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if fs.NArg() != 1 || *quotaBytes < 0 {
-		writef(stderr, "usage: inbai inbox create [--quota-bytes n] <local-part>\n")
+		writef(stderr, "usage: inbai inbox create [--domain name] [--quota-bytes n] <local-part>\n")
 		return 2
 	}
 	local := strings.ToLower(strings.TrimSpace(fs.Arg(0)))
@@ -37,7 +38,7 @@ func inboxCreate(args []string, stdout, stderr io.Writer, getenv func(string) st
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	created, err := client.createInbox(ctx, local, *quotaBytes)
+	created, err := client.createInbox(ctx, local, strings.ToLower(strings.TrimSpace(*domain)), *quotaBytes)
 	if err != nil {
 		writef(stderr, "inbox create: %s\n", err)
 		return 1

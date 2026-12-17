@@ -41,8 +41,12 @@ type Server struct {
 
 type callerKey struct{}
 
-// Handler returns the HTTP routes under /v1.
+// Handler returns the HTTP routes under /v1. It gives Domain, the config domain, to Service
+// as the primary mail domain.
 func (s *Server) Handler() http.Handler {
+	if s.Service != nil && s.Domain != "" {
+		s.Service.SetPrimaryDomain(s.Domain)
+	}
 	public := http.NewServeMux()
 	public.HandleFunc("POST /oauth/token", s.oauthToken)
 	public.HandleFunc("POST /oauth/register", s.oauthRegister)
@@ -82,6 +86,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/grants", s.createGrant)
 	mux.HandleFunc("DELETE /v1/grants/{agent}/{inbox}/{permission}", s.revokeGrant)
 	mux.HandleFunc("GET /v1/audit", s.audit)
+	mux.HandleFunc("GET /v1/domains", s.listDomains)
+	mux.HandleFunc("PUT /v1/domains/{name}", s.putDomain)
 	mux.HandleFunc("GET /v1/retention", s.getRetention)
 	mux.HandleFunc("PUT /v1/retention", s.putRetention)
 	mux.HandleFunc("POST /v1/retention/run", s.runRetention)
@@ -480,31 +486,57 @@ func (s *Server) runRetention(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]int{"deleted": deleted})
 }
 
+func (s *Server) listDomains(w http.ResponseWriter, r *http.Request) {
+	domains, err := s.Service.ListDomains(r.Context(), s.requestCaller(r))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"domains": domains})
+}
+
+func (s *Server) putDomain(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Open *bool `json:"open"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeProblem(w, http.StatusBadRequest, "Bad request", "request body is not JSON")
+		return
+	}
+	domain, err := s.Service.SetDomain(r.Context(), s.requestCaller(r), r.PathValue("name"), body.Open)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, domain)
+}
+
 func (s *Server) createInbox(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		LocalPart  string `json:"localPart"`
+		Domain     string `json:"domain"`
 		QuotaBytes int64  `json:"quotaBytes"`
 	}
 	if err := readJSON(r, &body); err != nil {
 		writeProblem(w, http.StatusBadRequest, "Bad request", "request body is not JSON")
 		return
 	}
-	id, err := s.Service.CreateInbox(r.Context(), s.requestCaller(r), mailbackend.InboxSpec{
+	inbox, err := s.Service.CreateInbox(r.Context(), s.requestCaller(r), mailbackend.InboxSpec{
 		Local:      body.LocalPart,
+		Domain:     body.Domain,
 		QuotaBytes: body.QuotaBytes,
 	}, r.Header.Get("Idempotency-Key"))
 	if err != nil {
 		writeServiceError(w, err)
 		return
 	}
-	address := strings.ToLower(strings.TrimSpace(body.LocalPart)) + "@" + s.Domain
-	if err := s.Service.BindInbox(r.Context(), id, address); err != nil {
+	if err := s.Service.BindInbox(r.Context(), inbox.ID, inbox.Address); err != nil {
 		writeServiceError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]string{
-		"id":      id,
-		"address": address,
+		"id":      inbox.ID,
+		"address": inbox.Address,
 	})
 }
 
@@ -708,6 +740,7 @@ func (s *Server) generateInboxes(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Prefix string `json:"prefix"`
 		Count  int    `json:"count"`
+		Domain string `json:"domain"`
 	}
 	if err := readJSON(r, &body); err != nil {
 		writeProblem(w, http.StatusBadRequest, "Bad request", "request body is not JSON")
@@ -715,7 +748,7 @@ func (s *Server) generateInboxes(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := s.Service.Generate(r.Context(), s.requestCaller(r), service.GenerateRequest{
 		Prefix: body.Prefix,
-		Domain: s.Domain,
+		Domain: body.Domain,
 		Count:  body.Count,
 		Wait:   body.Count <= s.Service.SyncLimit(),
 	}, r.Header.Get("Idempotency-Key"))
@@ -1019,6 +1052,7 @@ var serviceProblems = []struct {
 	{service.ErrKeyReused, http.StatusUnprocessableEntity, "Idempotency-Key reused"},
 	{service.ErrUnauthorized, http.StatusUnauthorized, "Unauthorized"},
 	{service.ErrRegistrationUnavailable, http.StatusServiceUnavailable, "Registration unavailable"},
+	{service.ErrDomainsUnavailable, http.StatusServiceUnavailable, "Domain list unavailable"},
 }
 
 func writeServiceError(w http.ResponseWriter, err error) {

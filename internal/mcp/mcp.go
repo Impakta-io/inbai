@@ -100,8 +100,10 @@ type Box interface {
 	// Inboxes returns one page of the inboxes the caller holds a grant on. The cursor and the
 	// returned string are opaque, as in List.
 	Inboxes(context.Context, string) ([]Inbox, string, error)
-	// CreateInbox creates an inbox named by the local part. The last argument is the idempotency key, which may be empty.
-	CreateInbox(context.Context, string, string) (Inbox, error)
+	// CreateInbox creates an inbox named by the local part, in the domain the second string
+	// names. An empty domain is the server's primary domain. The last argument is the
+	// idempotency key, which may be empty.
+	CreateInbox(context.Context, string, string, string) (Inbox, error)
 	DeleteInbox(context.Context, string) error
 	// Share and Unshare take the inbox id, the agent id, and the permission name.
 	Share(context.Context, string, string, string) error
@@ -339,11 +341,15 @@ func callInboxTool(ctx context.Context, box Box, name string, args map[string]an
 		if err != nil {
 			return nil, err
 		}
+		domain, err := optStrArg(args, "domain")
+		if err != nil {
+			return nil, err
+		}
 		key, err := optStrArg(args, "idempotencyKey")
 		if err != nil {
 			return nil, err
 		}
-		inbox, err := box.CreateInbox(ctx, local, key)
+		inbox, err := box.CreateInbox(ctx, local, domain, key)
 		if err != nil {
 			return nil, err
 		}
@@ -600,10 +606,11 @@ func toolDefs() []map[string]any {
 	agent := map[string]any{"type": "string", "description": "The other agent's id."}
 	permission := map[string]any{"type": "string", "enum": []string{"read", "send", "reply", "delete"}, "description": "read, send, reply, or delete."}
 	return []map[string]any{
-		readOnly(tool("whoami", "Show your agent id, whether you may create inboxes, how many inboxes you may own and own now, the daily send limits, and the default storage quota in bytes (0 is no cap).", nil, map[string]any{})),
+		readOnly(tool("whoami", "Show your agent id, whether you may create inboxes, the domains you may create them in (the primary domain is first when it is one of them), how many inboxes you may own and own now, the daily send limits, and the default storage quota in bytes (0 is no cap).", nil, map[string]any{})),
 		readOnly(tool("list_inboxes", "List the inboxes you hold a grant on, one page at a time. Each has an id, an address, and your permissions on it. The id is what the other tools take as inbox. When the result's next is not empty, pass it as cursor to get the following page.", nil, map[string]any{"cursor": cursor})),
-		additive(tool("create_inbox", "Create an inbox you then own. name is 3 to 40 of a-z, 0-9, '.', '-', '_'. The result has the new inbox's id and address. Needs inbox:create and stops at your inbox limit (see whoami). Pass the same idempotencyKey when you retry, so a retry does not create a second inbox.", []string{"name"}, map[string]any{
+		additive(tool("create_inbox", "Create an inbox you then own. name is 3 to 40 of a-z, 0-9, '.', '-', '_'. The result has the new inbox's id and address. The address is in the server's primary domain unless you pass domain. Needs inbox:create and stops at your inbox limit (see whoami). Pass the same idempotencyKey when you retry, so a retry does not create a second inbox.", []string{"name"}, map[string]any{
 			"name":           map[string]any{"type": "string", "description": "The part of the address before the @."},
+			"domain":         map[string]any{"type": "string", "description": "Optional. One of the domains whoami lists. Leave it out for the primary domain."},
 			"idempotencyKey": map[string]any{"type": "string", "description": "Optional. A unique string for this create. Reuse it only to retry the same call."},
 		})),
 		destructive(tool("delete_inbox", "Delete an inbox you own, with its messages and every grant on it, including shares. Cannot be undone.", []string{"inbox"}, map[string]any{"inbox": inbox})),

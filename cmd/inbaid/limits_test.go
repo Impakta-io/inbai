@@ -77,7 +77,7 @@ func TestApplyOwnerSettingsFromEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 	inboxes, _, err := svc.ListInboxes(context.Background(), ada, "", mailbackend.Page{})
-	if err != nil || len(inboxes) != 1 || inboxes[0].ID != id {
+	if err != nil || len(inboxes) != 1 || inboxes[0].ID != id.ID {
 		t.Fatalf("inboxes %+v err %v", inboxes, err)
 	}
 	for _, perm := range inboxes[0].Permissions {

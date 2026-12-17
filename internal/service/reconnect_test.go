@@ -80,8 +80,8 @@ func TestReconnectCodeGivesTheSameAgentANewKey(t *testing.T) {
 	if me, err := env.svc.WhoAmI(ctx, caller); err != nil || me.Label != "laptop" || me.InboxesOwned != 1 {
 		t.Fatalf("me %+v %v", me, err)
 	}
-	if ids := env.inboxIDs(t, caller); len(ids) != 1 || ids[0] != adaBox {
-		t.Fatalf("the reconnected key lists %v, want only %s", ids, adaBox)
+	if ids := env.inboxIDs(t, caller); len(ids) != 1 || ids[0] != adaBox.ID {
+		t.Fatalf("the reconnected key lists %v, want only %s", ids, adaBox.ID)
 	}
 	// No agent was registered.
 	if state := env.state(t); state.Agents != 2 || state.Refused != 0 {
