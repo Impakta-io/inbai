@@ -24,7 +24,7 @@ When Stalwart reports `cannotCalculateChanges` for an account that no longer exi
 
 A caller needs a `read` grant on that inbox. Another inbox is forbidden and the log is not read.
 
-`wait_for_message` reads this feed, over `/mcp` and over `inbai mcp serve`. It takes the same `after` cursor and returns the next one as `after`. Without `after` it behaves like `latest=true`. Its maximum wait is 25 seconds. The tool result's subject field is the event kind, and the id is the message id to pass to `get_message`. Without the database the tool returns an error. See [MCP](mcp.md#wait_for_message).
+`wait_for_message` reads this feed, over `/mcp` and over `inbai mcp serve`. It takes the same `after` cursor and returns the next one as `after`. Without `after` it behaves like `latest=true`. Its maximum wait is 25 seconds. Each entry of the tool result has `id`, the message id to pass to `get_message`, and `kind`, the event kind. It also has `subject`, which repeats `kind` and is kept for compatibility. It has no preview, receivedAt, or authentication: `get_message` reads the message. Without the database the tool returns an error. See [MCP](mcp.md#wait_for_message).
 
 ## Webhooks
 

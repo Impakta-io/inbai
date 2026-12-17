@@ -12,6 +12,10 @@ Changes since `v0.1.0-alpha.7`. No upgrade steps.
 
 - MCP `initialize` gives a client a title and icons to show for the server. `serverInfo.title` is `inbAI` from revision `2025-06-18` on, and with revision `2025-11-25` `serverInfo.icons` holds a 64 by 64 pixel PNG and an SVG as `data:` URIs. `serverInfo.name` stays `inbai`. Whether an app shows them is up to the app (#152).
 
+### Fixed
+
+- `wait_for_message` returns each change as `id`, `kind`, and `subject`. Before, it returned a full message with an empty `preview`, a zero `receivedAt`, and an empty `authentication`, and `subject` held the kind. `subject` still repeats `kind`, so a caller that reads `id` or `subject` is not affected. `get_message` reads the message.
+
 ## v0.1.0-alpha.7 (2026-12-14)
 
 Pre-alpha release. Changes since `v0.1.0-alpha.6`. Read the **Upgrade** line under Changed before upgrading.

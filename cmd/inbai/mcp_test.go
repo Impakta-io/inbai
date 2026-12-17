@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -116,6 +117,44 @@ func TestMCPStdioWaitFollowsTheEventCursor(t *testing.T) {
 	got = wait(`"after":4,"timeoutSeconds":0.1`)
 	if strings.Contains(got, `"isError"`) || !strings.Contains(got, `\"messages\":[]`) || !strings.Contains(got, `\"after\":4`) {
 		t.Fatalf("wait timeout %s", got)
+	}
+}
+
+func TestMCPStdioWaitEntriesCarryOnlyWhatAnEventHas(t *testing.T) {
+	log := &signalLog{Log: &store.Memory{}, read: make(chan struct{})}
+	svc := service.New(nil)
+	svc.SetFeed(events.New(log))
+	srv := httptest.NewServer((&api.Server{Service: svc, Token: "operator-token"}).Handler())
+	defer srv.Close()
+	box := apiBox{client: apiClient{base: srv.URL, token: "operator-token"}}
+	records := []store.Record{{MessageID: "m-1", Kind: "created"}, {Kind: "resync"}}
+	if err := log.Put(context.Background(), "inbox-a", "", "", records); err != nil {
+		t.Fatal(err)
+	}
+	raw := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"wait_for_message","arguments":{"inbox":"inbox-a","after":0,"timeoutSeconds":5}}}`
+	got, _ := mcp.Dispatch(context.Background(), []byte(raw), box)
+	var rpc struct {
+		Result struct {
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(got, &rpc); err != nil || len(rpc.Result.Content) != 2 {
+		t.Fatalf("result %s: %v", got, err)
+	}
+	var payload struct {
+		Messages []map[string]any `json:"messages"`
+	}
+	if err := json.Unmarshal([]byte(rpc.Result.Content[1].Text), &payload); err != nil {
+		t.Fatal(err)
+	}
+	want := []map[string]any{
+		{"id": "m-1", "kind": "created", "subject": "created"},
+		{"id": "", "kind": "resync", "subject": "resync"},
+	}
+	if !reflect.DeepEqual(payload.Messages, want) {
+		t.Fatalf("entries %v, want %v", payload.Messages, want)
 	}
 }
 
