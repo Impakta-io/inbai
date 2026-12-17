@@ -1058,7 +1058,8 @@ paths:
           description: >-
             The caller may not create inboxes, or an agent asked for quotaBytes above the server default, or
             an agent named a domain that is not open to agents. The answer is the same for a domain the
-            server does not have.
+            server does not have. A request with no domain gets 403 when the primary domain is closed to
+            agents.
         "409":
           $ref: "#/components/responses/Problem"
           description: >-
@@ -1371,7 +1372,8 @@ paths:
           $ref: "#/components/responses/Problem"
           description: >-
             The caller may not generate inboxes, or an agent named a domain that is not open to agents.
-            The answer is the same for a domain the server does not have.
+            The answer is the same for a domain the server does not have. A request with no domain gets
+            403 when the primary domain is closed to agents.
         "409":
           $ref: "#/components/responses/Problem"
           description: >-

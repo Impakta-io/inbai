@@ -33,6 +33,7 @@ A server has a primary domain and may have more. `GET /v1/me` lists the ones you
 `POST /v1/inboxes` and `POST /v1/inboxes/generate` take an optional `domain`. Without it the inbox is in the primary domain. With `{"localPart":"hello","domain":"example.org"}` the answer has `"address":"hello@example.org"`.
 
 - A `domain` that is not in your `domains` is `403` with `domain <name> is not open to agents on this server`. The answer is the same whether the server has that domain or not.
+- Without a `domain`, when the operator has closed the primary domain, the answer is `403` with `the default domain is not open to agents on this server`.
 - A `domain` that is not a domain name is `400`.
 - The operator may close a domain later. You then cannot create inboxes in it, and the inboxes you hold there work as before.
 - The local part rules and your inbox limit are the same in every domain.

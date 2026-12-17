@@ -114,12 +114,21 @@ func (s *Service) createDomain(ctx context.Context, caller Caller, asked string)
 		open = open || !listed
 	}
 	if !open {
+		if strings.TrimSpace(asked) == "" {
+			return "", errDefaultDomainClosed
+		}
 		return "", notOpen(row)
 	}
 	return name, nil
 }
 
-// notOpen is the one answer an agent gets for a domain it may not create inboxes in.
+// errDefaultDomainClosed is the answer an agent gets when it named no domain and the primary
+// domain is closed. It carries no domain name: the caller did not type one, so the answer
+// must not tell it one.
+var errDefaultDomainClosed = fmt.Errorf("%w: the default domain is not open to agents on this server", ErrForbidden)
+
+// notOpen is the one answer an agent gets for a domain it named and may not create inboxes
+// in. It repeats only the name the caller typed.
 func notOpen(name string) error {
 	return fmt.Errorf("%w: domain %s is not open to agents on this server", ErrForbidden, name)
 }

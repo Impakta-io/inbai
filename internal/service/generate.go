@@ -141,6 +141,12 @@ func (s *Service) Generate(ctx context.Context, caller Caller, req GenerateReque
 			s.release(ctx, hold)
 			return GenerateResult{}, err
 		}
+		if done && domain != "" {
+			// An older row has no domain: its inboxes are in the primary domain. The same key
+			// with another domain is a different request.
+			s.release(ctx, hold)
+			return GenerateResult{}, ErrKeyReused
+		}
 		if done {
 			// Bind the older answer to this request, so a different one is ErrKeyReused from now on.
 			if err := s.complete(ctx, hold, saved); err != nil {

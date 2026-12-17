@@ -627,9 +627,20 @@ func TestThePrimaryDomainCanBeClosed(t *testing.T) {
 		_, named := env.create(ada, "second", "example.com", "")
 		_, generated := env.generate(bob, "u", "", "")
 		for _, err := range []error{unnamed, named, generated} {
-			if !errors.Is(err, ErrForbidden) || err.Error() != unnamed.Error() {
-				t.Fatalf("closed primary domain err = %v, want %v", err, unnamed)
+			if !errors.Is(err, ErrForbidden) {
+				t.Fatalf("closed primary domain err = %v, want forbidden", err)
 			}
+		}
+		// A caller that typed no domain is not told the name of the primary domain.
+		for _, err := range []error{unnamed, generated} {
+			if strings.Contains(err.Error(), "example.com") || err.Error() != unnamed.Error() {
+				t.Fatalf("closed primary domain err = %q, want one text with no domain name", err)
+			}
+		}
+		// A caller that typed the name gets the same text as for any other name it may not use.
+		_, other := env.create(ada, "second", "nowhere.example", "")
+		if other == nil || named.Error() != strings.Replace(other.Error(), "nowhere.example", "example.com", 1) {
+			t.Fatalf("named closed primary err = %v, other name err = %v, want the same text", named, other)
 		}
 		if env.backendCalls() != before {
 			t.Fatal("the backend was asked to create an inbox in the closed primary domain")
@@ -699,4 +710,32 @@ func TestReservedNamesAreRefusedInEveryDomain(t *testing.T) {
 	if env.backendCalls() != 0 {
 		t.Fatal("the backend was asked to create a reserved name")
 	}
+}
+
+// A generate key an older server stored has no domain. Its inboxes are in the primary domain,
+// so the same key with another domain is a different request.
+func TestGenerateKeyStoredBeforeDomainsIsForThePrimaryDomain(t *testing.T) {
+	domainBackends(t, func(t *testing.T, env domainEnv) {
+		if env.svc.db == nil {
+			t.Skip("keys held in memory do not outlive the process")
+		}
+		ctx := context.Background()
+		env.set(t, "second.example", nil)
+		key := "old" + env.suffix
+		stored := `{"Inboxes":[{"id":"old-0","address":"u00000@example.com"}],"Existing":["u00001@example.com"],"JobID":""}`
+		if err := env.svc.db.SaveIdempotency(ctx, "generate", "operator\nu\n2\n"+key, stored); err != nil {
+			t.Fatal(err)
+		}
+		before := env.backendCalls()
+		if got, err := env.generate(operator, "u", "second.example", key); !errors.Is(err, ErrKeyReused) {
+			t.Fatalf("old key with another domain %+v err = %v, want ErrKeyReused", got, err)
+		}
+		got, err := env.generate(operator, "u", "", key)
+		if err != nil || len(got.Inboxes) != 1 || got.Inboxes[0].ID != "old-0" {
+			t.Fatalf("old key in the primary domain %+v err = %v", got, err)
+		}
+		if env.backendCalls() != before {
+			t.Fatal("the backend was asked to create inboxes for a stored key")
+		}
+	})
 }
