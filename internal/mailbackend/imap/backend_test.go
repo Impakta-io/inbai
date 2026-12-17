@@ -6,6 +6,7 @@ package imap
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -114,8 +115,21 @@ func TestListGetDeleteAndChanges(t *testing.T) {
 	if err != nil || len(found) != 1 {
 		t.Fatalf("search %+v err %v", found, err)
 	}
+	for _, entry := range append(append([]mailbackend.Message{}, messages...), found...) {
+		raw, err := json.Marshal(entry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var keys map[string]any
+		if err := json.Unmarshal(raw, &keys); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := keys["authentication"]; ok {
+			t.Fatalf("list or search entry has an authentication key: %s", raw)
+		}
+	}
 	message, err := backend.Get(ctx, "ada", "8")
-	if err != nil || message.Text != "body" || message.From != "Ada <ada@example.com>" || message.ReplyTo != "Help <help@example.com>" || message.Authentication.SPF != "pass" || message.Authentication.DMARC != "fail" || message.Authentication.Spam != "spam" {
+	if err != nil || message.Text != "body" || message.From != "Ada <ada@example.com>" || message.ReplyTo != "Help <help@example.com>" || message.Authentication == nil || message.Authentication.SPF != "pass" || message.Authentication.DMARC != "fail" || message.Authentication.Spam != "spam" {
 		t.Fatalf("get %+v err %v", message, err)
 	}
 	if err := backend.Delete(ctx, "ada", "8"); err != nil {
@@ -265,7 +279,10 @@ func getWithHeader(t *testing.T, authservID, header string) mailbackend.Authenti
 	if err != nil {
 		t.Fatal(err)
 	}
-	return message.Authentication
+	if message.Authentication == nil {
+		t.Fatal("a read must set Authentication")
+	}
+	return *message.Authentication
 }
 
 func TestGetReportsOnlyOurServersAuthenticationResults(t *testing.T) {
@@ -349,6 +366,22 @@ func TestGetReportsOnlyOurServersAuthenticationResults(t *testing.T) {
 	}
 	if got := getWithHeader(t, "", "Authentication-Results: mail.example.com; spf=pass\r\n\r\n"); got != (mailbackend.Authentication{}) {
 		t.Fatalf("no authserv-id: %+v", got)
+	}
+}
+
+func TestReadWithNoResultsMarshalsAnEmptyAuthenticationObject(t *testing.T) {
+	// getWithHeader fails the test when Authentication is nil, so a read sets it.
+	read := getWithHeader(t, "mail.example.com", "From: a@example.com\r\n\r\n")
+	raw, err := json.Marshal(mailbackend.Message{Authentication: &read})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys map[string]any
+	if err := json.Unmarshal(raw, &keys); err != nil {
+		t.Fatal(err)
+	}
+	if auth, ok := keys["authentication"].(map[string]any); !ok || len(auth) != 0 {
+		t.Fatalf("authentication %v, want {}", keys["authentication"])
 	}
 }
 

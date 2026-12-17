@@ -25,7 +25,7 @@ Mail submitted on our own server carries no verified results. That covers mail s
 
 Mail put into a mailbox without delivery, such as a JMAP `Email/import` or an IMAP `APPEND`, can carry any header the writer chose. Only someone with that mailbox's password, or a mail server administrator, can do that.
 
-Each value is the result word, such as `pass`, `fail`, `softfail`, `neutral`, `none`, `temperror`, or `permerror`. Comments in parentheses, `reason=`, and properties such as `header.d=` are not part of it. When the header has more than one result for a method, such as one per DKIM signature, the value is `pass` if any of them passed and the first result otherwise. `spam` is `spam` when the message is marked junk. A field that was not recorded is absent. On a message read, an empty `authentication` object means none of these were recorded. List and search results do not read these results, so their `authentication` object is always empty. Read the message to see them.
+Each value is the result word, such as `pass`, `fail`, `softfail`, `neutral`, `none`, `temperror`, or `permerror`. Comments in parentheses, `reason=`, and properties such as `header.d=` are not part of it. When the header has more than one result for a method, such as one per DKIM signature, the value is `pass` if any of them passed and the first result otherwise. `spam` is `spam` when the message is marked junk. A field that was not recorded is absent. On a message read, an empty `authentication` object means none of these were recorded. List and search results have no `authentication` field. Read the message to see the results.
 
 The `get_message` result over `/mcp` and over `inbai mcp serve` includes the same object. The external-content marker is still there.
 

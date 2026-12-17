@@ -48,8 +48,8 @@ type apiMessage struct {
 	From          string    `json:"from,omitempty"`
 	ReplyTo       string    `json:"replyTo,omitempty"`
 	// Authentication and SenderAllowed are how an agent judges untrusted mail. Dropping them hides that signal.
-	Authentication mailbackend.Authentication `json:"authentication,omitempty"`
-	SenderAllowed  *bool                      `json:"senderAllowed,omitempty"`
+	Authentication *mailbackend.Authentication `json:"authentication,omitempty"`
+	SenderAllowed  *bool                       `json:"senderAllowed,omitempty"`
 	Attachments    []struct {
 		Name   string `json:"name"`
 		Type   string `json:"type"`

@@ -236,13 +236,14 @@ func (b *Backend) Get(ctx context.Context, account, messageID string) (mailbacke
 		if len(auth.literals) > 0 {
 			header = string(auth.literals[0])
 		}
+		result := mailbackend.AuthenticationOf(headerFields(header), b.authservID, isJunk(flagsOf(auth.text)))
 		message = mailbackend.Message{
 			ID:             messageID,
 			Text:           text,
 			TextTruncated:  truncated,
 			From:           headerField(header, "From"),
 			ReplyTo:        headerField(header, "Reply-To"),
-			Authentication: mailbackend.AuthenticationOf(headerFields(header), b.authservID, isJunk(flagsOf(auth.text))),
+			Authentication: &result,
 		}
 		return nil
 	})

@@ -15,6 +15,7 @@ Changes since `v0.1.0-alpha.7`. No upgrade steps.
 ### Fixed
 
 - `wait_for_message` returns each change as `id`, `kind`, and `subject`. Before, it returned a full message with an empty `preview`, a zero `receivedAt`, and an empty `authentication`, and `subject` held the kind. `subject` still repeats `kind`, so a caller that reads `id` or `subject` is not affected. `get_message` reads the message.
+- The MCP tools `list_messages` and `search_messages`, and the REST list and search routes, no longer return `"authentication":{}` for every message. Before, that empty object read as "no SPF, DKIM, or DMARC result" when the real results were `pass`. List and search entries now have no `authentication` key, and `get_message` and `GET /v1/inboxes/{id}/messages/{messageId}` return it as before, with an empty object meaning nothing was recorded. A caller that read `authentication` from a list entry now finds the key absent: read the message to get the results.
 
 ## v0.1.0-alpha.7 (2026-12-14)
 

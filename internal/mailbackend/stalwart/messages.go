@@ -54,7 +54,8 @@ func GetMessage(ctx context.Context, client *Client, accountID, messageID, auths
 	if len(list) == 0 {
 		return Message{}, fmt.Errorf("account %s has no message %s", accountID, messageID)
 	}
-	list[0].Authentication = authenticationOf(raw, authservID)
+	auth := authenticationOf(raw, authservID)
+	list[0].Authentication = &auth
 	return list[0], nil
 }
 
