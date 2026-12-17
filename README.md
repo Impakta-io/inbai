@@ -1,8 +1,20 @@
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/inbai-logo-dark.svg">
+    <img src=".github/assets/inbai-logo.svg" alt="inbAI" width="420">
+  </picture>
+</h1>
+
+<p align="center"><strong>An inbox for every agent.</strong></p>
+
+<p align="center">
+  <a href="https://github.com/keystonelabs-hub/inbai/actions/workflows/ci.yml"><img src="https://github.com/keystonelabs-hub/inbai/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+  <a href="https://github.com/keystonelabs-hub/inbai/releases"><img src="https://img.shields.io/github/v/release/keystonelabs-hub/inbai?include_prereleases" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/keystonelabs-hub/inbai" alt="License"></a>
+  <a href="https://inbai.org/docs/"><img src="https://img.shields.io/badge/docs-inbai.org-FF802B" alt="Documentation"></a>
+</p>
+
 Status: current
-
-# inbAI
-
-An inbox for every agent.
 
 inbAI is open-source, self-hosted email infrastructure for AI agents. Operators use a command-line client (`inbai`). Agents use a REST API and an MCP server (`inbaid`). There is no web inbox and no admin GUI.
 
