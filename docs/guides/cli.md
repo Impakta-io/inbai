@@ -163,7 +163,7 @@ Delivery to another server still depends on the DNS records from `domain add` an
 
 ## mcp serve
 
-`inbai mcp serve` speaks MCP on stdin and stdout. It exchanges `INBAI_CLIENT_ID` and `INBAI_CLIENT_SECRET` for an access token, or uses `INBAI_ACCESS_TOKEN` (an access token or an agent key) or `INBAI_OPERATOR_TOKEN` when one of those is already set. Without any of them it uses the credentials in the config file. The order is in [MCP](../agents/mcp.md#stdio). The operator token in that order is for the operator's own use. Configure an agent's MCP client with the agent's client id and secret, or its agent key, as in [Agent credentials](agents.md#an-agents-mcp-setup). The tools and the HTTP endpoint are described in [MCP](../agents/mcp.md).
+`inbai mcp serve` speaks MCP on stdin and stdout. It exchanges `INBAI_CLIENT_ID` and `INBAI_CLIENT_SECRET` for an access token, or uses `INBAI_ACCESS_TOKEN` (an access token or an agent key) or `INBAI_OPERATOR_TOKEN` when one of those is already set. Without any of them it uses the credentials in the config file. The order is in [MCP](../agents/mcp.md#connect-over-stdio). The operator token in that order is for the operator's own use. Configure an agent's MCP client with the agent's client id and secret, or its agent key, as in [Agent credentials](agents.md#an-agents-mcp-setup). The tools and the HTTP endpoint are described in [MCP](../agents/mcp.md).
 
 ## backup and restore
 
