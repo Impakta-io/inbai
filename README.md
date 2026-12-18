@@ -20,7 +20,7 @@ inbAI is open-source, self-hosted email infrastructure for AI agents. Operators 
 
 Connect it from [Grok Build](examples/grok-build/README.md), [Claude Desktop](examples/claude/README.md), [Claude Code](examples/claude-code/README.md), [Grok Bot](examples/grok-bot/README.md), [ChatGPT](docs/guides/agents.md#connect-claude-or-chatgpt-by-url) or [OpenBot](examples/openbot/README.md). More in [examples](examples/README.md).
 
-This repository is pre-alpha. The current version is on [GitHub Releases](https://github.com/Impakta-io/inbai/releases) and in the [changelog](CHANGELOG.md). `inbai` bootstraps Stalwart (`init`), prints and checks DNS (`domain add`, `doctor`), configures an optional SMTP relay (`domain relay`), manages inboxes (create, list, delete, bulk generate, sender allowlists, disk storage quotas), sends and reads mail with attachments, manages agent credentials and grants, runs retention and backup/restore, and speaks stdio MCP (`inbai mcp serve`). `inbaid` serves the OpenAPI REST API, OAuth 2.1 client credentials, grant isolation, idempotency keys, send and rate quotas, Streamable HTTP MCP (`/mcp`), PostgreSQL-backed job queues, an event feed, signed webhooks, and hard-bounce suppression, plus an optional IMAP/SMTP backend (`INBAI_MAIL=imap`).
+This repository is pre-alpha. The current version is on [GitHub Releases](https://github.com/keystonelabs-hub/inbai/releases) and in the [changelog](CHANGELOG.md). `inbai` bootstraps Stalwart (`init`), prints and checks DNS (`domain add`, `doctor`), configures an optional SMTP relay (`domain relay`), manages inboxes (create, list, delete, bulk generate, sender allowlists, disk storage quotas), sends and reads mail with attachments, manages agent credentials and grants, runs retention and backup/restore, and speaks stdio MCP (`inbai mcp serve`). `inbaid` serves the OpenAPI REST API, OAuth 2.1 client credentials, grant isolation, idempotency keys, send and rate quotas, Streamable HTTP MCP (`/mcp`), PostgreSQL-backed job queues, an event feed, signed webhooks, and hard-bounce suppression, plus an optional IMAP/SMTP backend (`INBAI_MAIL=imap`).
 
 ## Install
 
@@ -28,16 +28,16 @@ Install `inbai` (the operator command line) and `inbaid` (the server) with one o
 
 ```sh
 # Linux or macOS, with Homebrew
-brew install impakta-io/tap/inbai
+brew install keystonelabs-hub/tap/inbai
 ```
 
 ```sh
 # Linux server: download the script, read it, run it
-curl --fail --location --proto '=https' --tlsv1.2 -o install.sh https://raw.githubusercontent.com/Impakta-io/inbai/main/packaging/install.sh
+curl --fail --location --proto '=https' --tlsv1.2 -o install.sh https://raw.githubusercontent.com/keystonelabs-hub/inbai/main/packaging/install.sh
 sh install.sh
 ```
 
-The script checks the release's SHA-256 before it installs into `/usr/local/bin`, and `--dry-run` prints the plan. You can also download an archive for macOS, Linux, or Windows, with `checksums.txt`, from [GitHub Releases](https://github.com/Impakta-io/inbai/releases), or build from source with Go 1.27.4 or newer:
+The script checks the release's SHA-256 before it installs into `/usr/local/bin`, and `--dry-run` prints the plan. You can also download an archive for macOS, Linux, or Windows, with `checksums.txt`, from [GitHub Releases](https://github.com/keystonelabs-hub/inbai/releases), or build from source with Go 1.27.4 or newer:
 
 ```sh
 make build

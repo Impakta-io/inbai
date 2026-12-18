@@ -17,7 +17,7 @@
 
 [Unit]
 Description=inbAI server (inbaid)
-Documentation=https://github.com/Impakta-io/inbai
+Documentation=https://github.com/keystonelabs-hub/inbai
 After=network-online.target docker.service
 Wants=network-online.target docker.service
 
