@@ -107,33 +107,59 @@ Before it writes or starts anything, `init --public` checks the host and prints 
 
 The checks together take at most 15 seconds. Pass `--skip-preflight` to skip them. `--json` adds a `preflight` array to the final output, with `name`, `status` (`ok`, `warning`, or `skipped`), and `detail` for each check.
 
-Expected: output that ends like this:
+Expected: output that ends like this. It comes after the service step, so a `sudo` password prompt may come first. The addresses, keys, and the number of records differ on your server:
 
 ```text
-Domain agents.example.com is ready.
-Operator login is operator@agents.example.com.
-Service account is service@agents.example.com.
-Message retention is 30 days.
-API URL is http://127.0.0.1:8787.
-Wrote /home/ops/.config/inbai/config.json
-Connect code, shown once: XXXX-XXXX-XXXX-XXXX
-An agent registers with it at POST https://api.agents.example.com/v1/register. inbai connect-code rotate replaces it.
-The operator password is stored in /home/ops/.config/inbai/config.json.
-Stack files are in /home/ops/.config/inbai/stack
-Public URL is https://api.agents.example.com.
-Publish this DNS record so Caddy can obtain a certificate for the API:
-  api.agents.example.com. A <this server's public IPv4 address>
-Inbound TCP ports 25, 80, and 443 must be open.
-MCP connector URL: https://api.agents.example.com/mcp
-inbaid runs as the systemd service inbaid and starts at boot.
-Stop the stack with: docker compose -f "/home/ops/.config/inbai/stack/compose.yaml" down
 
-Publish these mail DNS records at your DNS provider:
-(the zone file, then one status line for each MX and TXT record)
-Next: publish the mail records and the API A record at your DNS provider, then run: inbai doctor --wait 30m
+inbAI is installed for agents.example.com.
+
+Save now
+  Connect code, shown once: XXXX-XXXX-XXXX-XXXX
+  An agent registers with it at POST https://api.agents.example.com/v1/register. inbai connect-code rotate makes a new one.
+
+Connect agents
+  MCP URL:      https://api.agents.example.com/mcp
+  Register URL: https://api.agents.example.com/v1/register
+
+Do next
+  1. Publish the required DNS records below at your DNS provider.
+  2. Open inbound TCP ports 25, 80 and 443.
+  3. Run: inbai doctor --wait 30m
+
+Required DNS records
+  status         record
+  not checked    api.agents.example.com. IN A 203.0.113.10
+  not published  agents.example.com. IN MX 10 mail.agents.example.com.
+  not published  agents.example.com. IN TXT "v=spf1 mx -all"
+  not published  mail.agents.example.com. IN TXT "v=spf1 a -all"
+  not published  v1-ed25519-20261216._domainkey.agents.example.com. IN TXT "v=DKIM1; k=ed25519; h=sha256; p=..."
+  not published  v1-rsa-20261216._domainkey.agents.example.com. IN TXT (
+                     "v=DKIM1; k=rsa; h=sha256; p=..."
+                     "..."
+                 )
+  not published  _dmarc.agents.example.com. IN TXT "v=DMARC1; p=reject; ..."
+Optional: _smtp._tls.agents.example.com. TXT (TLS reports only).
+Not needed on this host: 12 records for mail clients and MTA-STS. inbai domain add --domain agents.example.com prints the full zone.
+
+Server
+  inbaid: systemd service inbaid, healthy, starts at boot
+  Config: /home/ops/.config/inbai/config.json (operator token and password)
+  Stack:  /home/ops/.config/inbai/stack
+          Stop with: docker compose -f "/home/ops/.config/inbai/stack/compose.yaml" down
+  Local API (this host only): http://127.0.0.1:8787
+  Operator login: operator@agents.example.com
+  Retention: 30 days
 ```
 
-Write the connect code down now. `init` shows it once and stores only its hash. An agent uses it to register itself in [step 9](#9-connect-an-agent). If you lose it, `inbai connect-code rotate` makes a new one once `inbaid` runs. A rerun of `init` keeps the code and does not show it again.
+Write the connect code down now. `init` shows it once and stores only its hash. An agent uses it to register itself in [step 9](#9-connect-an-agent). If you lose it, `inbai connect-code rotate` makes a new one once `inbaid` runs. A rerun of `init` keeps the code and does not show it again: it says `Connect code: already set` under `Connect agents` instead. `init` makes the code after the service step, so a Ctrl-C during that step leaves no code behind. Run `init` again to get one.
+
+`Do next` can have more steps:
+
+- If the reverse DNS check warned, a step says to point the mail host at this server and to set its reverse DNS (PTR) at your VPS provider.
+- If the service was not installed, `Server` says why, and a step says to run `inbai service install`, or `inbaid serve`.
+- If `init` could not reach the inbAI database, there is no `Save now`, and a step says to run `inbai connect-code rotate` after `inbaid` starts.
+
+The `A` record for the API host shows this server's address when `init` is sure of it: the mail host name resolves to exactly one public IPv4 address, and this server has that address on a network interface. Otherwise it shows `<this server's public IPv4 address>`, as it does before DNS is published, on a server behind NAT, and with `--skip-preflight`. Its status is `not checked`: `init` does not look it up. If `init` could not read the mail records yet, `Required DNS records` has only that `A` record and a line that says to run `inbai domain add`.
 
 If it fails:
 
@@ -170,15 +196,17 @@ Caddy proxies `/mcp`, `/v1/*`, `/oauth/*`, `/.well-known/*`, and `/healthz`, and
 
 ## 5. Publish the mail DNS records
 
-Start from the mail records that `inbai init` printed at the end of step 4: a zone file, then one status line per MX and TXT record. Copy them into your DNS provider. If `init` could not read them, or you want the current status of each record, print them again:
+Publish the records under `Required DNS records` that `inbai init` printed at the end of step 4. Mail does not work without them: the MX record, the two SPF records, the DKIM records, and DMARC. The `Optional` line names records that help but are not needed, such as the TLS report address. The records that are not needed on this host are for mail clients and MTA-STS. inbAI agents do not use them.
+
+To see the whole zone, or the current status of each record, run:
 
 ```sh
 inbai domain add
 ```
 
-Expected: the zone file again, then one status line per record. Until you publish a record, its status is `not published`; after DNS has spread, it is `published`. The meaning of each record, and the other statuses, are in [Domain setup](domain-setup.md).
+Expected: the zone file, then one status line per MX and TXT record. Until you publish a record, its status is `not published`; after DNS has spread, it is `published`. The meaning of each record, which ones are required, and the other statuses are in [Domain setup](domain-setup.md#the-records).
 
-The `A` record for the API host is the one `init` printed in step 4. Step 2 already created it.
+The `A` record for the API host is the first required record that `init` printed in step 4. Step 2 already created it.
 
 ## 6. Start inbaid
 
@@ -190,7 +218,7 @@ systemctl status inbaid
 
 Expected: `Active: active (running)`.
 
-If `init` said that the service was not installed, it also said why. Fix that, then run `inbai service install`. See [Run inbaid as a service](install.md#run-inbaid-as-a-service). To try `inbaid` in a terminal first, or on a host without systemd, run `inbaid serve` and expect `listening on 127.0.0.1:8787`.
+If `init` said under `Server` that inbaid is not installed as a service, it also said why. Fix that, then run `inbai service install`. See [Run inbaid as a service](install.md#run-inbaid-as-a-service). To try `inbaid` in a terminal first, or on a host without systemd, run `inbaid serve` and expect `listening on 127.0.0.1:8787`.
 
 From another machine, check the public path:
 

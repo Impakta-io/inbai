@@ -137,8 +137,15 @@ func TestInitLocalSwitchesAPublicHostBack(t *testing.T) {
 			t.Errorf("stdout lacks %q:\n%s", want, stdout)
 		}
 	}
-	if strings.Contains(stdout, "Public URL is") {
-		t.Errorf("stdout still names a public URL:\n%s", stdout)
+	for _, unwanted := range []string{"MCP URL", "https://api.example.com/v1/register", "Do next", "inbaid serve", "This setup is local"} {
+		if strings.Contains(stdout, unwanted) {
+			t.Errorf("stdout has %q:\n%s", unwanted, stdout)
+		}
+	}
+	// The local summary comes first and what --local changed ends the output.
+	assertInOrder(t, stdout, "\ninbAI is set up for example.com on this computer.\n", "\nServer\n", "\nThis host is a local trial again:\n")
+	if !strings.HasSuffix(stdout, "inbai service uninstall\n") {
+		t.Errorf("stdout does not end with what --local changed:\n%s", stdout)
 	}
 
 	// The host is local now, so a plain rerun is a normal local init.

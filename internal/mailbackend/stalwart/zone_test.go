@@ -87,3 +87,36 @@ func (f fakeDNS) LookupTXT(_ context.Context, name string) ([]string, error) {
 	}
 	return nil, &net.DNSError{Err: "no such host", Name: name, IsNotFound: true}
 }
+
+func TestEntriesKeepsEveryRecordAndItsLines(t *testing.T) {
+	zone := strings.Join([]string{
+		"$ORIGIN example.org.",
+		"@ 3600 IN MX 10 mail.example.org. ; the mail host",
+		"v1-rsa._domainkey IN TXT ( ; a key in two parts",
+		`	"v=DKIM1; k=rsa; p=ab"`,
+		`	"cd" )`,
+		"_imaps._tcp.example.org. SRV 0 1 993 mail.example.org.",
+		`_note TXT "a (b"`,
+		"autoconfig CNAME mail.example.org.",
+	}, "\n")
+	got, err := Entries(zone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Entry{
+		{Name: "example.org", Type: "MX", Value: "10 mail.example.org", Data: []string{"10 mail.example.org."}},
+		{Name: "v1-rsa._domainkey.example.org", Type: "TXT", Value: "v=DKIM1; k=rsa; p=abcd", Data: []string{"(", `"v=DKIM1; k=rsa; p=ab"`, `"cd" )`}},
+		{Name: "_imaps._tcp.example.org", Type: "SRV", Value: "0 1 993 mail.example.org.", Data: []string{"0 1 993 mail.example.org."}},
+		// A parenthesis inside quotes does not continue the record on the next line.
+		{Name: "_note.example.org", Type: "TXT", Data: []string{`"a (b"`}},
+		{Name: "autoconfig.example.org", Type: "CNAME", Value: "mail.example.org.", Data: []string{"mail.example.org."}},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("entries %+v", got)
+	}
+	for i := range want {
+		if got[i].Name != want[i].Name || got[i].Type != want[i].Type || (want[i].Value != "" && got[i].Value != want[i].Value) || strings.Join(got[i].Data, "|") != strings.Join(want[i].Data, "|") {
+			t.Errorf("entry %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}

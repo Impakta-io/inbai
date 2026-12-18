@@ -362,10 +362,10 @@ func TestInitDockerPublicBindsStandardPorts(t *testing.T) {
 		t.Fatalf("init waited for %v", waited)
 	}
 	for _, want := range []string{
-		"Public URL is https://api.mail.example.com.",
-		"  api.mail.example.com. A <this server's public IPv4 address>\n",
-		"Inbound TCP ports 25, 80, and 443 must be open.",
-		"MCP connector URL: https://api.mail.example.com/mcp\n",
+		"  MCP URL:      https://api.mail.example.com/mcp\n",
+		"  Register URL: https://api.mail.example.com/v1/register\n",
+		"  not checked    api.mail.example.com. IN A ",
+		". Open inbound TCP ports 25, 80 and 443.\n",
 	} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("stdout lacks %q:\n%s", want, stdout.String())

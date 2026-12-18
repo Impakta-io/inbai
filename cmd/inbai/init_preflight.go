@@ -193,11 +193,12 @@ func alreadyPublicInstall(existing config.File, stackDir string) bool {
 }
 
 // runPreflight checks the host for init --public. It returns an error only
-// when a port is taken. Everything else is a warning in the results.
-func runPreflight(ctx context.Context, opts preflightOptions) ([]preflightResult, error) {
+// when a port is taken. Everything else is a warning in the results. serverIPv4
+// is the address the mail host name resolves to, when that is exactly one public
+// IPv4 address and an interface of this host has it, and "" otherwise.
+func runPreflight(ctx context.Context, opts preflightOptions) (results []preflightResult, serverIPv4 string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, preflightBudget)
 	defer cancel()
-	var results []preflightResult
 	add := func(r preflightResult) {
 		results = append(results, r)
 		if r.Status == preflightWarning {
@@ -211,7 +212,7 @@ func runPreflight(ctx context.Context, opts preflightOptions) ([]preflightResult
 	if opts.AlreadyPublic {
 		add(preflightResult{"ports", preflightSkipped, "this host already runs a public install, so its own containers hold the ports"})
 	} else if busy := busyPorts(ctx, ports); len(busy) > 0 {
-		return results, &portsBusyError{busy: busy}
+		return results, "", &portsBusyError{busy: busy}
 	} else if ctx.Err() != nil {
 		add(preflightResult{"ports", preflightSkipped, "ran out of time"})
 	} else {
@@ -219,8 +220,45 @@ func runPreflight(ctx context.Context, opts preflightOptions) ([]preflightResult
 	}
 
 	add(checkOutboundSMTP(ctx))
-	add(checkReverseDNS(ctx, opts.Hostname))
-	return results, nil
+	reverse, ips := checkReverseDNS(ctx, opts.Hostname)
+	add(reverse)
+	return results, ownPublicIPv4(ips), nil
+}
+
+// ownPublicIPv4 returns the address when ips holds exactly one, it is a public
+// IPv4 address, and an interface of this host has it. Otherwise it returns "".
+// The name may still point at another server, for example the old one during a
+// move, and init must not tell the operator to publish that address. A host
+// behind NAT does not have its public address on an interface, so it gets "".
+func ownPublicIPv4(ips []net.IP) string {
+	if len(ips) != 1 {
+		return ""
+	}
+	ip := ips[0].To4()
+	if ip == nil || !ip.IsGlobalUnicast() || ip.IsPrivate() {
+		return ""
+	}
+	own, err := preflightHostIPs()
+	if err != nil {
+		return ""
+	}
+	for _, candidate := range own {
+		if candidate.Equal(ip) {
+			return ip.String()
+		}
+	}
+	return ""
+}
+
+// reverseDNSWarned reports whether the preflight warned about the mail host's
+// address or its reverse DNS.
+func reverseDNSWarned(results []preflightResult) bool {
+	for _, r := range results {
+		if r.Name == "reverse-dns" && r.Status == preflightWarning {
+			return true
+		}
+	}
+	return false
 }
 
 // skippedPreflight is the payload when --skip-preflight is set.
@@ -310,17 +348,19 @@ func checkOutboundSMTP(ctx context.Context) preflightResult {
 	return preflightResult{name, preflightOK, "outbound port 25 is open over IPv4"}
 }
 
-func checkReverseDNS(ctx context.Context, host string) preflightResult {
+// checkReverseDNS checks the reverse DNS of the mail host's addresses. It also
+// returns the IPv4 addresses the mail host resolves to.
+func checkReverseDNS(ctx context.Context, host string) (preflightResult, []net.IP) {
 	const name = "reverse-dns"
 	if ctx.Err() != nil {
-		return preflightResult{name, preflightSkipped, "ran out of time"}
+		return preflightResult{name, preflightSkipped, "ran out of time"}, nil
 	}
 	ips, err := doctor.IPv4Addresses(ctx, host, preflightProbe)
 	if err != nil {
-		return preflightResult{name, preflightWarning, fmt.Sprintf("could not look up %s (%v). Run inbai doctor after init to check reverse DNS.", host, err)}
+		return preflightResult{name, preflightWarning, fmt.Sprintf("could not look up %s (%v). Run inbai doctor after init to check reverse DNS.", host, err)}, nil
 	}
 	if len(ips) == 0 {
-		return preflightResult{name, preflightWarning, fmt.Sprintf("%s does not resolve yet. DNS is not published yet; inbai doctor checks reverse DNS later.", host)}
+		return preflightResult{name, preflightWarning, fmt.Sprintf("%s does not resolve yet. DNS is not published yet; inbai doctor checks reverse DNS later.", host)}, nil
 	}
 	var problems []string
 	for _, ip := range ips {
@@ -336,9 +376,9 @@ func checkReverseDNS(ctx context.Context, host string) preflightResult {
 		}
 	}
 	if len(problems) > 0 {
-		return preflightResult{name, preflightWarning, strings.Join(problems, "; ") + ". Receivers such as Gmail reject or junk mail from a host without matching reverse DNS. Set it to " + host + " at your VPS provider."}
+		return preflightResult{name, preflightWarning, strings.Join(problems, "; ") + ". Receivers such as Gmail reject or junk mail from a host without matching reverse DNS. Set it to " + host + " at your VPS provider."}, ips
 	}
-	return preflightResult{name, preflightOK, "reverse DNS of " + ipList(ips) + " matches " + host}
+	return preflightResult{name, preflightOK, "reverse DNS of " + ipList(ips) + " matches " + host}, ips
 }
 
 func ipList(ips []net.IP) string {

@@ -35,48 +35,141 @@ type Resolver interface {
 
 // ParseZone reads a BIND zone file and returns its MX and TXT records.
 func ParseZone(text string) ([]Record, error) {
-	flat := flattenParentheses(text)
-	origin := ""
+	entries, err := Entries(text)
+	if err != nil {
+		return nil, err
+	}
 	var records []Record
-	for _, line := range strings.Split(flat, "\n") {
-		line = stripComment(strings.TrimSpace(line))
+	for _, entry := range entries {
+		if entry.Type == "MX" || entry.Type == "TXT" {
+			records = append(records, Record{Name: entry.Name, Type: entry.Type, Value: entry.Value})
+		}
+	}
+	return records, nil
+}
+
+// Entry is one record of a zone file, of any type, with the text it was written as.
+type Entry struct {
+	// Name is the owner name, lower case, without the trailing dot.
+	Name string
+	// Type is the record type in upper case, such as MX, TXT, SRV or CNAME.
+	Type  string
+	Value string
+	// Data is the record data as the zone file writes it: the rest of the line after the
+	// type, then each further line of a record in parentheses. Each line is trimmed and has
+	// no comment.
+	Data []string
+}
+
+// Entries reads a BIND zone file and returns every record in it, in order. A record in
+// parentheses may span several lines.
+func Entries(text string) ([]Entry, error) {
+	origin := ""
+	var entries []Entry
+	var lines []string
+	depth := 0
+	for _, raw := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		line := stripComment(strings.TrimSpace(raw))
 		if line == "" {
 			continue
 		}
-		if strings.HasPrefix(line, "$") {
-			fields := strings.Fields(line)
+		lines = append(lines, line)
+		depth += parenDepth(line)
+		if depth > 0 {
+			continue
+		}
+		depth = 0
+		record := lines
+		lines = nil
+		if strings.HasPrefix(record[0], "$") {
+			fields := strings.Fields(record[0])
 			if len(fields) >= 2 && strings.EqualFold(fields[0], "$ORIGIN") {
 				origin = normalizeName(fields[1])
 			}
 			continue
 		}
-		tokens := tokenize(line)
-		if len(tokens) < 2 {
-			continue
-		}
-		name := qualify(tokens[0].text, origin)
-		i := 1
-		if i < len(tokens) && isTTL(tokens[i].text) {
-			i++
-		}
-		if i < len(tokens) && strings.EqualFold(tokens[i].text, "IN") {
-			i++
-		}
-		if i >= len(tokens) {
-			continue
-		}
-		kind := strings.ToUpper(tokens[i].text)
-		i++
-		if kind != "MX" && kind != "TXT" {
-			continue
-		}
-		value, err := rdata(kind, tokens[i:])
+		entry, ok, err := parseEntry(record, origin)
 		if err != nil {
 			return nil, err
 		}
-		records = append(records, Record{Name: name, Type: kind, Value: value})
+		if ok {
+			entries = append(entries, entry)
+		}
 	}
-	return records, nil
+	if len(lines) > 0 {
+		// A parenthesis that never closes runs to the end of the file.
+		entry, ok, err := parseEntry(lines, origin)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			entries = append(entries, entry)
+		}
+	}
+	return entries, nil
+}
+
+// parseEntry reads one record from its lines. ok is false for a line that is not a record.
+func parseEntry(lines []string, origin string) (Entry, bool, error) {
+	tokens := tokenize(flattenParentheses(strings.Join(lines, "\n")))
+	if len(tokens) < 2 {
+		return Entry{}, false, nil
+	}
+	name := qualify(tokens[0].text, origin)
+	i := 1
+	if i < len(tokens) && isTTL(tokens[i].text) {
+		i++
+	}
+	if i < len(tokens) && strings.EqualFold(tokens[i].text, "IN") {
+		i++
+	}
+	if i >= len(tokens) {
+		return Entry{}, false, nil
+	}
+	kind := strings.ToUpper(tokens[i].text)
+	value, err := rdata(kind, tokens[i+1:])
+	if err != nil && (kind == "MX" || kind == "TXT") {
+		return Entry{}, false, err
+	}
+	return Entry{Name: name, Type: kind, Value: value, Data: entryData(lines, i)}, true, nil
+}
+
+// entryData is the text of a record after its type token, which is token number typeIndex
+// of the first line.
+func entryData(lines []string, typeIndex int) []string {
+	first := lines[0]
+	for n := 0; n <= typeIndex; n++ {
+		first = strings.TrimLeftFunc(first, unicode.IsSpace)
+		end := strings.IndexFunc(first, unicode.IsSpace)
+		if end < 0 {
+			first = ""
+			break
+		}
+		first = first[end:]
+	}
+	data := []string{strings.TrimSpace(first)}
+	return append(data, lines[1:]...)
+}
+
+// parenDepth is how much line opens parentheses, outside quoted strings.
+func parenDepth(line string) int {
+	depth := 0
+	quoted := false
+	for i := 0; i < len(line); i++ {
+		switch line[i] {
+		case '"':
+			quoted = !quoted
+		case '(':
+			if !quoted {
+				depth++
+			}
+		case ')':
+			if !quoted {
+				depth--
+			}
+		}
+	}
+	return depth
 }
 
 // Check compares MX and TXT records with a resolver.
