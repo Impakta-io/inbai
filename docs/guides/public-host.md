@@ -139,7 +139,7 @@ Required DNS records
                  )
   not published  _dmarc.agents.example.com. IN TXT "v=DMARC1; p=reject; ..."
 Optional: _smtp._tls.agents.example.com. TXT (TLS reports only).
-Not needed on this host: 13 records for mail clients and MTA-STS. inbai domain add --domain agents.example.com prints the full zone.
+Not needed on this host: 12 records for mail clients and MTA-STS. inbai domain add --domain agents.example.com prints the full zone.
 
 Server
   inbaid: systemd service inbaid, healthy, starts at boot
