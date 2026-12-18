@@ -14,6 +14,10 @@ Changes since `v0.1.0-alpha.8`. No upgrade steps.
 - `examples/cursor/` moved to `examples/grok-build/`, so a link to the old folder no longer resolves.
 - New example pages for Claude Code, Grok Bot and OpenBot.
 
+### Fixed
+
+- `inbai init --public` no longer shows a carrier-grade NAT or reserved address (such as one in `100.64.0.0/10`) as the value of the API `A` record. It shows the placeholder, as it does for a private address.
+
 ## v0.1.0-alpha.8 (2026-12-18)
 
 Pre-alpha release. Changes since `v0.1.0-alpha.7`. Read the **Upgrade** line under Changed before upgrading.
