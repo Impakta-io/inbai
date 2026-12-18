@@ -381,7 +381,12 @@ An install made by an older `inbai` has no restart policy. Run `inbai init` agai
 
 ## Upgrade
 
-Upgrade the programs as in [Install](install.md#upgrade), and run `inbai init --public --domain agents.example.com` again with the same domain.
+Read the **Upgrade:** lines in the [changelog](../../CHANGELOG.md) for every version you skip.
+
+1. Back up first. See [Back up an install made by `inbai init`](backup.md#back-up-an-install-made-by-inbai-init).
+2. Upgrade the programs as in [Install](install.md#upgrade), and run `inbai init --public --domain agents.example.com` again with the same domain.
+
+If the new version does not work, see [Roll back an upgrade](backup.md#roll-back-an-upgrade).
 
 A public install made by an earlier version of `inbai` published Stalwart's HTTPS on port 443 of every interface. Running `init` again with `--public` and the same domain fixes that. It rewrites `<config-dir>/stack`, moves Stalwart's HTTPS to `127.0.0.1:8443`, starts Caddy on ports 80 and 443, and writes `stalwartUrl` and `publicUrl` into `config.json`. It keeps the domain, accounts, passwords, API key, operator token, retention, and the `postgres` and `stalwart` volumes. Then publish the `A` record it prints, open port 80, restart `inbaid`, and run `inbai doctor`. Anything Stalwart served on port 443, such as an MTA-STS policy, is no longer reachable from outside; see [Ports and MTA-STS](domain-setup.md#ports-and-mta-sts).
 

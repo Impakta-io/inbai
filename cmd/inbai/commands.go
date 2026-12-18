@@ -563,22 +563,26 @@ var commands = []cli.Command{
 		Run:      retentionRun,
 	},
 	{
-		Name:        "backup",
-		Summary:     "Write the inbAI database to a file",
-		Usage:       []string{"inbai backup --file path [--json]"},
-		Description: "The file has no message bodies. Back up the Stalwart database and volume as well. backup does not read the config file.",
-		Env:         []cli.EnvVar{{Name: "INBAI_DATABASE_URL", Text: "inbAI PostgreSQL URL (required)"}},
-		Examples:    []string{"INBAI_DATABASE_URL=postgres://... inbai backup --file inbai.backup"},
-		Run:         backupCmd,
+		Name:    "backup",
+		Summary: "Write the inbAI database to a file",
+		Usage:   []string{"inbai backup --file path [--config path] [--json]"},
+		Description: "The file has no message bodies. Back up the Stalwart database and volume as well. " +
+			"The inbAI database is INBAI_DATABASE_URL when it is set, else databaseUrl in the config file, which inbai init writes in Docker mode. " +
+			"The address is never printed.",
+		Env:      []cli.EnvVar{{Name: "INBAI_DATABASE_URL", Text: "inbAI PostgreSQL URL; wins over databaseUrl in the config file"}},
+		Examples: []string{"inbai backup --file inbai.json", "INBAI_DATABASE_URL=postgres://... inbai backup --file inbai.json"},
+		Run:      backupCmd,
 	},
 	{
-		Name:        "restore",
-		Summary:     "Replace the inbAI database from a file",
-		Usage:       []string{"inbai restore --file path [--json]"},
-		Description: "restore does not read the config file.",
-		Env:         []cli.EnvVar{{Name: "INBAI_DATABASE_URL", Text: "inbAI PostgreSQL URL (required)"}},
-		Examples:    []string{"INBAI_DATABASE_URL=postgres://... inbai restore --file inbai.backup"},
-		Run:         restoreCmd,
+		Name:    "restore",
+		Summary: "Replace the inbAI database from a file",
+		Usage:   []string{"inbai restore --file path [--config path] [--json]"},
+		Description: "restore replaces the inbAI tables without asking. Stop inbaid first. " +
+			"The inbAI database is INBAI_DATABASE_URL when it is set, else databaseUrl in the config file, which inbai init writes in Docker mode. " +
+			"The address is never printed.",
+		Env:      []cli.EnvVar{{Name: "INBAI_DATABASE_URL", Text: "inbAI PostgreSQL URL; wins over databaseUrl in the config file"}},
+		Examples: []string{"inbai restore --file inbai.json", "INBAI_DATABASE_URL=postgres://... inbai restore --file inbai.json"},
+		Run:      restoreCmd,
 	},
 	{
 		Name:        "audit",
