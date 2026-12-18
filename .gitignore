@@ -5,5 +5,16 @@
 bin/
 coverage.out
 
+# Programs built in place (go build, go test -c)
+/inbai
+/inbaid
+/inbai.exe
+/inbaid.exe
+/cmd/inbai/inbai
+/cmd/inbai/inbai.exe
+/cmd/inbaid/inbaid
+/cmd/inbaid/inbaid.exe
+*.test
+
 # Editor and OS
 .DS_Store
