@@ -49,17 +49,32 @@ func decodePayload(t *testing.T, stdout *bytes.Buffer) map[string]any {
 	return payload
 }
 
-func TestInitPublicInstallsTheServiceAfterTheOnceOnlyOutput(t *testing.T) {
+// useConnectCodes replaces the connect code store with one that makes code on its first call
+// and then says a code exists. It returns a counter of calls.
+func useConnectCodes(t *testing.T, code string) *int {
+	t.Helper()
 	orig := firstConnectCode
-	firstConnectCode = func(context.Context, string) (string, bool, error) { return "CODE-ONCE", true, nil }
 	t.Cleanup(func() { firstConnectCode = orig })
+	calls := 0
+	firstConnectCode = func(context.Context, string) (string, bool, error) {
+		calls++
+		if calls == 1 {
+			return code, true, nil
+		}
+		return "", false, nil
+	}
+	return &calls
+}
 
+func TestInitPublicMakesTheConnectCodeAfterTheServiceStep(t *testing.T) {
+	codes := useConnectCodes(t, "MADE-UP-CODE-0001")
 	stdout := &bytes.Buffer{}
 	f := &fakeRun{}
-	var before string
+	var printed string
+	codesBefore := -1
 	f.onCall = func(call string) {
-		if before == "" && strings.Contains(call, "daemon-reload") {
-			before = stdout.String()
+		if codesBefore < 0 && strings.Contains(call, "daemon-reload") {
+			printed, codesBefore = stdout.String(), *codes
 		}
 	}
 	h := fakeServiceHostValue("linux", f)
@@ -71,20 +86,106 @@ func TestInitPublicInstallsTheServiceAfterTheOnceOnlyOutput(t *testing.T) {
 	if n := countCalls(f, "enable --now inbaid"); n != 1 {
 		t.Fatalf("the service was installed %d times: %v", n, f.calls)
 	}
-	for _, want := range []string{"Connect code, shown once: CODE-ONCE", "Wrote ", "MCP connector URL"} {
-		if !strings.Contains(before, want) {
-			t.Errorf("before the service step, init had not printed %q:\n%s", want, before)
-		}
+	if codesBefore != 0 || printed != "" {
+		t.Fatalf("before the service step init had made %d codes and printed:\n%s", codesBefore, printed)
 	}
 	out := stdout.String()
-	if !strings.Contains(out, "inbaid runs as the systemd service inbaid and starts at boot.\n") {
+	if n := strings.Count(out, "MADE-UP-CODE-0001"); n != 1 {
+		t.Fatalf("the code is printed %d times:\n%s", n, out)
+	}
+	if !strings.Contains(out, "  Connect code, shown once: MADE-UP-CODE-0001\n") {
 		t.Fatalf("stdout:\n%s", out)
 	}
-	if strings.Contains(out, "Start the server with: inbaid serve") {
+	if !strings.Contains(out, "  inbaid: systemd service inbaid, healthy, starts at boot\n") {
+		t.Fatalf("stdout:\n%s", out)
+	}
+	if strings.Contains(out, "Start the server") || strings.Contains(out, "inbaid serve") {
 		t.Fatalf("init still says to start inbaid by hand:\n%s", out)
 	}
-	if !strings.Contains(out, "Stop the stack with:") {
-		t.Fatalf("stdout:\n%s", out)
+	assertInOrder(t, out, "\ninbAI is installed for example.com.\n", "\nSave now\n", "\nConnect agents\n", "\nDo next\n", "\nRequired DNS records\n", "\nServer\n")
+	if strings.Contains(out, "Connect code: already set") {
+		t.Fatalf("a new code is also called already set:\n%s", out)
+	}
+}
+
+func TestInitPublicJSONMakesTheConnectCodeAfterTheServiceStep(t *testing.T) {
+	codes := useConnectCodes(t, "MADE-UP-CODE-0006")
+	codesBefore := -1
+	f := &fakeRun{}
+	f.onCall = func(call string) {
+		if codesBefore < 0 && strings.Contains(call, "daemon-reload") {
+			codesBefore = *codes
+		}
+	}
+	h := fakeServiceHostValue("linux", f)
+	h.euid = func() int { return 0 }
+	stdout := &bytes.Buffer{}
+	code, stderr := serviceInit(t, h, stdout, "--public", "--json")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	if codesBefore != 0 || *codes != 1 {
+		t.Fatalf("codes made before the service step %d, in all %d", codesBefore, *codes)
+	}
+	if got := decodePayload(t, stdout)["connectCode"]; got != "MADE-UP-CODE-0006" {
+		t.Fatalf("connectCode %v", got)
+	}
+}
+
+// assertInOrder fails unless each of parts is in out, each after the one before it.
+func assertInOrder(t *testing.T, out string, parts ...string) {
+	t.Helper()
+	at := 0
+	for _, part := range parts {
+		i := strings.Index(out[at:], part)
+		if i < 0 {
+			t.Fatalf("stdout lacks %q after byte %d:\n%s", part, at, out)
+		}
+		at += i + len(part)
+	}
+}
+
+// serviceStepKilled stands for a process that Ctrl-C kills during the service step.
+type serviceStepKilled struct{}
+
+func TestInitPublicInterruptedInTheServiceStepMakesNoCode(t *testing.T) {
+	codes := useConnectCodes(t, "MADE-UP-CODE-0002")
+	recovery := fakeRecovery(t, &recoveryState{keySecret: "shown-once"})
+	https := fakeHTTPS(t, func(string) int { return http.StatusOK }, nil)
+	fakeCompose(t, "")
+	health := healthServer(t, 0)
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	args := dockerInitArgs(cfgPath, recovery, https, "--api-url", health.URL, "--public")
+
+	f := &fakeRun{onCall: func(call string) {
+		if strings.Contains(call, "daemon-reload") {
+			panic(serviceStepKilled{})
+		}
+	}}
+	h := fakeServiceHostValue("linux", f)
+	h.euid = func() int { return 0 }
+	useServiceHost(t, h)
+	var stdout, stderr bytes.Buffer
+	func() {
+		defer func() {
+			if r := recover(); r != (serviceStepKilled{}) {
+				t.Fatalf("recovered %v", r)
+			}
+		}()
+		run(args, &stdout, &stderr, noEnv)
+	}()
+	if *codes != 0 || stdout.Len() != 0 {
+		t.Fatalf("killed in the service step, init made %d codes and printed:\n%s", *codes, stdout.String())
+	}
+
+	useServiceHost(t, fakeServiceHostValue("linux", &fakeRun{}))
+	stdout.Reset()
+	stderr.Reset()
+	if code := run(args, &stdout, &stderr, noEnv); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	if *codes != 1 || strings.Count(stdout.String(), "Connect code, shown once: MADE-UP-CODE-0002\n") != 1 {
+		t.Fatalf("the run after the interrupted one made %d codes:\n%s", *codes, stdout.String())
 	}
 }
 
@@ -119,6 +220,7 @@ func TestInitPublicSurvivesAnInstallerError(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			useConnectCodes(t, "MADE-UP-CODE-0003")
 			f := &fakeRun{}
 			h := fakeServiceHostValue("linux", f)
 			tc.tweak(&h, f)
@@ -128,35 +230,45 @@ func TestInitPublicSurvivesAnInstallerError(t *testing.T) {
 				t.Fatalf("exit %d: %s", code, stderr.String())
 			}
 			out := stdout.String()
-			for _, want := range []string{
-				"inbaid is not installed as a service: ",
-				tc.want,
-				"Start the server with: inbaid serve\n",
-				"or run: inbai service install\n",
-				"Wrote ", "onnect code", "Stop the stack with:",
-			} {
-				if !strings.Contains(out, want) {
-					t.Errorf("stdout lacks %q:\n%s", want, out)
-				}
-			}
-			if n := strings.Count(out, "inbaid is not installed as a service"); n != 1 {
-				t.Errorf("the reason is printed %d times", n)
-			}
+			assertNotInstalled(t, out, tc.want)
 		})
 	}
 }
 
+// assertNotInstalled checks the summary of a public init whose service step did not install
+// inbaid for reason.
+func assertNotInstalled(t *testing.T, out, reason string) {
+	t.Helper()
+	for _, want := range []string{
+		"  inbaid: not installed as a service: ",
+		reason,
+		". Start the server. Run inbai service install, or run inbaid serve --addr 127.0.0.1:",
+		" and leave it running.\n",
+		"        Stop with: docker compose -f ",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stdout lacks %q:\n%s", want, out)
+		}
+	}
+	if n := strings.Count(out, "not installed as a service"); n != 1 {
+		t.Errorf("the reason is printed %d times", n)
+	}
+	if n := strings.Count(out, "MADE-UP-CODE-"); n != 1 {
+		t.Errorf("the connect code is printed %d times:\n%s", n, out)
+	}
+	assertInOrder(t, out, "\nSave now\n", "  1. Publish the required DNS records", "  2. Open inbound TCP ports 25, 80 and 443.\n", "  3. Start the server.", "  4. Run: inbai doctor --wait 30m\n")
+}
+
 func TestInitNeverCallsTheInstallerWhenItShouldNot(t *testing.T) {
 	t.Run("--no-service", func(t *testing.T) {
+		useConnectCodes(t, "MADE-UP-CODE-0004")
 		f := &fakeRun{}
 		stdout := &bytes.Buffer{}
 		code, stderr := serviceInit(t, fakeServiceHostValue("linux", f), stdout, "--public", "--no-service")
 		if code != 0 || len(f.calls) != 0 {
 			t.Fatalf("exit %d, ran %v: %s", code, f.calls, stderr.String())
 		}
-		if !strings.Contains(stdout.String(), "Start the server with: inbaid serve\n") || !strings.Contains(stdout.String(), "--no-service") {
-			t.Fatalf("stdout:\n%s", stdout.String())
-		}
+		assertNotInstalled(t, stdout.String(), "--no-service was given")
 	})
 	t.Run("local init", func(t *testing.T) {
 		f := &fakeRun{}

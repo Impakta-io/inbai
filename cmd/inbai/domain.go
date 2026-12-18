@@ -286,6 +286,113 @@ func (m mailRecords) jsonChecks() []map[string]string {
 	return checks
 }
 
+// recordNeed says whether a host that runs inbAI needs a record of the zone.
+type recordNeed int
+
+const (
+	// needRequired records make mail work: MX, SPF, DKIM and DMARC.
+	needRequired recordNeed = iota
+	// needOptional records help but mail works without them.
+	needOptional
+	// needNotNeeded records serve mail clients and MTA-STS, which inbAI does not use.
+	needNotNeeded
+)
+
+// clientServices are the SRV services of the zone that only mail clients use.
+var clientServices = []string{"_imaps", "_pop3s", "_submissions", "_caldavs", "_carddavs", "_jmap"}
+
+// classifyRecord says whether an inbAI host needs entry. domain is the mail domain and
+// mailHost the mail server's host name, both without a trailing dot. A record it does not
+// know is optional.
+func classifyRecord(domain, mailHost string, entry stalwart.Entry) recordNeed {
+	domain = dnsName(domain)
+	name := dnsName(entry.Name)
+	under := func(label string) bool { return name == label+"."+domain }
+	switch entry.Type {
+	case "MX":
+		if name == domain {
+			return needRequired
+		}
+	case "TXT":
+		spf := strings.HasPrefix(strings.ToLower(strings.Trim(entry.Value, `"`)), "v=spf1")
+		switch {
+		case spf && (name == domain || name == dnsName(mailHost)):
+			return needRequired
+		case strings.HasSuffix(name, "._domainkey."+domain), under("_dmarc"):
+			return needRequired
+		case under("_mta-sts"), under("_ua-auto-config"):
+			return needNotNeeded
+		}
+	case "SRV":
+		for _, service := range clientServices {
+			if under(service + "._tcp") {
+				return needNotNeeded
+			}
+		}
+	case "CNAME":
+		for _, label := range []string{"autoconfig", "autodiscover", "ua-auto-config", "mta-sts"} {
+			if under(label) {
+				return needNotNeeded
+			}
+		}
+	}
+	return needOptional
+}
+
+// zoneRecord is one record of the zone with what DNS says about it and whether it is needed.
+type zoneRecord struct {
+	entry stalwart.Entry
+	// status is the DNS check of an MX or TXT record, or "not checked".
+	status string
+	need   recordNeed
+}
+
+// classify splits the zone into records with their status and need. Each MX and TXT
+// record takes the first unused finding with its name and type.
+func (m mailRecords) classify(domain, mailHost string) ([]zoneRecord, error) {
+	entries, err := stalwart.Entries(m.Zone)
+	if err != nil {
+		return nil, err
+	}
+	used := make([]bool, len(m.Findings))
+	records := make([]zoneRecord, len(entries))
+	for i, entry := range entries {
+		records[i] = zoneRecord{entry: entry, status: "not checked", need: classifyRecord(domain, mailHost, entry)}
+		for j, finding := range m.Findings {
+			if !used[j] && finding.Type == entry.Type && dnsName(finding.Name) == dnsName(entry.Name) {
+				used[j] = true
+				records[i].status = finding.Status
+				break
+			}
+		}
+	}
+	return records, nil
+}
+
+// initJSONChecks is jsonChecks with "required" on each record, for init --json.
+func (m mailRecords) initJSONChecks(domain, mailHost string) []map[string]any {
+	records, _ := m.classify(domain, mailHost)
+	used := make([]bool, len(records))
+	checks := make([]map[string]any, len(m.Findings))
+	for i, finding := range m.Findings {
+		required := false
+		for j, record := range records {
+			if !used[j] && record.entry.Type == finding.Type && dnsName(record.entry.Name) == dnsName(finding.Name) {
+				used[j] = true
+				required = record.need == needRequired
+				break
+			}
+		}
+		checks[i] = map[string]any{"name": finding.Name, "type": finding.Type, "status": finding.Status, "required": required}
+	}
+	return checks
+}
+
+// dnsName is name in lower case without a trailing dot.
+func dnsName(name string) string {
+	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(name)), ".")
+}
+
 func loopback(raw string) bool {
 	parsed, err := url.Parse(raw)
 	if err != nil {

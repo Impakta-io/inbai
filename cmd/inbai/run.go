@@ -215,6 +215,7 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 		operatorPassword = existing.OperatorPassword
 		usedDockerMode   = !useExternal
 		preflight        []preflightResult
+		serverIPv4       string
 	)
 	if useExternal {
 		finalStalwart = *stalwartURL
@@ -259,7 +260,7 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 				if smtp == 0 {
 					smtp = 25
 				}
-				preflight, err = runPreflight(context.Background(), preflightOptions{
+				preflight, serverIPv4, err = runPreflight(context.Background(), preflightOptions{
 					Hostname:      mailHost,
 					SMTPPort:      smtp,
 					AlreadyPublic: alreadyPublicInstall(existing.File, dir),
@@ -380,7 +381,6 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 		}
 		return 1
 	}
-	connect := makeConnectCode(cfg.DatabaseURL)
 	registerBase := cfg.APIURL
 	if cfg.PublicURL != "" {
 		registerBase = cfg.PublicURL
@@ -388,6 +388,27 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 	registerURL := strings.TrimRight(registerBase, "/") + "/v1/register"
 	// Only a public Docker install runs the service, and --no-service turns that off.
 	installing := usedDockerMode && apiHost != ""
+	mailHost := cfg.Hostname
+	if mailHost == "" {
+		mailHost = "mail." + strings.ToLower(strings.TrimSuffix(cfg.Domain, "."))
+	}
+	// The service step and the read of the mail records come before the connect code. sudo
+	// may prompt and the health wait may take 30 seconds, and a Ctrl-C there must not leave
+	// a code that nobody saw. Init makes the code last, then holds Ctrl-C and SIGTERM until
+	// it has printed it.
+	var (
+		service *initService
+		mail    mailRecords
+		mailOK  bool
+	)
+	if installing {
+		report := installInitService(*noService, *asJSON, path, stderr)
+		service = &report
+		mail, mailOK = readInitMailRecords(cfg)
+	}
+	_, release := interruptible(context.Background())
+	defer release()
+	connect := makeConnectCode(cfg.DatabaseURL)
 	if *asJSON {
 		payload := map[string]any{
 			"domain":         cfg.Domain,
@@ -405,22 +426,19 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 			payload["stackDir"] = cfg.StackDir
 			payload["stalwartUrl"] = cfg.StalwartURL
 			payload["next"] = "Run inbaid serve to start the API server."
-			if installing {
-				report := installInitService(*noService, true, path, stderr)
-				payload["service"] = map[string]any{"installed": report.installed, "detail": report.detail}
-				if report.installed {
+			if service != nil {
+				payload["service"] = map[string]any{"installed": service.installed, "detail": service.detail}
+				if service.installed {
 					payload["next"] = "inbaid runs as the systemd service inbaid and starts at boot."
 				}
 			}
-			if installing {
-				if mail, ok := readInitMailRecords(cfg); ok {
-					payload["mailDnsRecords"] = mail.jsonChecks()
-				}
+			if mailOK {
+				payload["mailDnsRecords"] = mail.initJSONChecks(cfg.Domain, mailHost)
 			}
 			if apiHost != "" {
 				payload["publicUrl"] = cfg.PublicURL
 				payload["mcpUrl"] = cfg.PublicURL + "/mcp"
-				payload["dnsRecords"] = []map[string]string{apiDNSRecord(apiHost)}
+				payload["dnsRecords"] = []map[string]string{apiDNSRecord(apiHost, serverIPv4)}
 			}
 			toLocal.fill(payload)
 		} else {
@@ -428,6 +446,32 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 		}
 		connect.fill(payload)
 		emit(stdout, true, "", payload)
+		return 0
+	}
+	if usedDockerMode {
+		summary := initSummary{
+			domain:        cfg.Domain,
+			mailHost:      mailHost,
+			configPath:    path,
+			stackDir:      cfg.StackDir,
+			apiURL:        cfg.APIURL,
+			registerURL:   registerURL,
+			retentionDays: cfg.RetentionDays,
+			connect:       connect,
+			switched:      toLocal.active,
+		}
+		if installing {
+			summary.publicURL = cfg.PublicURL
+			summary.apiRecord = apiDNSRecord(apiHost, serverIPv4)
+			summary.service = service
+			summary.reverseDNS = reverseDNSWarned(preflight)
+			summary.mail, summary.mailOK = mail, mailOK
+			summary.renderPublic(stdout)
+			return 0
+		}
+		summary.renderLocal(stdout)
+		// Only a run with --local on a public install prints this.
+		toLocal.print(stdout)
 		return 0
 	}
 	writef(stdout, "Domain %s is ready.\n", cfg.Domain)
@@ -441,46 +485,6 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 	writef(stdout, "API URL is %s.\n", cfg.APIURL)
 	writef(stdout, "Wrote %s\n", path)
 	connect.print(stdout, registerURL)
-	if usedDockerMode {
-		writef(stdout, "The operator password is stored in %s.\n", path)
-		writef(stdout, "Stack files are in %s\n", cfg.StackDir)
-		if apiHost != "" {
-			record := apiDNSRecord(apiHost)
-			writef(stdout, "Public URL is %s.\n", cfg.PublicURL)
-			writef(stdout, "Publish this DNS record so Caddy can obtain a certificate for the API:\n")
-			writef(stdout, "  %s %s %s\n", record["name"], record["type"], record["value"])
-			writef(stdout, "Inbound TCP ports 25, 80, and 443 must be open.\n")
-			writef(stdout, "MCP connector URL: %s/mcp\n", cfg.PublicURL)
-		}
-		// The once-only lines are above. The service step comes after them because
-		// sudo may prompt and the health wait may take 30 seconds.
-		if installing {
-			report := installInitService(*noService, false, path, stderr)
-			switch {
-			case report.installed:
-				writef(stdout, "%s\n", report.detail)
-			default:
-				writef(stdout, "inbaid is not installed as a service: %s\n", report.detail)
-				writef(stdout, "Start the server with: inbaid serve\n")
-				writef(stdout, "or run: %s\n", serviceInstallCommand)
-			}
-		} else {
-			writef(stdout, "Start the server with: inbaid serve\n")
-		}
-		writef(stdout, "Stop the stack with: docker compose -f \"%s\" down\n", filepath.Join(cfg.StackDir, "compose.yaml"))
-		if installing {
-			if mail, ok := readInitMailRecords(cfg); ok {
-				writef(stdout, "\nPublish these mail DNS records at your DNS provider:\n")
-				mail.print(stdout)
-			} else {
-				writef(stdout, "The mail DNS records could not be read yet. Run inbai domain add to see them.\n")
-			}
-			writef(stdout, "Next: publish the mail records and the API A record at your DNS provider, then run: inbai doctor --wait 30m\n")
-		}
-		// Only a run with --local on a public install prints this, and such a run is never installing.
-		toLocal.print(stdout)
-		return 0
-	}
 	writef(stdout, "Set STALWART_RECOVERY_MODE=0 and start the stack again before sending mail.\n")
 	return 0
 }
@@ -528,7 +532,9 @@ func readInitMailRecords(cfg config.File) (mailRecords, bool) {
 // initService is what init did about the systemd service.
 type initService struct {
 	installed bool
-	detail    string
+	// healthy is true when inbaid answered after the install.
+	healthy bool
+	detail  string
 }
 
 // installInitService installs the inbaid service for a public init. It never fails init: it
@@ -555,13 +561,17 @@ func installInitService(skip, asJSON bool, configPath string, progressOut io.Wri
 		// Installed and enabled, but not answering. Say so and point to the log.
 		return initService{installed: true, detail: rep.Detail}
 	}
-	return initService{installed: true, detail: rep.Detail + "."}
+	return initService{installed: true, healthy: true, detail: rep.Detail + "."}
 }
 
-// apiDNSRecord is the record that points the API host name at this server.
-// init cannot see the server's public address, so the value is a placeholder.
-func apiDNSRecord(apiHost string) map[string]string {
-	return map[string]string{"name": apiHost + ".", "type": "A", "value": "<this server's public IPv4 address>"}
+// apiDNSRecord is the record that points the API host name at this server. ipv4 is this
+// server's public address when the preflight found it, or "". Then the value is a
+// placeholder.
+func apiDNSRecord(apiHost, ipv4 string) map[string]string {
+	if ipv4 == "" {
+		ipv4 = "<this server's public IPv4 address>"
+	}
+	return map[string]string{"name": apiHost + ".", "type": "A", "value": ipv4}
 }
 
 // checkAPIURL reports whether raw is an http or https URL with a host, and

@@ -87,7 +87,7 @@ func TestInitDockerLocalHasNoCaddy(t *testing.T) {
 	if cfg.PublicURL != "" {
 		t.Fatalf("publicUrl %q", cfg.PublicURL)
 	}
-	for _, unwanted := range []string{"Public URL", "MCP connector", "and Caddy"} {
+	for _, unwanted := range []string{"MCP URL", "https://api.", "Required DNS records", "and Caddy"} {
 		if strings.Contains(stdout.String()+stderr.String(), unwanted) {
 			t.Fatalf("local init printed %q:\n%s%s", unwanted, stdout.String(), stderr.String())
 		}

@@ -17,6 +17,16 @@ Two groups of records matter.
 
 `inbai domain add` prints only the last row. The first three depend on your server, so you set them yourself. The mail host name is `mail.<domain>` unless you gave `--hostname` to `inbai init`.
 
+Not every record that `inbai domain add` prints is needed on an inbAI host. `inbai init --public` sorts them:
+
+| Need | Records |
+| --- | --- |
+| Required | The `A` record of the API host, `MX` at the domain, the SPF `TXT` records at the domain and at the mail host, the DKIM `TXT` records under `_domainkey`, and the DMARC `TXT` record at `_dmarc`. |
+| Optional | The TLS report `TXT` record at `_smtp._tls`, and any record not named in this table. |
+| Not needed | The `SRV` records for mail clients (`_imaps`, `_pop3s`, `_submissions`, `_caldavs`, `_carddavs`, `_jmap`), the `CNAME` records `autoconfig`, `autodiscover`, `ua-auto-config`, and `mta-sts`, and the `TXT` records at `_mta-sts` and `_ua-auto-config`. Agents use the inbAI API, not a mail client, and MTA-STS needs Stalwart on port 443; see [Ports and MTA-STS](#ports-and-mta-sts). |
+
+`init --public` prints the required records in full with their status, names the optional ones, and counts the rest. With `--json`, each item of `mailDnsRecords` has `"required": true` or `false`.
+
 ## Print and check the records
 
 `inbai domain add` reads the zone file Stalwart computed for the domain. Copy those records into the domain's DNS zone, then run the command again. Each record gets one status:

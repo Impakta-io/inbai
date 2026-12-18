@@ -42,21 +42,31 @@ inbai init --domain inbai.test
 Expected: output that ends like this (the paths differ on your computer):
 
 ```text
-Domain inbai.test is ready.
-Operator login is operator@inbai.test.
-Service account is service@inbai.test.
-Message retention is 30 days.
-API URL is http://127.0.0.1:8787.
-Wrote /home/you/.config/inbai/config.json
-Connect code, shown once: XXXX-XXXX-XXXX-XXXX
-An agent registers with it at POST http://127.0.0.1:8787/v1/register. inbai connect-code rotate replaces it.
-The operator password is stored in /home/you/.config/inbai/config.json.
-Stack files are in /home/you/.config/inbai/stack
-Start the server with: inbaid serve
-Stop the stack with: docker compose -f "/home/you/.config/inbai/stack/compose.yaml" down
+
+inbAI is set up for inbai.test on this computer.
+
+Save now
+  Connect code, shown once: XXXX-XXXX-XXXX-XXXX
+  An agent registers with it at POST http://127.0.0.1:8787/v1/register. inbai connect-code rotate makes a new one.
+
+Do next
+  1. Start the server and leave it running: inbaid serve
+  2. In a second terminal, create an inbox: inbai inbox create alice
+  3. Send a test message: inbai message send --from alice@inbai.test --to alice@inbai.test --subject hello --body hello
+  4. Read it: inbai message list alice@inbai.test
+
+Server
+  Config: /home/you/.config/inbai/config.json (operator token and password)
+  Stack:  /home/you/.config/inbai/stack
+          Stop with: docker compose -f "/home/you/.config/inbai/stack/compose.yaml" down
+  Local API (this host only): http://127.0.0.1:8787
+  Operator login: operator@inbai.test
+  Retention: 30 days
+
+This setup is local: it cannot send to or receive from other mail servers. For a real mail server see https://github.com/keystonelabs-hub/inbai/blob/main/docs/guides/public-host.md or run inbai init --public.
 ```
 
-The connect code lets an agent register itself with this server. You do not need it for the rest of this page. `init` shows it once, so note it if you want to try that later. See [Connect code](agents.md#connect-code).
+The steps under `Do next` are steps 4 and 5 of this page. The connect code lets an agent register itself with this server. You do not need it for the rest of this page. `init` shows it once, so note it if you want to try that later. See [Connect code](agents.md#connect-code).
 
 If it fails:
 
@@ -98,7 +108,7 @@ The message went from an inbox to itself, inside your computer. This setup canno
 
 ## 6. Stop and remove the trial
 
-Stop `inbaid serve` with Ctrl-C. Then stop the containers with the command that `inbai init` printed:
+Stop `inbaid serve` with Ctrl-C. Then stop the containers with the `Stop with` command that `inbai init` printed under `Server`:
 
 ```sh
 docker compose -f "<config-dir>/stack/compose.yaml" down
