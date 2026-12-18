@@ -2,7 +2,7 @@ Status: current
 
 # Releases
 
-Development builds report `0.0.0-dev`. Published pre-alpha releases are listed in [CHANGELOG.md](../../CHANGELOG.md).
+Development builds report `0.0.0-dev`. Published releases are listed in [CHANGELOG.md](../../CHANGELOG.md).
 
 Releases follow semantic versioning:
 
