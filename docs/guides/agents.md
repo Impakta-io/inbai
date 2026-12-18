@@ -160,11 +160,11 @@ Sign-in needs PostgreSQL, the Stalwart mail backend, and `INBAI_PUBLIC_URL` set 
 
 ## Connect Claude or ChatGPT by URL
 
-This has not been tested against the real Claude or ChatGPT clients yet. It follows their published requirements, and the tests run a client written to those requirements against a local server. A first try with Cursor on 2026-12-14 reached the sign-in page and was then stopped by the browser; the fix for that has not been tried with Cursor again.
+This has not been tested against the real Claude or ChatGPT clients yet. It follows their published requirements, and the tests run a client written to those requirements against a local server. A first try with Grok Build on 2026-12-14 reached the sign-in page and was then stopped by the browser; the fix for that has not been tried with Grok Build again.
 
 1. Run `inbaid` with PostgreSQL and Stalwart behind a reverse proxy with a certificate, as `inbai init --public` sets up. The proxy forwards `/mcp`, `/v1/*`, `/oauth/*`, `/.well-known/*`, and `/healthz`, and does not redirect `/mcp`. The public URL, `publicUrl` in `config.json` or `INBAI_PUBLIC_URL`, is the URL people reach, such as `https://api.example.com`.
 2. Run `inbai connect-code rotate` and keep the code it prints.
-3. In the client, add a custom connector or MCP server with the URL `https://api.example.com/mcp`. Leave the client id and secret fields empty.
+3. In the client, add the server by its URL `https://api.example.com/mcp`. Claude calls this a custom connector. ChatGPT calls it a custom MCP server: open Plugins, choose the plus button, choose "Add custom MCP server", then "Create as a plugin". Leave the client id and secret fields empty. In ChatGPT this is on the web only, and for Business and Enterprise/Edu workspaces.
 4. The client opens the sign-in page. Check that the page names the client you expect, such as `claude.ai` or `chatgpt.com`, enter the connect code, and continue.
 
 Claude sends the person back to `https://claude.ai/api/mcp/auth_callback`, and ChatGPT to `https://chatgpt.com/connector_platform_oauth_redirect`. To accept only those two clients, set `INBAI_OAUTH_REDIRECT_HOSTS=claude.ai,chatgpt.com`. Each connection is a new agent labelled with the client's host. `inbai agent list` and `inbai connection list` show it. Removing the connector in the client does not tell the server: revoke the connection with `inbai connection revoke`. To add the connector again as the same agent, enter a reconnect code in step 4.
