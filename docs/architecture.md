@@ -64,7 +64,7 @@ The token endpoint redeems an authorization code in one transaction: the stateme
 
 ## Mail
 
-Each inbox is one account in the mail server. The service layer talks to a `MailBackend` interface. Stalwart is the implementation that provisions accounts. A second implementation reads an existing mailbox over IMAP and submits mail over SMTP. It does not create accounts. `inbaid` uses it when `INBAI_MAIL=imap`.
+Each inbox is one account in the mail server. The service layer talks to a `MailBackend` interface. Stalwart is the implementation that provisions accounts. A second implementation reads an existing mailbox over IMAP and submits mail over SMTP. It does not create accounts. `inbaid` uses it when `INBAI_MAIL=imap`. IMAP mode is experimental. See [What beta promises](contributing/releasing.md#what-beta-promises).
 
 Domain setup prints the zone file Stalwart computes, including MX, SPF, DKIM, and DMARC. `inbai domain add` does that and checks the MX and TXT records. `inbai doctor` also checks reverse DNS, port 25, TLS on port 443 of the public API host (or of the mail host when no public URL is set), and the Spamhaus ZEN and SpamCop blocklists. Direct delivery is the default. `inbai domain relay` sends other domains through an authenticated SMTP relay, and `--off` restores MX delivery. The service account cannot change that route. Sending has quotas per inbox, per domain, and per workspace, a rate limit per recipient domain, a suppression list fed by hard bounces, and a way to suspend an agent.
 
@@ -95,7 +95,7 @@ MCP tools are defined once and served two ways: Streamable HTTP at `/mcp` on `in
 - Stalwart is reached only through `MailBackend`.
 - Nothing in inbAI depends on a Stalwart Enterprise feature.
 
-The supported deployment is one Linux host running `inbaid`, PostgreSQL, and Stalwart. The Compose file starts all three. More `inbaid` replicas can sit behind a load balancer without a code change. Several Stalwart nodes can share PostgreSQL and object storage later. That clustered layout is not part of the first release.
+The supported deployment is one Linux host running `inbaid`, PostgreSQL, and Stalwart. The Compose file starts all three. More `inbaid` replicas can sit behind a load balancer without a code change. Running several replicas is experimental. See [What beta promises](contributing/releasing.md#what-beta-promises). Several Stalwart nodes can share PostgreSQL and object storage later. That clustered layout is not part of the first release.
 
 With `inbai init --public`, only ports 25, 80, and 443 are public. Port 25 is Stalwart and receives inbound mail. Ports 80 and 443 are a Caddy container that holds a publicly trusted certificate for the API host name and proxies `/mcp`, `/v1/*`, `/oauth/*`, `/.well-known/*`, and `/healthz` to `inbaid` on `127.0.0.1:8787`. `/metrics`, `/readyz`, and the ingest hook stay local. Agents send through the REST and MCP API, so no SMTP submission port is published. Stalwart's HTTPS listener is bound to `127.0.0.1`, and its other client and admin listeners, including submission with implicit TLS on port 465, stay inside the container or on the internal network. The repository Compose file still publishes Stalwart's port 443 and has no proxy.
 

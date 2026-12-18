@@ -15,6 +15,7 @@ Changes since `v0.1.0-alpha.8`. No upgrade steps.
 - `examples/cursor/` moved to `examples/grok-build/`, so a link to the old folder no longer resolves.
 - New example pages for Claude Code, Grok Bot and OpenBot.
 - The install script, the Homebrew formula and the help text now use the new GitHub organisation `keystonelabs-hub`. The documented brew command is now `brew install keystonelabs-hub/tap/inbai`. Existing installs need no step, and the old tap name keeps working through GitHub's redirect.
+- The docs and the `inbaid` help text now label IMAP mode, sign-in by URL, and running several `inbaid` replicas as experimental. What that means is in [What beta promises](docs/contributing/releasing.md#what-beta-promises).
 
 ### Fixed
 

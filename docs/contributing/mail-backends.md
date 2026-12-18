@@ -8,7 +8,7 @@ The service layer calls `internal/mailbackend`. A transport does not call a mail
 
 - Call the mail system over its network API. Do not import, copy, or vendor its source.
 - Stalwart is reached over JMAP from `internal/mailbackend/stalwart`. Its Community Edition is AGPL-3.0 and stays in its own process.
-- `internal/mailbackend/imap` reads mail over IMAP and submits it over SMTP. It does not provision accounts. `inbaid serve` uses it when `INBAI_MAIL=imap`. The account file and the addresses are described in [examples/imap](../../examples/imap/README.md).
+- `internal/mailbackend/imap` reads mail over IMAP and submits it over SMTP. It does not provision accounts. `inbaid serve` uses it when `INBAI_MAIL=imap`. IMAP mode is experimental. See [What beta promises](releasing.md#what-beta-promises). The account file and the addresses are described in [examples/imap](../../examples/imap/README.md).
 - Grants are checked before the backend is called.
 
 ## Adding a backend

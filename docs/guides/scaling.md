@@ -23,6 +23,8 @@ The numbers in the JSON are that run only. This repository does not treat them a
 
 ## More than one inbaid
 
+**Experimental.** This can change or go away between beta versions without an Upgrade line. See [What beta promises](../contributing/releasing.md#what-beta-promises).
+
 Each replica uses the same database, through `INBAI_DATABASE_URL` or `databaseUrl` in its config file. That database holds the signing key, so the replicas verify the same access tokens. Set `INBAI_SIGNING_KEY` only when every process must use a key you chose, and set the same value on each. The event log, cursors, webhook deliveries, the job queue, the suppression list, grants, client credentials, send quotas, idempotency keys, and bulk jobs are in that database, so a replica that restarts can read them. Any replica can claim bulk generation, cursor sweeps, retention sweeps, the hourly prune, and webhook deliveries using `FOR UPDATE SKIP LOCKED`.
 
 Each replica posts up to `INBAI_WEBHOOK_WORKERS` webhooks at once, 16 unless set, so the total is that number times the replicas. A worker holds no database connection while it waits on a receiver. A claim marks the webhook busy in the database until the POST finishes or 30 seconds pass, so one webhook never has two POSTs in flight, even from two replicas. Raise the setting when many receivers are slow and deliveries queue up. Each worker can hold one open connection to a receiver.

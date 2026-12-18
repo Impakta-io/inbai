@@ -1,6 +1,8 @@
-Status: current
+Status: current — IMAP mode is experimental.
 
 # IMAP and SMTP
+
+**Experimental.** This can change or go away between beta versions without an Upgrade line. See [What beta promises](../../docs/contributing/releasing.md#what-beta-promises).
 
 This backend is for a mail server that already has the mailboxes. It does not create accounts. Stalwart remains the backend that provisions them.
 

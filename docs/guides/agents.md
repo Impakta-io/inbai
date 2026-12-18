@@ -137,6 +137,8 @@ The names `operator` and `anonymous`, and those that start with `agent-`, are re
 
 ## Sign-in clients
 
+**Experimental.** This can change or go away between beta versions without an Upgrade line. See [What beta promises](../contributing/releasing.md#what-beta-promises).
+
 Hosted MCP clients add a server by its URL and sign in in a browser. The decision is in [ADR 0014](../adr/0014-authorization-code-sign-in.md). Such a client first identifies itself in one of two ways:
 
 - Its `client_id` is the `https` URL of a client ID metadata document. `inbaid` fetches the document under the rules for webhook targets: public addresses only, checked when it connects, no redirects, no proxy, at most 64 KiB, and 5 seconds. It keeps a document for its `Cache-Control` max-age, at least 5 minutes and at most a day, and a failed fetch for a minute. Each process fetches from one host at most 10 times a minute and from all hosts at most 60 times. When a fetch fails, or those limits are reached, it keeps using the last document it fetched, for up to seven days after that fetch; a client whose document it never fetched is refused until the limits allow a fetch. The fetch is not cut short when the person's request ends. `INBAI_WEBHOOK_ALLOW_PRIVATE` does not apply to these fetches.
@@ -159,6 +161,8 @@ The hourly prune deletes an authorization code an hour after it expired, a refre
 Sign-in needs PostgreSQL, the Stalwart mail backend, and `INBAI_PUBLIC_URL` set to an `https` URL, or `http` on a loopback host. Without them the page says that sign-in is not available, and the metadata does not offer it.
 
 ## Connect Claude or ChatGPT by URL
+
+**Experimental.** This can change or go away between beta versions without an Upgrade line. See [What beta promises](../contributing/releasing.md#what-beta-promises).
 
 This has not been tested against the real Claude or ChatGPT clients yet. It follows their published requirements, and the tests run a client written to those requirements against a local server. A first try with Grok Build on 2026-12-14 reached the sign-in page and was then stopped by the browser; the fix for that has not been tried with Grok Build again.
 
