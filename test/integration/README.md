@@ -14,4 +14,4 @@ INBAI_INTEGRATION=1 go test ./test/integration -count=1 -timeout 10m
 INBAI_TEST_DATABASE='postgres://inbai:inbai@127.0.0.1:5432/inbai?sslmode=disable' go test ./test/integration -count=1 -run TestTwoReplicasShareStateAndJobs
 ```
 
-`TestOneInboxOnStalwart` needs Docker. It publishes the Compose ports, including 25, 443, and 8080, and removes the project `inbai-live` when it finishes. CI does not start Stalwart. Its `postgres` job starts a throwaway PostgreSQL for `TestTwoReplicasShareStateAndJobs`.
+`TestOneInboxOnStalwart` needs Docker. It publishes the Compose ports: 25 on every interface, and 8443, 8080, and 8787 on `127.0.0.1`. It removes the project `inbai-live` when it finishes. CI does not start Stalwart. Its `postgres` job starts a throwaway PostgreSQL for `TestTwoReplicasShareStateAndJobs`.
