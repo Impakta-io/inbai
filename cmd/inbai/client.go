@@ -163,13 +163,44 @@ func (c apiClient) runRetention(ctx context.Context) (int, error) {
 	return out.Deleted, err
 }
 
-func (c apiClient) createInbox(ctx context.Context, local string, quotaBytes int64) (apiInbox, error) {
-	return c.createInboxKeyed(ctx, local, quotaBytes, "")
+type apiDomain struct {
+	Name    string `json:"name"`
+	Open    bool   `json:"open"`
+	Primary bool   `json:"primary,omitempty"`
+}
+
+// domains lists the mail domains the server creates inboxes in, the primary domain first.
+func (c apiClient) domains(ctx context.Context) ([]apiDomain, error) {
+	var out struct {
+		Domains []apiDomain `json:"domains"`
+	}
+	_, err := c.call(ctx, http.MethodGet, "/v1/domains", nil, &out)
+	return out.Domains, err
+}
+
+// setDomain adds name to the server's domain list and, when open is not nil, opens or closes
+// it to agents. The status is 0 when the server did not answer.
+func (c apiClient) setDomain(ctx context.Context, name string, open *bool) (apiDomain, int, error) {
+	body := map[string]any{}
+	if open != nil {
+		body["open"] = *open
+	}
+	var out apiDomain
+	status, err := c.call(ctx, http.MethodPut, "/v1/domains/"+pathSegment(name), body, &out)
+	return out, status, err
+}
+
+// createInbox creates local in domain. An empty domain is the server's primary domain.
+func (c apiClient) createInbox(ctx context.Context, local, domain string, quotaBytes int64) (apiInbox, error) {
+	return c.createInboxKeyed(ctx, local, domain, quotaBytes, "")
 }
 
 // createInboxKeyed sends key as the Idempotency-Key when it is not empty.
-func (c apiClient) createInboxKeyed(ctx context.Context, local string, quotaBytes int64, key string) (apiInbox, error) {
+func (c apiClient) createInboxKeyed(ctx context.Context, local, domain string, quotaBytes int64, key string) (apiInbox, error) {
 	body := map[string]any{"localPart": local}
+	if domain != "" {
+		body["domain"] = domain
+	}
 	if quotaBytes > 0 {
 		body["quotaBytes"] = quotaBytes
 	}
@@ -227,8 +258,12 @@ type generateResult struct {
 	Existing []string   `json:"existing,omitempty"`
 }
 
-func (c apiClient) generate(ctx context.Context, prefix string, count int, progress func(done, total int)) (generateResult, error) {
-	status, raw, err := c.callRaw(ctx, http.MethodPost, "/v1/inboxes/generate", map[string]any{"prefix": prefix, "count": count})
+func (c apiClient) generate(ctx context.Context, prefix, domain string, count int, progress func(done, total int)) (generateResult, error) {
+	body := map[string]any{"prefix": prefix, "count": count}
+	if domain != "" {
+		body["domain"] = domain
+	}
+	status, raw, err := c.callRaw(ctx, http.MethodPost, "/v1/inboxes/generate", body)
 	if err != nil {
 		return generateResult{}, err
 	}

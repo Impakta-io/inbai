@@ -948,10 +948,79 @@ paths:
           description: Count of deleted messages
         "403":
           $ref: "#/components/responses/Problem"
+  /v1/domains:
+    get:
+      operationId: listDomains
+      summary: List the mail domains inboxes can be created in. An operator token is required.
+      description: |
+        The first entry is the config domain, the primary domain. The others are the domains added with setDomain, by name.
+        open tells whether an agent may create inboxes in the domain.
+      responses:
+        "200":
+          description: The domains
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [domains]
+                properties:
+                  domains:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Domain"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+          description: The server has no database. It serves the config domain only.
+  /v1/domains/{name}:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+    put:
+      operationId: setDomain
+      summary: Add a mail domain, or open or close it to agents. An operator token is required.
+      description: |
+        The domain must already exist on the mail server: inbai domain add creates it there and then calls this.
+        A domain that is new to the list is operator-only until open is true. Without open, a domain already on the list is left as it is.
+        An open domain is open to every agent that may create inboxes. Closing a domain stops agents from creating inboxes in it.
+        Inboxes that exist keep sending and receiving. The change applies to the next request. The config domain is open until it is closed here.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                open:
+                  type: boolean
+                  description: True opens the domain to agents. False makes it operator-only.
+      responses:
+        "200":
+          description: Stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Domain"
+        "400":
+          $ref: "#/components/responses/Problem"
+          description: The name is not a domain name.
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+          description: The server has no database. It serves the config domain only.
   /v1/inboxes:
     post:
       operationId: createInbox
-      summary: Create one inbox in the configured domain.
+      summary: Create one inbox in the primary domain or in another domain the caller may use.
       description: |
         The operator, an agent with inbox:create, or an agent with inbox:provision may create an inbox.
         An agent with inbox:create becomes the inbox's owner: it receives owner, read, send, reply, delete, and manage on it,
@@ -960,6 +1029,8 @@ paths:
         No agent may ask for quotaBytes above the server default, with inbox:create or with inbox:provision.
         When the mail server created the account but the grants were not written, a repeat with the same Idempotency-Key writes them.
         An agent with only inbox:provision gets no grant on the inbox it creates.
+        Without domain the inbox is in the primary domain. The operator may name any domain on the list listDomains returns.
+        An agent may name a domain that is open to agents. whoAmI lists them.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -977,12 +1048,18 @@ paths:
                 $ref: "#/components/schemas/Inbox"
         "400":
           $ref: "#/components/responses/Problem"
-          description: The localPart does not follow the inbox-name rule for an agent with inbox:create.
+          description: >-
+            The localPart does not follow the inbox-name rule for an agent with inbox:create, or domain is not
+            a domain name, or the operator named a domain that was not added.
         "401":
           $ref: "#/components/responses/Problem"
         "403":
           $ref: "#/components/responses/Problem"
-          description: The caller may not create inboxes, or an agent asked for quotaBytes above the server default.
+          description: >-
+            The caller may not create inboxes, or an agent asked for quotaBytes above the server default, or
+            an agent named a domain that is not open to agents. The answer is the same for a domain the
+            server does not have. A request with no domain gets 403 when the primary domain is closed to
+            agents.
         "409":
           $ref: "#/components/responses/Problem"
           description: >-
@@ -991,6 +1068,7 @@ paths:
             which inbai init reserves, or a role name an agent may not take. Nothing is created, and the Idempotency-Key is given back.
         "422":
           $ref: "#/components/responses/Problem"
+          description: The Idempotency-Key was used for a create of this local part with a different quotaBytes or domain. Nothing is created.
         "429":
           $ref: "#/components/responses/Problem"
           description: The agent already owns as many inboxes as its limit.
@@ -1253,6 +1331,9 @@ paths:
                   type: integer
                   minimum: 1
                   maximum: 10000
+                domain:
+                  type: string
+                  description: The domain to create the inboxes in. Absent is the primary domain. The rule is the one createInbox follows.
       responses:
         "201":
           description: Created in this request
@@ -1287,6 +1368,12 @@ paths:
           $ref: "#/components/responses/Problem"
         "401":
           $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+          description: >-
+            The caller may not generate inboxes, or an agent named a domain that is not open to agents.
+            The answer is the same for a domain the server does not have. A request with no domain gets
+            403 when the primary domain is closed to agents.
         "409":
           $ref: "#/components/responses/Problem"
           description: >-
@@ -1294,7 +1381,7 @@ paths:
             had an account. Nothing was created, and the Idempotency-Key is given back.
         "422":
           $ref: "#/components/responses/Problem"
-          description: The Idempotency-Key was used for a generate with a different prefix or count. Nothing was created.
+          description: The Idempotency-Key was used for a generate with a different prefix, count, or domain. Nothing was created.
   /v1/jobs/{id}:
     get:
       operationId: getJob
@@ -1883,6 +1970,21 @@ components:
           type: integer
           minimum: 0
           description: Optional per-inbox disk storage cap in bytes. Defaults to the server default (100 MiB).
+        domain:
+          type: string
+          description: The domain of the address. Absent is the primary domain.
+    Domain:
+      type: object
+      required: [name, open]
+      properties:
+        name:
+          type: string
+        open:
+          type: boolean
+          description: True when an agent may create inboxes in the domain.
+        primary:
+          type: boolean
+          description: Present and true for the config domain.
     StorageQuota:
       type: object
       required: [limitBytes, usedBytes]
@@ -1922,7 +2024,7 @@ components:
             type: string
     Me:
       type: object
-      required: [createInboxes, inboxLimit, inboxesOwned, inboxDailySends, domainDailySends, storageQuotaBytes]
+      required: [createInboxes, inboxLimit, inboxesOwned, inboxDailySends, domainDailySends, storageQuotaBytes, domains]
       properties:
         agent:
           type: string
@@ -1951,6 +2053,14 @@ components:
         storageQuotaBytes:
           type: integer
           description: The default storage cap for a new inbox. Zero is no cap.
+        domains:
+          type: array
+          description: >-
+            The domains the caller may create inboxes in. The primary domain is first when the caller may
+            use it. The operator sees every domain. An agent sees the domains that are open to agents, and
+            none when it may not create inboxes.
+          items:
+            type: string
     SendMessage:
       type: object
       required: [to, subject]

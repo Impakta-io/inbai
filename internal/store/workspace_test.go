@@ -101,6 +101,9 @@ func TestExistingRowsGainTheWorkspace(t *testing.T) {
 	if err := db.SaveRetention(ctx, "server", 30); err != nil {
 		t.Fatal(err)
 	}
+	if err := db.AddDomain(ctx, "second.example"); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.SaveAllowlist(ctx, "inbox-a", []string{"example.com"}); err != nil {
 		t.Fatal(err)
 	}

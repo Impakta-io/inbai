@@ -14,8 +14,11 @@ Operator CLI for inbAI, self-hosted email for AI agents.
 | --- | --- |
 | [`inbai init`](#inbai-init) | Set up Stalwart, PostgreSQL, the domain, and config.json |
 | [`inbai doctor`](#inbai-doctor) | Check DNS, reverse DNS, port 25, TLS, and blocklists |
-| [`inbai domain`](#inbai-domain) | Publish the domain and route outbound mail |
-| [`inbai domain add`](#inbai-domain-add) | Print the domain's DNS records and check them |
+| [`inbai domain`](#inbai-domain) | Add mail domains, open them to agents, and route mail out |
+| [`inbai domain add`](#inbai-domain-add) | Add a domain, print its DNS records, and check them |
+| [`inbai domain list`](#inbai-domain-list) | List the mail domains and whether agents may use them |
+| [`inbai domain open`](#inbai-domain-open) | Let agents create inboxes in a domain |
+| [`inbai domain close`](#inbai-domain-close) | Stop agents from creating inboxes in a domain |
 | [`inbai domain relay`](#inbai-domain-relay) | Send mail for other domains through an SMTP relay |
 | [`inbai service`](#inbai-service) | Run inbaid as a systemd service |
 | [`inbai service install`](#inbai-service-install) | Install, enable, and start the inbaid systemd service |
@@ -183,19 +186,21 @@ inbai doctor --json
 
 ### inbai domain
 
-Publish the domain and route outbound mail.
+Add mail domains, open them to agents, and route mail out.
 
 Run `inbai help domain <command>` for one of its subcommands.
 
 ### inbai domain add
 
-Print the domain's DNS records and check them.
+Add a domain, print its DNS records, and check them.
 
 ```text
-inbai domain add [--domain name] [--config path] [--tls-insecure] [--json]
+inbai domain add [--domain name] [--open] [--config path] [--tls-insecure] [--json]
 ```
 
 domain add creates the domain in Stalwart when it is missing, prints its DNS zone file, and checks the MX and TXT records.
+
+With --domain for a domain other than the config domain, it also puts the domain on the list of the running inbaid. The domain is then operator-only: only the operator creates inboxes in it, with inbai inbox create --domain. --open lets agents create inboxes in it too, as inbai domain open does. When inbaid does not answer, the command says so and exits with 1. Running it again is safe, and it does not close a domain that is open.
 
 Flags:
 
@@ -206,6 +211,8 @@ Flags:
     	domain to publish (default is the domain in the config file)
   -json
     	print JSON
+  -open
+    	let agents create inboxes in the domain
   -tls-insecure
     	skip TLS verification for a server that is not on localhost
 ```
@@ -214,7 +221,88 @@ Examples:
 
 ```sh
 inbai domain add
+inbai domain add --domain example.org
 inbai domain add --json
+```
+
+### inbai domain list
+
+List the mail domains and whether agents may use them.
+
+```text
+inbai domain list [--config path] [--json]
+```
+
+The config domain is first. A domain is open, so agents may create inboxes in it, or operator-only.
+
+Flags:
+
+```text
+  -config string
+    	config file
+  -json
+    	print JSON
+```
+
+Examples:
+
+```sh
+inbai domain list
+inbai domain list --json
+```
+
+### inbai domain open
+
+Let agents create inboxes in a domain.
+
+```text
+inbai domain open [--config path] [--json] <domain>
+```
+
+Every agent that may create inboxes may then create them in the domain. The change applies to the next request, with no restart. Publish the domain's DNS records first. To give one agent an inbox in a domain, leave the domain operator-only, create the inbox yourself, and run inbai agent grant.
+
+Flags:
+
+```text
+  -config string
+    	config file
+  -json
+    	print JSON
+```
+
+Flags go before arguments. Flag parsing stops at the first argument.
+
+Examples:
+
+```sh
+inbai domain open example.org
+```
+
+### inbai domain close
+
+Stop agents from creating inboxes in a domain.
+
+```text
+inbai domain close [--config path] [--json] <domain>
+```
+
+The domain is then operator-only. Inboxes that exist in it keep sending and receiving, and their grants do not change.
+
+Flags:
+
+```text
+  -config string
+    	config file
+  -json
+    	print JSON
+```
+
+Flags go before arguments. Flag parsing stops at the first argument.
+
+Examples:
+
+```sh
+inbai domain close example.org
 ```
 
 ### inbai domain relay
@@ -366,16 +454,18 @@ Run `inbai help inbox <command>` for one of its subcommands.
 Create one inbox address.
 
 ```text
-inbai inbox create [--quota-bytes n] <local-part>
+inbai inbox create [--domain name] [--quota-bytes n] <local-part>
 ```
 
-The address is &lt;local-part&gt;@&lt;domain&gt; for the config domain. The address and its account id are written into the config file, which the message commands read.
+The address is &lt;local-part&gt;@&lt;domain&gt; for the config domain, or for the domain --domain names. That domain must be one inbai domain add added. The address and its account id are written into the config file, which the message commands read.
 
 Flags:
 
 ```text
   -config string
     	config file (default inbai/config.json in the user config directory)
+  -domain string
+    	domain to create the inbox in (default is the config domain)
   -json
     	print JSON
   -quota-bytes int
@@ -389,6 +479,7 @@ Examples:
 ```sh
 inbai inbox create alice
 inbai inbox create --quota-bytes 52428800 bob
+inbai inbox create --domain example.org hello
 ```
 
 ### inbai inbox list
@@ -451,10 +542,10 @@ inbai inbox delete alice@example.com
 Create many numbered inboxes.
 
 ```text
-inbai inbox generate --count <n> [--prefix <text>]
+inbai inbox generate --count <n> [--prefix <text>] [--domain name]
 ```
 
-Addresses are &lt;prefix&gt;00000@&lt;domain&gt; and up. A large request runs as a job, and the command prints its progress. Addresses that already exist are skipped.
+Addresses are &lt;prefix&gt;00000@&lt;domain&gt; and up, in the config domain or in the domain --domain names. A large request runs as a job, and the command prints its progress. Addresses that already exist are skipped.
 
 Flags:
 
@@ -463,6 +554,8 @@ Flags:
     	config file (default inbai/config.json in the user config directory)
   -count int
     	number of addresses to create
+  -domain string
+    	domain to create the inboxes in (default is the config domain)
   -json
     	print JSON
   -prefix string

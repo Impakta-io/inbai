@@ -254,8 +254,8 @@ func (b apiBox) Inboxes(ctx context.Context, cursor string) ([]mcp.Inbox, string
 	return out, next, err
 }
 
-func (b apiBox) CreateInbox(ctx context.Context, local, idempotencyKey string) (mcp.Inbox, error) {
-	inbox, err := b.client.createInboxKeyed(ctx, local, 0, idempotencyKey)
+func (b apiBox) CreateInbox(ctx context.Context, local, domain, idempotencyKey string) (mcp.Inbox, error) {
+	inbox, err := b.client.createInboxKeyed(ctx, local, domain, 0, idempotencyKey)
 	return mcp.Inbox{ID: inbox.ID, Address: inbox.Address}, err
 }
 

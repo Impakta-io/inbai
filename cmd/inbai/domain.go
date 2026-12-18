@@ -15,16 +15,18 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Impakta-io/inbai/internal/config"
 	"github.com/Impakta-io/inbai/internal/mailbackend/stalwart"
 )
 
 // lookupDNS is the resolver domain add uses. Tests replace it.
 var lookupDNS stalwart.Resolver = net.DefaultResolver
 
-func domainAdd(args []string, stdout, stderr io.Writer) int {
+func domainAdd(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	fs := flag.NewFlagSet("domain add", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	domain := fs.String("domain", "", "domain to publish (default is the domain in the config file)")
+	open := fs.Bool("open", false, "let agents create inboxes in the domain")
 	configPath := fs.String("config", "", "config file written by inbai init")
 	tlsInsecure := fs.Bool("tls-insecure", false, "skip TLS verification for a server that is not on localhost")
 	asJSON := fs.Bool("json", false, "print JSON")
@@ -48,7 +50,7 @@ func domainAdd(args []string, stdout, stderr io.Writer) int {
 		writef(stderr, "run inbai init before domain add\n")
 		return 2
 	}
-	name := *domain
+	name := strings.ToLower(strings.TrimSpace(*domain))
 	if name == "" {
 		name = cfg.Domain
 	}
@@ -68,14 +70,171 @@ func domainAdd(args []string, stdout, stderr io.Writer) int {
 		writef(stderr, "domain add: %s\n", err)
 		return 1
 	}
+	// The config domain needs no row in inbaid's domain list, so inbaid is asked only for
+	// another domain, or to open the config domain.
+	var listed *apiDomain
+	code := 0
+	if !strings.EqualFold(name, cfg.Domain) || *open {
+		got, err := registerDomain(ctx, cfg, name, *open, stderr, getenv)
+		if err != nil {
+			code = 1
+		} else {
+			listed = &got
+		}
+	}
 	if *asJSON {
-		emit(stdout, true, "", map[string]any{"zone": report.Zone, "created": created, "checks": report.jsonChecks()})
-		return 0
+		out := map[string]any{"zone": report.Zone, "created": created, "checks": report.jsonChecks()}
+		if listed != nil {
+			out["domain"] = *listed
+		}
+		emit(stdout, true, "", out)
+		return code
 	}
 	if created {
 		writef(stdout, "Created domain %s in Stalwart.\n\n", name)
 	}
 	report.print(stdout)
+	if listed != nil {
+		writef(stdout, "\n%s\n", domainLine(*listed))
+	}
+	return code
+}
+
+// errNotRegistered is returned by registerDomain after it wrote the reason to stderr.
+var errNotRegistered = errors.New("domain is not on the server's list")
+
+// registerDomain puts name on the domain list of the running inbaid, and opens it when open
+// is true. Without open a domain already on the list keeps its setting, so a rerun is safe.
+// On failure it writes what to do to stderr.
+func registerDomain(ctx context.Context, cfg config.File, name string, open bool, stderr io.Writer, getenv func(string) string) (apiDomain, error) {
+	base := cfg.APIURL
+	if base == "" {
+		base = config.DefaultAPIURL
+	}
+	retry := "The domain is in Stalwart, and inbaid does not list it yet. Run the command again: that is safe.\n"
+	token, code := resolveAPIToken(base, cfg, stderr, getenv)
+	if code != 0 {
+		writef(stderr, "%s", retry)
+		return apiDomain{}, errNotRegistered
+	}
+	var set *bool
+	if open {
+		set = &open
+	}
+	got, status, err := apiClient{base: base, token: token}.setDomain(ctx, name, set)
+	if err != nil {
+		if status == 0 {
+			writef(stderr, "domain add: inbaid did not answer at %s: %s\n", base, err)
+		} else {
+			writef(stderr, "domain add: inbaid did not add %s to its domain list: %s\n", name, err)
+		}
+		writef(stderr, "%s", retry)
+		return apiDomain{}, errNotRegistered
+	}
+	return got, nil
+}
+
+// domainLine is one domain as domain add, list, open, and close print it.
+func domainLine(domain apiDomain) string {
+	state := "operator-only: only the operator creates inboxes in it"
+	if domain.Open {
+		state = "open: agents may create inboxes in it"
+	}
+	if domain.Primary {
+		state += " (config domain)"
+	}
+	return domain.Name + " is " + state
+}
+
+func domainList(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
+	fs := flag.NewFlagSet("domain list", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		writef(stderr, "usage: inbai domain list [--config path] [--json]\n")
+		fs.PrintDefaults()
+	}
+	configPath := fs.String("config", "", "config file")
+	asJSON := fs.Bool("json", false, "print JSON")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() != 0 {
+		fs.Usage()
+		return 2
+	}
+	_, _, client, code := openAPI(configPath, stderr, getenv)
+	if code != 0 {
+		return code
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	domains, err := client.domains(ctx)
+	if err != nil {
+		writef(stderr, "domain list: %s\n", err)
+		return 1
+	}
+	if domains == nil {
+		domains = []apiDomain{}
+	}
+	if *asJSON {
+		emit(stdout, true, "", map[string]any{"domains": domains})
+		return 0
+	}
+	for _, domain := range domains {
+		writef(stdout, "%s\n", domainLine(domain))
+	}
+	return 0
+}
+
+// domainOpen is inbai domain open and inbai domain close: open says which.
+func domainOpen(open bool, args []string, stdout, stderr io.Writer, getenv func(string) string) int {
+	verb, usage := "close", "usage: inbai domain close [--config path] [--json] <domain>\n"
+	if open {
+		verb, usage = "open", "usage: inbai domain open [--config path] [--json] <domain>\n"
+	}
+	fs := flag.NewFlagSet("domain "+verb, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		writef(stderr, "%s", usage)
+		fs.PrintDefaults()
+	}
+	configPath := fs.String("config", "", "config file")
+	asJSON := fs.Bool("json", false, "print JSON")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() != 1 {
+		fs.Usage()
+		return 2
+	}
+	name := strings.ToLower(strings.TrimSpace(fs.Arg(0)))
+	_, _, client, code := openAPI(configPath, stderr, getenv)
+	if code != 0 {
+		return code
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	// The server adds a domain it does not list, and it does not ask Stalwart about it.
+	// domain add creates the domain there, so a name that was never added stops here.
+	domains, err := client.domains(ctx)
+	if err != nil {
+		writef(stderr, "domain %s: %s\n", verb, err)
+		return 1
+	}
+	listed := false
+	for _, domain := range domains {
+		listed = listed || domain.Name == name
+	}
+	if !listed {
+		writef(stderr, "domain %s: %s is not on this server's domain list. Run inbai domain add --domain %s first.\n", verb, name, name)
+		return 1
+	}
+	got, _, err := client.setDomain(ctx, name, &open)
+	if err != nil {
+		writef(stderr, "domain %s: %s\n", verb, err)
+		return 1
+	}
+	emit(stdout, *asJSON, domainLine(got)+"\n", got)
 	return 0
 }
 

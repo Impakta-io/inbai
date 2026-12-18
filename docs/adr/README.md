@@ -21,3 +21,4 @@ Records are accepted, proposed, or replaced. The process is in [proposals.md](..
 - [0013 Agent keys](0013-agent-keys.md)
 - [0014 Authorization code sign-in for MCP clients](0014-authorization-code-sign-in.md)
 - [0015 Inbox ownership and sharing for self-registered agents](0015-inbox-ownership-and-sharing.md)
+- [0016 A list of mail domains, each open to agents or operator-only](0016-mail-domain-list.md)

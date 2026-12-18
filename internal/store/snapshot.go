@@ -114,6 +114,14 @@ type RetentionRow struct {
 	Days  int    `json:"days"`
 }
 
+// DomainRow is one mail domain inboxes can be created in. Open is true when agents may
+// create inboxes in it. The config domain has a row only after it was opened or closed.
+type DomainRow struct {
+	Name    string    `json:"name"`
+	Open    bool      `json:"open"`
+	Created time.Time `json:"created"`
+}
+
 // AuditRow is one operator action. It does not contain secrets or message bodies.
 type AuditRow struct {
 	ID     int64     `json:"id"`
@@ -162,6 +170,9 @@ type Snapshot struct {
 	Allowlists    []AllowlistRow   `json:"allowlists"`
 	SigningKey    []byte           `json:"signingKey"`
 	Queue         []QueueJob       `json:"queue"`
+	// Domains are the mail domains and whether each is open to agents. A file written before
+	// the list existed has none, and the restore leaves the server's list as it is.
+	Domains []DomainRow `json:"domains"`
 	// Keys are agent keys by hash, never the keys. They are replaced with Clients and
 	// Suspensions, so a file that has those but no keys leaves no key.
 	Keys []KeyRow `json:"keys"`
@@ -447,6 +458,16 @@ func (s Snapshot) check() error {
 			return fmt.Errorf("retention %q is incomplete", row.Scope)
 		}
 	}
+	seenDomains := map[string]struct{}{}
+	for _, row := range s.Domains {
+		if row.Name == "" || row.Created.IsZero() {
+			return fmt.Errorf("domain %q is incomplete", row.Name)
+		}
+		if _, dup := seenDomains[row.Name]; dup {
+			return fmt.Errorf("domain %s is duplicated", row.Name)
+		}
+		seenDomains[row.Name] = struct{}{}
+	}
 	for _, row := range s.Allowlists {
 		if row.Inbox == "" || len(row.Senders) == 0 {
 			return fmt.Errorf("allowlist %q is incomplete", row.Inbox)
@@ -485,6 +506,7 @@ func emptySnapshot() Snapshot {
 		Connections:   []Connection{},
 		Audits:        []AuditRow{},
 		Retention:     []RetentionRow{},
+		Domains:       []DomainRow{},
 		Allowlists:    []AllowlistRow{},
 		SigningKey:    []byte{},
 		Queue:         []QueueJob{},

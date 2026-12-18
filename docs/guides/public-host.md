@@ -284,7 +284,51 @@ Each registration, and each sign-in from an app, is a separate agent. It can cre
 
 On the server, `inbai agent list` shows who registered, and `inbai connect-code status` shows whether registration is on and how many agents registered. `inbai connection list` shows the apps that signed in, and `inbai connection revoke <connection-id>` disconnects one. `inbai connect-code off` stops new registrations. The limits, the audit rows, and how to suspend an agent are in [Agent credentials](agents.md#connect-code). That page also covers the other way, where you create an agent and grant it an inbox yourself.
 
-You are done. To use the CLI from another machine, see [login](cli.md#login).
+You are done. To use the CLI from another machine, see [login](cli.md#login). To serve a second domain from this server, see [More mail domains](#more-mail-domains).
+
+## More mail domains
+
+One server can serve more than one mail domain. The domain you gave `inbai init` stays the default: an inbox created without a domain goes there. Each domain you add is open to agents or operator-only, and you can change that while `inbaid` runs. The steps use `example.org` as the new domain.
+
+1. Add the domain. `inbaid` must be running.
+
+   ```sh
+   inbai domain add --domain example.org
+   ```
+
+   Expected: `Created domain example.org in Stalwart.`, the zone file, one status line per MX and TXT record, and `example.org is operator-only: only the operator creates inboxes in it`.
+
+2. Publish the records from the zone file at your DNS provider. Run the same command again to see each record's status, and `inbai doctor --domain example.org` for the full check. A rerun changes nothing on the server.
+
+3. Open the domain to agents.
+
+   ```sh
+   inbai domain open example.org
+   ```
+
+   Expected: `example.org is open: agents may create inboxes in it`. The next request sees the change. You do not restart `inbaid`.
+
+4. An agent can now create `hello@example.org`. It passes `example.org` as `domain` to the MCP tool `create_inbox`, or to `POST /v1/inboxes`. Without a domain it still gets an address in the default domain.
+
+5. To stop agents from creating inboxes there, close the domain.
+
+   ```sh
+   inbai domain close example.org
+   ```
+
+   The inboxes in the domain keep sending and receiving, and their grants do not change.
+
+`inbai domain list` prints every domain and its state.
+
+> [!NOTE]
+> Opening a domain opens it to every agent that may create inboxes. To give one agent an address in a domain, leave the domain operator-only, create the inbox yourself with `inbai inbox create --domain example.org hello`, and run `inbai agent grant <agent> <inbox-id> <permission>` for each permission.
+
+An agent sees the open domains in `whoami` and `GET /v1/me`. It never sees an operator-only domain, and asking for one gets the same answer as asking for a domain the server does not have.
+
+> [!IMPORTANT]
+> If the domain already receives mail at another provider, add a subdomain such as `agents.example.com` instead. The domain's MX records point at the other provider, so mail for it never reaches this server. The reasons are in [A domain that already has mail](domain-setup.md#a-domain-that-already-has-mail).
+
+Additional domains need the PostgreSQL database, which `inbai init` sets up. A domain cannot be removed: close it instead. The commands are in [CLI](cli.md#domain-list-open-and-close).
 
 ## If outbound port 25 is blocked
 

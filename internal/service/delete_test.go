@@ -197,7 +197,7 @@ func (e deleteEnv) create(t *testing.T, local, id string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return got
+	return got.ID
 }
 
 func (e deleteEnv) can(t *testing.T, agent, inbox string, perm Permission) bool {

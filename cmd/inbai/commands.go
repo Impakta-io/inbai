@@ -82,16 +82,52 @@ var commands = []cli.Command{
 	},
 	{
 		Name:    "domain",
-		Summary: "Publish the domain and route outbound mail",
+		Summary: "Add mail domains, open them to agents, and route mail out",
 	},
 	{
-		Name:        "domain add",
-		Summary:     "Print the domain's DNS records and check them",
-		Usage:       []string{"inbai domain add [--domain name] [--config path] [--tls-insecure] [--json]"},
-		Description: "domain add creates the domain in Stalwart when it is missing, prints its DNS zone file, and checks the MX and TXT records.",
-		Examples:    []string{"inbai domain add", "inbai domain add --json"},
-		Run: func(args []string, stdout, stderr io.Writer, _ func(string) string) int {
-			return domainAdd(append([]string{"add"}, args...), stdout, stderr)
+		Name:    "domain add",
+		Summary: "Add a domain, print its DNS records, and check them",
+		Usage:   []string{"inbai domain add [--domain name] [--open] [--config path] [--tls-insecure] [--json]"},
+		Description: "domain add creates the domain in Stalwart when it is missing, prints its DNS zone file, and checks the MX and TXT records.\n\n" +
+			"With --domain for a domain other than the config domain, it also puts the domain on the list of the running inbaid. " +
+			"The domain is then operator-only: only the operator creates inboxes in it, with inbai inbox create --domain. " +
+			"--open lets agents create inboxes in it too, as inbai domain open does. " +
+			"When inbaid does not answer, the command says so and exits with 1. Running it again is safe, and it does not close a domain that is open.",
+		Examples: []string{"inbai domain add", "inbai domain add --domain example.org", "inbai domain add --json"},
+		Run: func(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
+			return domainAdd(append([]string{"add"}, args...), stdout, stderr, getenv)
+		},
+	},
+	{
+		Name:        "domain list",
+		Summary:     "List the mail domains and whether agents may use them",
+		Usage:       []string{"inbai domain list [--config path] [--json]"},
+		Description: "The config domain is first. A domain is open, so agents may create inboxes in it, or operator-only.",
+		Examples:    []string{"inbai domain list", "inbai domain list --json"},
+		Run:         domainList,
+	},
+	{
+		Name:    "domain open",
+		Summary: "Let agents create inboxes in a domain",
+		Usage:   []string{"inbai domain open [--config path] [--json] <domain>"},
+		Description: "Every agent that may create inboxes may then create them in the domain. The change applies to the next request, with no restart. " +
+			"Publish the domain's DNS records first. To give one agent an inbox in a domain, leave the domain operator-only, " +
+			"create the inbox yourself, and run inbai agent grant.",
+		Examples:   []string{"inbai domain open example.org"},
+		Positional: true,
+		Run: func(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
+			return domainOpen(true, args, stdout, stderr, getenv)
+		},
+	},
+	{
+		Name:        "domain close",
+		Summary:     "Stop agents from creating inboxes in a domain",
+		Usage:       []string{"inbai domain close [--config path] [--json] <domain>"},
+		Description: "The domain is then operator-only. Inboxes that exist in it keep sending and receiving, and their grants do not change.",
+		Examples:    []string{"inbai domain close example.org"},
+		Positional:  true,
+		Run: func(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
+			return domainOpen(false, args, stdout, stderr, getenv)
 		},
 	},
 	{
@@ -163,10 +199,11 @@ var commands = []cli.Command{
 	{
 		Name:    "inbox create",
 		Summary: "Create one inbox address",
-		Usage:   []string{"inbai inbox create [--quota-bytes n] <local-part>"},
-		Description: "The address is <local-part>@<domain> for the config domain. The address and its account id are " +
+		Usage:   []string{"inbai inbox create [--domain name] [--quota-bytes n] <local-part>"},
+		Description: "The address is <local-part>@<domain> for the config domain, or for the domain --domain names. " +
+			"That domain must be one inbai domain add added. The address and its account id are " +
 			"written into the config file, which the message commands read.",
-		Examples:   []string{"inbai inbox create alice", "inbai inbox create --quota-bytes 52428800 bob"},
+		Examples:   []string{"inbai inbox create alice", "inbai inbox create --quota-bytes 52428800 bob", "inbai inbox create --domain example.org hello"},
 		Positional: true,
 		Run:        inboxCreate,
 	},
@@ -190,8 +227,8 @@ var commands = []cli.Command{
 	{
 		Name:        "inbox generate",
 		Summary:     "Create many numbered inboxes",
-		Usage:       []string{"inbai inbox generate --count <n> [--prefix <text>]"},
-		Description: "Addresses are <prefix>00000@<domain> and up. A large request runs as a job, and the command prints its progress. Addresses that already exist are skipped.",
+		Usage:       []string{"inbai inbox generate --count <n> [--prefix <text>] [--domain name]"},
+		Description: "Addresses are <prefix>00000@<domain> and up, in the config domain or in the domain --domain names. A large request runs as a job, and the command prints its progress. Addresses that already exist are skipped.",
 		Examples:    []string{"inbai inbox generate --count 10", "inbai inbox generate --count 100 --prefix test"},
 		Run:         inboxGenerate,
 	},

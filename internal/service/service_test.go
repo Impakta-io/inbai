@@ -109,8 +109,8 @@ func TestOperatorCanCreateAnInbox(t *testing.T) {
 	mail := &fakeMail{created: "id-1"}
 	svc := New(mail)
 	id, err := svc.CreateInbox(context.Background(), Caller{Operator: true}, mailbackend.InboxSpec{Local: "alice"}, "")
-	if err != nil || id != "id-1" {
-		t.Fatalf("create %s %v", id, err)
+	if err != nil || id.ID != "id-1" {
+		t.Fatalf("create %s %v", id.ID, err)
 	}
 	if _, err := svc.CreateInbox(context.Background(), Caller{Agent: "ada"}, mailbackend.InboxSpec{Local: "bob"}, ""); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("agent create err = %v", err)
@@ -120,6 +120,7 @@ func TestOperatorCanCreateAnInbox(t *testing.T) {
 func TestProvisionGrantCreatesAnInbox(t *testing.T) {
 	mail := &fakeMail{created: "id-2"}
 	svc := New(mail)
+	svc.SetPrimaryDomain("example.com")
 	svc.Allow("ada", "inbox-a", PermRead)
 	if _, err := svc.CreateInbox(context.Background(), Caller{Agent: "ada"}, mailbackend.InboxSpec{Local: "bob"}, ""); !errors.Is(err, ErrForbidden) || mail.creates != 0 {
 		t.Fatalf("read grant created err %v calls %d", err, mail.creates)
@@ -131,8 +132,8 @@ func TestProvisionGrantCreatesAnInbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	id, err := svc.CreateInbox(context.Background(), Caller{Agent: "ada"}, mailbackend.InboxSpec{Local: "ada"}, "")
-	if err != nil || id != "id-2" || mail.creates != 1 {
-		t.Fatalf("create %s calls %d err %v", id, mail.creates, err)
+	if err != nil || id.ID != "id-2" || mail.creates != 1 {
+		t.Fatalf("create %s calls %d err %v", id.ID, mail.creates, err)
 	}
 	if _, err := svc.Get(context.Background(), Caller{Agent: "ada"}, "inbox-b", "m"); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("provision read err %v", err)
@@ -223,6 +224,7 @@ func TestFailedSendDoesNotConsumeQuota(t *testing.T) {
 func TestGenerateRequiresAnOperatorAndBatches(t *testing.T) {
 	mail := &fakeMail{}
 	svc := New(mail)
+	svc.SetPrimaryDomain("example.com")
 	_, err := svc.Generate(context.Background(), Caller{Agent: "ada"}, GenerateRequest{
 		Prefix: "u", Domain: "example.com", Count: 2, Wait: true,
 	}, "")
@@ -248,6 +250,7 @@ func TestGenerateAboveTheLimitReturnsAJob(t *testing.T) {
 	release := make(chan struct{})
 	mail := &fakeMail{started: started, release: release}
 	svc := New(mail)
+	svc.SetPrimaryDomain("example.com")
 	svc.SetSyncLimit(1)
 	got, err := svc.Generate(context.Background(), Caller{Operator: true}, GenerateRequest{
 		Prefix: "u", Domain: "example.com", Count: 2,
@@ -282,6 +285,7 @@ func TestOnlyTheStartingAgentOrAnOperatorReadsAJob(t *testing.T) {
 	ctx := context.Background()
 	operator := Caller{Operator: true}
 	svc := New(&fakeMail{})
+	svc.SetPrimaryDomain("example.com")
 	svc.SetSyncLimit(1)
 	svc.Allow("ada", "*", PermProvision)
 	svc.Allow("bob", "*", PermProvision)
@@ -585,8 +589,8 @@ func TestCreatingAnExistingAddressIsAConflict(t *testing.T) {
 	mail := &fakeMail{createErr: fmt.Errorf("stalwart a: %w", mailbackend.ErrExists)}
 	svc := New(mail)
 	id, err := svc.CreateInbox(context.Background(), Caller{Operator: true}, mailbackend.InboxSpec{Local: "Alice"}, "key-1")
-	if id != "" || !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "alice already exists") {
-		t.Fatalf("create %q err %v", id, err)
+	if id.ID != "" || !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "alice already exists") {
+		t.Fatalf("create %q err %v", id.ID, err)
 	}
 	if rows, _, _ := svc.Audit(context.Background(), Caller{Operator: true}, 0, 10); len(rows) != 0 {
 		t.Fatalf("audit %+v for an inbox that was not created", rows)
@@ -595,8 +599,8 @@ func TestCreatingAnExistingAddressIsAConflict(t *testing.T) {
 	// instead of being answered as still in progress.
 	mail.createErr = nil
 	mail.created = "alice-id"
-	if id, err := svc.CreateInbox(context.Background(), Caller{Operator: true}, mailbackend.InboxSpec{Local: "Alice"}, "key-1"); err != nil || id != "alice-id" {
-		t.Fatalf("retry %q err %v", id, err)
+	if id, err := svc.CreateInbox(context.Background(), Caller{Operator: true}, mailbackend.InboxSpec{Local: "Alice"}, "key-1"); err != nil || id.ID != "alice-id" {
+		t.Fatalf("retry %q err %v", id.ID, err)
 	}
 }
 
@@ -630,8 +634,8 @@ func TestReservedAccountsAreNotInboxes(t *testing.T) {
 	if _, err := svc.CreateInbox(ctx, operator, mailbackend.InboxSpec{Local: "operator"}, "key-r"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("reserved create with key err %v", err)
 	}
-	if id, err := svc.CreateInbox(ctx, operator, mailbackend.InboxSpec{Local: "bob"}, "key-r"); err != nil || id != "new-id" {
-		t.Fatalf("create after refused key %q err %v", id, err)
+	if id, err := svc.CreateInbox(ctx, operator, mailbackend.InboxSpec{Local: "bob"}, "key-r"); err != nil || id.ID != "new-id" {
+		t.Fatalf("create after refused key %q err %v", id.ID, err)
 	}
 	mail.creates = 0
 	if err := svc.Grant(operator, "ada", "*", PermProvision); err != nil {
@@ -657,6 +661,7 @@ func TestReservedAccountsAreNotInboxes(t *testing.T) {
 func TestGenerateReportsAddressesThatExist(t *testing.T) {
 	mail := &fakeMail{taken: map[string]bool{"u00001": true}}
 	svc := New(mail)
+	svc.SetPrimaryDomain("example.com")
 	req := GenerateRequest{Prefix: "u", Domain: "example.com", Count: 3, Wait: true}
 	got, err := svc.Generate(context.Background(), Caller{Operator: true}, req, "")
 	if err != nil {
@@ -715,6 +720,7 @@ func TestServiceHandsTheBackendOnlyTheLocalPartAndQuota(t *testing.T) {
 	ctx := context.Background()
 	mail := &specMail{fakeMail: &fakeMail{created: "alice-id"}}
 	svc := New(mail)
+	svc.SetPrimaryDomain("example.com")
 	if _, err := svc.CreateInbox(ctx, operator, mailbackend.InboxSpec{Local: "alice"}, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -738,7 +744,8 @@ func TestServiceHandsTheBackendOnlyTheLocalPartAndQuota(t *testing.T) {
 	if !reflect.DeepEqual(mail.specs, want) {
 		t.Fatalf("specs %+v, want %+v", mail.specs, want)
 	}
-	if _, err := svc.Generate(ctx, operator, GenerateRequest{Prefix: "v", Count: 1, Wait: true}, ""); !errors.Is(err, ErrInvalid) {
+	// A service that was given no primary domain has no domain to put the addresses in.
+	if _, err := New(mail).Generate(ctx, operator, GenerateRequest{Prefix: "v", Count: 1, Wait: true}, ""); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("generate without a domain err = %v, want ErrInvalid", err)
 	}
 }

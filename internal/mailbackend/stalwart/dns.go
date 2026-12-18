@@ -138,3 +138,42 @@ func domainID(ctx context.Context, client *Client, ids []string, domain string) 
 	}
 	return "", fmt.Errorf("stalwart has no domain named %s", domain)
 }
+
+// domainNames returns the name of each domain id. It makes no call for an
+// empty list. An id the server does not know is left out.
+func domainNames(ctx context.Context, client *Client, ids []string) (map[string]string, error) {
+	names := map[string]string{}
+	var want []string
+	for _, id := range ids {
+		if _, dup := names[id]; !dup {
+			names[id] = ""
+			want = append(want, id)
+		}
+	}
+	if len(want) == 0 {
+		return names, nil
+	}
+	if client == nil {
+		return nil, fmt.Errorf("missing stalwart client")
+	}
+	raw, err := client.invoke(ctx, "g", "x:Domain/get", map[string]any{
+		"ids":        want,
+		"properties": []string{"name"},
+	})
+	if err != nil {
+		return nil, err
+	}
+	var got struct {
+		List []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"list"`
+	}
+	if err := json.Unmarshal(raw, &got); err != nil {
+		return nil, err
+	}
+	for _, item := range got.List {
+		names[item.ID] = strings.ToLower(item.Name)
+	}
+	return names, nil
+}

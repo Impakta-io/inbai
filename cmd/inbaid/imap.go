@@ -73,6 +73,7 @@ func serveIMAP(addr string, stdout, stderr io.Writer, getenv func(string) string
 	}
 	// The IMAP backend creates no inboxes, so registration stays off: POST /v1/register is 503.
 	svc := service.New(backend)
+	svc.SetPrimaryDomain(domain)
 	if err := applySendLimits(svc, getenv); err != nil {
 		writef(stderr, "send limits: %s\n", err)
 		return 2

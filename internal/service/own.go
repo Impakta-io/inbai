@@ -132,7 +132,23 @@ func (s *Service) quotaAllowed(caller Caller, limitBytes int64) bool {
 // Without a key that account has no owner: the error is returned, a warning names the account,
 // and an operator deletes it. When another create by the same agent took the last place after
 // the first check, this request deletes the account it made and returns ErrQuota.
-func (s *Service) createOwned(ctx context.Context, caller Caller, spec mailbackend.InboxSpec, idemKey string) (string, error) {
+//
+// spec.Domain must be a domain that is open to agents. See createDomain.
+func (s *Service) createOwned(ctx context.Context, caller Caller, spec mailbackend.InboxSpec, idemKey string) (Inbox, error) {
+	domain, err := s.createDomain(ctx, caller, spec.Domain)
+	if err != nil {
+		return Inbox{}, err
+	}
+	spec.Domain = domain
+	id, err := s.createOwner(ctx, caller, spec, idemKey)
+	if err != nil {
+		return Inbox{}, err
+	}
+	return Inbox{ID: id, Address: s.addressIn(spec.Local, spec.Domain)}, nil
+}
+
+// createOwner is createOwned after the domain is checked.
+func (s *Service) createOwner(ctx context.Context, caller Caller, spec mailbackend.InboxSpec, idemKey string) (string, error) {
 	local, err := s.ownedLocal(spec.Local)
 	if err != nil {
 		return "", err
@@ -467,6 +483,9 @@ type Me struct {
 	DomainDaily int `json:"domainDailySends"`
 	// StorageQuotaBytes is the server default storage cap for a new inbox. Zero is no cap.
 	StorageQuotaBytes int64 `json:"storageQuotaBytes"`
+	// Domains are the domains the caller may create inboxes in, the primary domain first.
+	// An agent sees the domains that are open to agents, and none when it may not create inboxes.
+	Domains []string `json:"domains"`
 }
 
 // WhoAmI returns the caller's own id and limits. It holds no secret and names no inbox.
@@ -476,6 +495,11 @@ func (s *Service) WhoAmI(ctx context.Context, caller Caller) (Me, error) {
 		InboxDaily: s.inboxDaily, DomainDaily: s.domainDaily, StorageQuotaBytes: s.storageQuota,
 	}
 	if caller.Operator {
+		domains, err := s.usableDomains(ctx, caller, true)
+		if err != nil {
+			return Me{}, err
+		}
+		me.Domains = domains
 		return me, nil
 	}
 	if caller.Agent == "" {
@@ -483,6 +507,15 @@ func (s *Service) WhoAmI(ctx context.Context, caller Caller) (Me, error) {
 	}
 	create, err := s.allowed(ctx, caller, provisionScope, PermCreate)
 	if err != nil {
+		return Me{}, err
+	}
+	provision := create
+	if !provision {
+		if provision, err = s.allowed(ctx, caller, provisionScope, PermProvision); err != nil {
+			return Me{}, err
+		}
+	}
+	if me.Domains, err = s.usableDomains(ctx, caller, provision); err != nil {
 		return Me{}, err
 	}
 	owned, err := s.ownedCount(ctx, caller.Agent)

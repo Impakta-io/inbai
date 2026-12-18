@@ -135,6 +135,8 @@ func serve(args []string, stdout, stderr io.Writer, getenv func(string) string) 
 		RoleID:     cfg.InboxRoleID,
 	}
 	svc := service.New(mail)
+	// The worker reads the primary domain, so it is set before the worker starts.
+	svc.SetPrimaryDomain(cfg.Domain)
 	// Stalwart creates inboxes, so agents may register here. It still needs the database.
 	svc.SetRegistration(true)
 	reserveAccounts(svc, cfg)

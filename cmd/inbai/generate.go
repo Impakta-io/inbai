@@ -18,11 +18,12 @@ func inboxGenerate(args []string, stdout, stderr io.Writer, getenv func(string) 
 	asJSON := fs.Bool("json", false, "print JSON")
 	count := fs.Int("count", 0, "number of addresses to create")
 	prefix := fs.String("prefix", "u", "local-part prefix")
+	domain := fs.String("domain", "", "domain to create the inboxes in (default is the config domain)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if *count < 1 {
-		writef(stderr, "usage: inbai inbox generate --count <n> [--prefix <text>]\n")
+		writef(stderr, "usage: inbai inbox generate --count <n> [--prefix <text>] [--domain name]\n")
 		return 2
 	}
 	cfg, path, client, code := openAPI(configPath, stderr, getenv)
@@ -32,7 +33,7 @@ func inboxGenerate(args []string, stdout, stderr io.Writer, getenv func(string) 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
 	var last int
-	res, err := client.generate(ctx, *prefix, *count, func(done, total int) {
+	res, err := client.generate(ctx, *prefix, strings.ToLower(strings.TrimSpace(*domain)), *count, func(done, total int) {
 		if *asJSON || done == last {
 			return
 		}

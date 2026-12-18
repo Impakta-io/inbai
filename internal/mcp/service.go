@@ -5,7 +5,6 @@ package mcp
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	"github.com/Impakta-io/inbai/internal/mailbackend"
@@ -21,7 +20,8 @@ type ServiceBox struct {
 	// unexpected backend error can name hosts and accounts. The HTTP
 	// transport sets it so MCP hides what REST hides.
 	Public func(error) error
-	// Domain is the server's mail domain, which gives a new inbox its address.
+	// Domain is the server's primary mail domain. An operator's inbox list names accounts in it
+	// by local part, and Inboxes adds the domain.
 	Domain string
 	// Identities names the agents a share may point at. It is nil when credentials are not configured.
 	Identities service.Identities
@@ -98,17 +98,16 @@ func (s ServiceBox) Inboxes(ctx context.Context, cursor string) ([]Inbox, string
 }
 
 // CreateInbox does what POST /v1/inboxes does: it creates the account, then binds the address
-// the inbox has on the server's domain.
-func (s ServiceBox) CreateInbox(ctx context.Context, local, idempotencyKey string) (Inbox, error) {
-	id, err := s.Service.CreateInbox(ctx, s.Caller, mailbackend.InboxSpec{Local: local}, idempotencyKey)
+// the service returned for it. An empty domain is the server's primary domain.
+func (s ServiceBox) CreateInbox(ctx context.Context, local, domain, idempotencyKey string) (Inbox, error) {
+	inbox, err := s.Service.CreateInbox(ctx, s.Caller, mailbackend.InboxSpec{Local: local, Domain: domain}, idempotencyKey)
 	if err != nil {
 		return Inbox{}, s.public(err)
 	}
-	address := strings.ToLower(strings.TrimSpace(local)) + "@" + s.Domain
-	if err := s.Service.BindInbox(ctx, id, address); err != nil {
+	if err := s.Service.BindInbox(ctx, inbox.ID, inbox.Address); err != nil {
 		return Inbox{}, s.public(err)
 	}
-	return Inbox{ID: id, Address: address}, nil
+	return Inbox{ID: inbox.ID, Address: inbox.Address}, nil
 }
 
 func (s ServiceBox) DeleteInbox(ctx context.Context, inbox string) error {

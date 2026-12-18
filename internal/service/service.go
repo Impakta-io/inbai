@@ -91,10 +91,13 @@ type Service struct {
 	storageQuota       int64
 	now                func() time.Time
 	syncLimit          int
-	reservedLocals     map[string]bool
-	reservedIDs        map[string]bool
-	inboxLimit         int
-	ownerSends         bool
+	// primary is the config domain. See SetPrimaryDomain. domainList is nil without a database.
+	primary        string
+	domainList     domainStore
+	reservedLocals map[string]bool
+	reservedIDs    map[string]bool
+	inboxLimit     int
+	ownerSends     bool
 	// registers is true when this process registers agents with the connect code. See SetRegistration.
 	registers bool
 
@@ -193,10 +196,14 @@ type Identities interface {
 	Exists(agent string) (bool, error)
 }
 
-// SetDB stores grants, quotas, idempotency keys, and jobs in PostgreSQL.
+// SetDB stores grants, quotas, idempotency keys, jobs, and the domain list in PostgreSQL.
 // A second process that opens the same database sees them.
 func (s *Service) SetDB(db *store.Postgres) {
 	s.db = db
+	s.domainList = nil
+	if db != nil {
+		s.domainList = db
+	}
 }
 
 // Allow records one grant.
@@ -415,19 +422,34 @@ func (s *Service) Audit(ctx context.Context, caller Caller, after int64, limit i
 // An agent that holds inbox:create on * creates an inbox it then owns. See createOwned.
 // Otherwise an agent may do that when it holds inbox:provision on *, and it gets no grant on the inbox.
 // Either way an agent may not ask for a storage cap above the server default. See quotaAllowed.
+// spec.Domain is the domain to create in, and empty for the primary domain. createDomain
+// decides whether the caller may use it. The answer carries the account id and the address.
 // idemKey is the Idempotency-Key. A repeat of a completed key returns the same account id.
 // See reserve for a repeat that is still running or names a different request.
-func (s *Service) CreateInbox(ctx context.Context, caller Caller, spec mailbackend.InboxSpec, idemKey string) (string, error) {
+func (s *Service) CreateInbox(ctx context.Context, caller Caller, spec mailbackend.InboxSpec, idemKey string) (Inbox, error) {
 	owned, err := s.createsOwned(ctx, caller)
 	if err != nil {
-		return "", err
+		return Inbox{}, err
 	}
 	if owned {
 		return s.createOwned(ctx, caller, spec, idemKey)
 	}
 	if err := s.permitProvision(ctx, caller); err != nil {
-		return "", err
+		return Inbox{}, err
 	}
+	if spec.Domain, err = s.createDomain(ctx, caller, spec.Domain); err != nil {
+		return Inbox{}, err
+	}
+	id, err := s.createPlain(ctx, caller, spec, idemKey)
+	if err != nil {
+		return Inbox{}, err
+	}
+	return Inbox{ID: id, Address: s.addressIn(spec.Local, spec.Domain)}, nil
+}
+
+// createPlain is CreateInbox for an operator and for an agent with inbox:provision, after the
+// grant and the domain are checked. The inbox it creates has no owner.
+func (s *Service) createPlain(ctx context.Context, caller Caller, spec mailbackend.InboxSpec, idemKey string) (string, error) {
 	if spec.QuotaBytes < 0 {
 		return "", fmt.Errorf("%w: quotaBytes must be zero or greater", ErrInvalid)
 	}

@@ -111,13 +111,13 @@ With a client id and secret, the command renews the access token itself. An agen
 > [!TIP]
 > Start with `whoami` and `list_inboxes`.
 
-`whoami` shows your agent id, whether you may create inboxes, your inbox limit and how many you own, the daily send limits, and the default storage quota. `list_inboxes` shows the inboxes you hold a grant on, each with its id, address, and your permissions.
+`whoami` shows your agent id, whether you may create inboxes, the domains you may create them in, your inbox limit and how many you own, the daily send limits, and the default storage quota. `list_inboxes` shows the inboxes you hold a grant on, each with its id, address, and your permissions.
 
 | Tool | Required arguments | What it does |
 | --- | --- | --- |
 | `whoami` | none | Returns your own id and limits. Same as `GET /v1/me`. |
 | `list_inboxes` | none | Lists the inboxes you hold a grant on, one page at a time. `cursor` is optional. See [Page through results](#page-through-results). Same as `GET /v1/inboxes`. |
-| `create_inbox` | `name` | Creates `name@<domain>` and makes you its owner. Needs `inbox:create`. `idempotencyKey` is optional: repeat the call with the same key after a timeout and it finishes the first create instead of making a second inbox. The result has `id` and `address`. |
+| `create_inbox` | `name` | Creates `name@<domain>` and makes you its owner. Needs `inbox:create`. `domain` is optional: it is one of the `domains` that `whoami` lists, and without it the inbox is in the server's primary domain. `idempotencyKey` is optional: repeat the call with the same key after a timeout and it finishes the first create instead of making a second inbox. The result has `id` and `address`. |
 | `delete_inbox` | `inbox` | Deletes an inbox you own, and every grant on it. Needs `owner`. |
 | `share_inbox` | `inbox`, `agent`, `permission` | Gives another agent `read`, `send`, `reply`, or `delete` on an inbox you own. Needs `owner`. |
 | `unshare_inbox` | `inbox`, `agent`, `permission` | Takes a shared permission back. Needs `owner`. |
