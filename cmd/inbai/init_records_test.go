@@ -203,6 +203,10 @@ func TestInitPublicUsesTheAddressThePreflightFound(t *testing.T) {
 			f.ips = []net.IP{net.ParseIP("10.0.0.5")}
 			f.hostIPs = f.ips
 		}, nil, placeholder},
+		{"shared carrier address", func(f *preflightFakes) {
+			f.ips = []net.IP{net.ParseIP("100.64.0.5")}
+			f.hostIPs = f.ips
+		}, nil, placeholder},
 		{"no address", func(f *preflightFakes) { f.ips = nil }, nil, placeholder},
 		{"no preflight", func(f *preflightFakes) { f.hostIPs = own }, []string{"--skip-preflight"}, placeholder},
 	}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -225,8 +226,20 @@ func runPreflight(ctx context.Context, opts preflightOptions) (results []preflig
 	return results, ownPublicIPv4(ips), nil
 }
 
+// notPublicIPv4 lists IPv4 ranges that are not public and that net.IP does not
+// classify. It mirrors the IPv4 entries of blockedPrefixes in
+// internal/events/webhook.go.
+var notPublicIPv4 = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),     // "this network"
+	netip.MustParsePrefix("100.64.0.0/10"), // carrier-grade NAT
+	netip.MustParsePrefix("192.0.0.0/24"),  // IETF protocol assignments
+	netip.MustParsePrefix("198.18.0.0/15"), // benchmarking
+	netip.MustParsePrefix("240.0.0.0/4"),   // reserved, includes broadcast
+}
+
 // ownPublicIPv4 returns the address when ips holds exactly one, it is a public
 // IPv4 address, and an interface of this host has it. Otherwise it returns "".
+// A private, carrier-grade NAT, or reserved address is not public.
 // The name may still point at another server, for example the old one during a
 // move, and init must not tell the operator to publish that address. A host
 // behind NAT does not have its public address on an interface, so it gets "".
@@ -237,6 +250,15 @@ func ownPublicIPv4(ips []net.IP) string {
 	ip := ips[0].To4()
 	if ip == nil || !ip.IsGlobalUnicast() || ip.IsPrivate() {
 		return ""
+	}
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return ""
+	}
+	for _, prefix := range notPublicIPv4 {
+		if prefix.Contains(addr) {
+			return ""
+		}
 	}
 	own, err := preflightHostIPs()
 	if err != nil {

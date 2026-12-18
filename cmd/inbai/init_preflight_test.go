@@ -663,3 +663,43 @@ func TestDialOutboundUsesIPv4Only(t *testing.T) {
 		t.Fatalf("IPv6 address: got %v, want an address error", err)
 	}
 }
+
+func TestOwnPublicIPv4SkipsAddressesThatAreNotPublic(t *testing.T) {
+	cases := []struct {
+		addr string
+		want bool
+	}{
+		{"100.64.0.0", false},
+		{"100.64.0.5", false},
+		{"100.127.255.255", false},
+		{"0.1.2.3", false},
+		{"192.0.0.8", false},
+		{"198.18.0.5", false},
+		{"198.19.255.255", false},
+		{"240.0.0.5", false},
+		{"255.255.255.255", false},
+		{"10.0.0.5", false},
+		{"172.16.0.1", false},
+		{"192.168.1.1", false},
+		{"127.0.0.1", false},
+		{"169.254.1.1", false},
+		{"224.0.0.1", false},
+		{"192.0.2.10", true},
+		{"100.63.255.255", true},
+		{"100.128.0.0", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.addr, func(t *testing.T) {
+			ip := net.ParseIP(tc.addr)
+			f := newPreflightFakes(t)
+			f.hostIPs = []net.IP{ip}
+			want := ""
+			if tc.want {
+				want = tc.addr
+			}
+			if got := ownPublicIPv4([]net.IP{ip}); got != want {
+				t.Fatalf("ownPublicIPv4(%s) = %q, want %q", tc.addr, got, want)
+			}
+		})
+	}
+}
