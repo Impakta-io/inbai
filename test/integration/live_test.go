@@ -56,13 +56,14 @@ func TestOneInboxOnStalwart(t *testing.T) {
 	must(t, root, []string{"INBAI_RECOVERY_PASSWORD=" + password},
 		filepath.Join(bin, "inbai"), "init",
 		"--url", "http://127.0.0.1:8080",
+		"--stalwart-url", "https://127.0.0.1:8443",
 		"--domain", "inbai.test",
 		"--config", cfg,
 	)
 
 	env[1] = "STALWART_RECOVERY_MODE=0"
 	must(t, compose, env, "docker", "compose", "-p", "inbai-live", "up", "-d", "--force-recreate", "stalwart")
-	waitURL(t, "https://127.0.0.1/jmap/", true)
+	waitURL(t, "https://127.0.0.1:8443/jmap/", true)
 	waitURL(t, "http://127.0.0.1:8787/healthz", false)
 
 	cli := []string{"INBAI_OPERATOR_TOKEN=" + operatorToken}
@@ -262,7 +263,7 @@ func deliverDirect(t *testing.T, cfgPath, accountID, address, subject, body stri
 		t.Fatal(err)
 	}
 	client := &stalwart.Client{
-		BaseURL: "https://127.0.0.1",
+		BaseURL: "https://127.0.0.1:8443",
 		APIKey:  cfg.APIKey,
 		HTTP: &http.Client{
 			Timeout: 15 * time.Second,

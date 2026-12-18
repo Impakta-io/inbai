@@ -155,9 +155,14 @@ The Compose file that `inbai init` writes sets `restart: unless-stopped` on its 
 
 ## Upgrade
 
-1. Install the newer programs the same way you installed the old ones. The install script replaces both in place.
-2. Run `inbai init` again with the same domain and the same flags. It keeps your domain, accounts, passwords, operator token, and retention period, and it adds any Stalwart permission or setting that the new version needs.
-3. Restart `inbaid`: `sudo systemctl restart inbaid`, or stop `inbaid serve` and start it again.
+Read the **Upgrade:** lines in the [changelog](../../CHANGELOG.md) for every version you skip.
+
+1. Back up first. See [Back up an install made by `inbai init`](backup.md#back-up-an-install-made-by-inbai-init).
+2. Install the newer programs the same way you installed the old ones. The install script replaces both in place.
+3. Run `inbai init` again with the same domain and the same flags. It keeps your domain, accounts, passwords, operator token, and retention period, and it adds any Stalwart permission or setting that the new version needs.
+4. Restart `inbaid`: `sudo systemctl restart inbaid`, or stop `inbaid serve` and start it again.
+
+If the new version does not work, see [Roll back an upgrade](backup.md#roll-back-an-upgrade).
 
 Upgrading Stalwart and the other containers is in [Run inbAI on a public host](public-host.md#upgrade-stalwart).
 

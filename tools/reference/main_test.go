@@ -122,7 +122,7 @@ func TestCLIReferenceListsEveryCommand(t *testing.T) {
 	}
 	for _, want := range []string{
 		"inbai agent grant <agent> <inbox> <permission>",
-		"inbai backup --file path [--json]",
+		"inbai backup --file path [--config path] [--json]",
 		"inbai init --domain name",
 		"-quota-bytes int",
 		"`INBAI_WEBHOOK_WORKERS`",

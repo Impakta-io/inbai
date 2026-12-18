@@ -1480,14 +1480,16 @@ inbai retention run
 Write the inbAI database to a file.
 
 ```text
-inbai backup --file path [--json]
+inbai backup --file path [--config path] [--json]
 ```
 
-The file has no message bodies. Back up the Stalwart database and volume as well. backup does not read the config file.
+The file has no message bodies. Back up the Stalwart database and volume as well. The inbAI database is INBAI_DATABASE_URL when it is set, else databaseUrl in the config file, which inbai init writes in Docker mode. The address is never printed.
 
 Flags:
 
 ```text
+  -config string
+    	config file
   -file string
     	snapshot file
   -json
@@ -1498,12 +1500,13 @@ Environment:
 
 | Variable | Meaning | Default |
 | --- | --- | --- |
-| `INBAI_DATABASE_URL` | inbAI PostgreSQL URL (required) |  |
+| `INBAI_DATABASE_URL` | inbAI PostgreSQL URL; wins over databaseUrl in the config file |  |
 
 Examples:
 
 ```sh
-INBAI_DATABASE_URL=postgres://... inbai backup --file inbai.backup
+inbai backup --file inbai.json
+INBAI_DATABASE_URL=postgres://... inbai backup --file inbai.json
 ```
 
 ### inbai restore
@@ -1511,14 +1514,16 @@ INBAI_DATABASE_URL=postgres://... inbai backup --file inbai.backup
 Replace the inbAI database from a file.
 
 ```text
-inbai restore --file path [--json]
+inbai restore --file path [--config path] [--json]
 ```
 
-restore does not read the config file.
+restore replaces the inbAI tables without asking. Stop inbaid first. The inbAI database is INBAI_DATABASE_URL when it is set, else databaseUrl in the config file, which inbai init writes in Docker mode. The address is never printed.
 
 Flags:
 
 ```text
+  -config string
+    	config file
   -file string
     	snapshot file
   -json
@@ -1529,12 +1534,13 @@ Environment:
 
 | Variable | Meaning | Default |
 | --- | --- | --- |
-| `INBAI_DATABASE_URL` | inbAI PostgreSQL URL (required) |  |
+| `INBAI_DATABASE_URL` | inbAI PostgreSQL URL; wins over databaseUrl in the config file |  |
 
 Examples:
 
 ```sh
-INBAI_DATABASE_URL=postgres://... inbai restore --file inbai.backup
+inbai restore --file inbai.json
+INBAI_DATABASE_URL=postgres://... inbai restore --file inbai.json
 ```
 
 ### inbai audit

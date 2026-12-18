@@ -10,6 +10,32 @@ Releases follow semantic versioning:
 - A minor release adds behavior that existing callers can ignore.
 - A major release changes or removes behavior that callers rely on.
 
+## Before each tag
+
+Do these steps in order. Use the same commit for every step.
+
+1. The release pull request is merged, and CI on `main` is green.
+2. Run the real-Stalwart test on the commit you will tag. Use a machine with Docker where ports 25, 8443, 8080 and 8787 are free:
+
+   ```sh
+   INBAI_INTEGRATION=1 go test ./test/integration -count=1 -timeout 10m
+   ```
+
+   It must print `ok`. A skip is not a pass. Never run it on a machine that runs a real inbAI or another mail server. During the run, port 25 is open on every network interface, so do not run it on a server on the public internet.
+3. Sync the docs to the website. In a checkout of the [website repository](https://github.com/keystonelabs-hub/inbai-website), run these from the `handbook` folder:
+
+   ```sh
+   node sync.mjs <path to inbai at that commit>
+   npm ci
+   SITE_URL=https://inbai.org npm run build
+   SITE_URL=https://inbai.org npm run check
+   ```
+
+   Open the sync pull request. It must be open and green before you tag. Merge it right after the release is published.
+4. Write the commit and both results where the release is tracked. Then create the tag.
+
+## Tag and publish
+
 A release is a tag, `vMAJOR.MINOR.PATCH`, plus an entry in [CHANGELOG.md](../../CHANGELOG.md). Pushing a `v*` tag runs `.github/workflows/release.yml`, which runs `go test ./...` and the reference and docs checks, then builds `inbai` and `inbaid` for macOS (`arm64` and `amd64`), Linux (`amd64` and `arm64`), and Windows (`amd64`) with `-ldflags "-X github.com/Impakta-io/inbai/internal/version.Version=<version>"`, publishes the archives, `checksums.txt`, and rendered `inbai.rb` formula on a GitHub Release, and marks tags containing `-` as prereleases. A maintainer creates the tag.
 
 ## Homebrew tap

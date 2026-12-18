@@ -195,4 +195,4 @@ Delivery to another server still depends on the DNS records from `domain add` an
 
 ## backup and restore
 
-`inbai backup --file path` writes the inbAI database. `inbai restore --file path` replaces that database with the file. Both require `INBAI_DATABASE_URL`. They do not read the config file. After Docker-mode `inbai init`, the URL is `databaseUrl` in `config.json`. `--json` prints the file path and the event and suppression counts. The file has no message bodies. The procedure for the Stalwart copy is in [backup](backup.md).
+`inbai backup --file path` writes the inbAI database. `inbai restore --file path` replaces that database with the file. Both use `INBAI_DATABASE_URL` when it is set, and else `databaseUrl` in the config file, which Docker-mode `inbai init` writes. `--config` chooses the file. The address is never printed. `--json` prints the file path and the event and suppression counts. The file has no message bodies. The procedure for the Stalwart copy is in [backup](backup.md).
