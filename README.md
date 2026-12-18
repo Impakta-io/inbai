@@ -79,6 +79,7 @@ For a Linux server with a real domain, follow [Run inbAI on a public host](docs/
 - [Use cases](docs/use-cases.md)
 - [Documentation index](docs/README.md)
 - [Architecture](docs/architecture.md)
+- [What beta promises](docs/contributing/releasing.md#what-beta-promises)
 - [Contributing](CONTRIBUTING.md), including [work done with AI](docs/contributing/ai-assisted.md)
 - [Instructions for coding agents](AGENTS.md)
 
