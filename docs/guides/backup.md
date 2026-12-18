@@ -63,9 +63,10 @@ This file has no message bodies. Dump the Stalwart database and its volume as we
 
 ```sh
 docker compose exec -T postgres pg_dump -U stalwart -d stalwart > "$BACKUP/stalwart.sql"
+chmod 600 "$BACKUP/stalwart.sql"
 ```
 
-This runs `pg_dump` inside the `postgres` container, so you need no port and no password on the host. Expected: no output, and a `stalwart.sql` file that is not empty.
+This runs `pg_dump` inside the `postgres` container, so you need no port and no password on the host. Expected: no output, and a `stalwart.sql` file that is not empty. The file holds your mail, so `chmod` lets only your user read it.
 
 ### 5. Check that the Stalwart volume is empty
 
@@ -105,7 +106,7 @@ docker compose start stalwart
 sudo systemctl start inbaid
 ```
 
-Or start `inbaid serve` again in its terminal. Then copy the backup folder off the server.
+Or start `inbaid serve` again in its terminal. Then copy the backup folder off the server. A copy can lose the file modes, so keep the copy where only you can read it.
 
 ## Restore on a new or wiped server
 
@@ -127,13 +128,15 @@ Copy the backup folder to the server, then:
 ```sh
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/inbai"
 BACKUP="$HOME/inbai-backup-20261218-0300"
+chmod 700 "$BACKUP"
+chmod 600 "$BACKUP/inbai.json" "$BACKUP/stalwart.sql" "$BACKUP/config.json" "$BACKUP/stack/.env"
 mkdir -p -m 700 "$CONFIG_DIR"
 cp "$BACKUP/config.json" "$CONFIG_DIR/config.json"
 cp -R "$BACKUP/stack" "$CONFIG_DIR/stack"
 chmod 600 "$CONFIG_DIR/config.json" "$CONFIG_DIR/stack/.env"
 ```
 
-Set `BACKUP` to the folder you copied. On macOS, set `CONFIG_DIR` as in the backup.
+Set `BACKUP` to the folder you copied. On macOS, set `CONFIG_DIR` as in the backup. The two `chmod` lines on the backup folder close it again, because a copy between servers can lose the file modes.
 
 ### 3. Start PostgreSQL and load Stalwart's database
 
@@ -189,22 +192,36 @@ To undo an upgrade, install the previous version and restore the backup you took
 > [!WARNING]
 > A rollback loses what happened after the backup. Restoring the inbAI database drops agents, keys, grants, and events made after it. Restoring Stalwart's database also drops inboxes and mail made after it.
 
+Run all rollback steps in one shell. Set the two variables first:
+
+```sh
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/inbai"
+BACKUP="$HOME/inbai-backup-20261218-0300"
+```
+
+Set `BACKUP` to the backup folder you took before the upgrade. On macOS, set `CONFIG_DIR` as in the backup. `version.txt` in that folder names the previous version.
+
 ### Restore only the inbAI database
 
 Do this when the upgrade changed only the inbAI programs. Inboxes and mail made after the backup stay.
 
 1. Stop `inbaid`: `sudo systemctl stop inbaid`, or Ctrl-C where `inbaid serve` runs.
-2. Install the previous version, the one named in `version.txt`, as in [Install](install.md#install-script).
+2. Install the previous version, the one named in `"$BACKUP/version.txt"`, as in [Install](install.md#install-script).
 3. Run `inbai init` with the same domain and the same flags as the first time. On a public install, add `--no-service`.
-4. Restore the inbAI database:
+4. If the previous version is `0.1.0-alpha.8` or older, set the database address first. Those versions do not read `databaseUrl` from `config.json`, and their `inbai backup` and `inbai restore` stop without the variable. Use the `databaseUrl` value from `config.json`:
+
+   ```sh
+   export INBAI_DATABASE_URL='<databaseUrl from config.json>'
+   ```
+
+   The value holds the database password. Run `unset INBAI_DATABASE_URL` when the rollback is done.
+5. Restore the inbAI database:
 
    ```sh
    inbai restore --file "$BACKUP/inbai.json"
    ```
 
-5. Start `inbaid`: `sudo systemctl start inbaid`, or `inbaid serve`.
-
-`0.1.0-alpha.8` and older do not read `databaseUrl` from `config.json`. For their `inbai backup` and `inbai restore`, set `INBAI_DATABASE_URL` to that value first.
+6. Start `inbaid`: `sudo systemctl start inbaid`, or `inbaid serve`.
 
 ### Restore Stalwart's database too
 
@@ -219,7 +236,7 @@ docker compose exec -T postgres createdb -U stalwart stalwart
 docker compose exec -T postgres psql -U stalwart -d stalwart -v ON_ERROR_STOP=1 -q < "$BACKUP/stalwart.sql"
 ```
 
-Then go on with steps 3 to 5.
+Then go on with steps 3 to 6.
 
 The test run rolled back from this version to `0.1.0-alpha.7` both ways. Both versions used the same Stalwart image, so a rollback across a Stalwart upgrade was not tested.
 
