@@ -4,6 +4,16 @@ Status: current
 
 Versions follow semantic versioning. Pre-alpha releases are marked as such and callers should not depend on API stability yet. The release process is in [releasing.md](docs/contributing/releasing.md).
 
+## Unreleased
+
+Changes since `v0.1.0-alpha.8`. No upgrade steps.
+
+### Changed
+
+- Docs and examples say Grok Build where they said Cursor. The product was renamed. The config folder `.cursor` and the paging and event cursors keep their names.
+- `examples/cursor/` moved to `examples/grok-build/`, so a link to the old folder no longer resolves.
+- New example pages for Claude Code, Grok Bot and OpenBot.
+
 ## v0.1.0-alpha.8 (2026-12-18)
 
 Pre-alpha release. Changes since `v0.1.0-alpha.7`. Read the **Upgrade** line under Changed before upgrading.
@@ -35,7 +45,7 @@ Pre-alpha release. Changes since `v0.1.0-alpha.6`. Read the **Upgrade** line und
 
 ### Fixed
 
-- Sign-in by URL works with an app whose redirect URI redirects again, such as Cursor. Before, the browser blocked the second redirect under the page's `form-action` rule, and pressing Connect did nothing (#150).
+- Sign-in by URL works with an app whose redirect URI redirects again, such as Grok Build. Before, the browser blocked the second redirect under the page's `form-action` rule, and pressing Connect did nothing (#150).
 - The outbound port 25 check of `inbai init --public` connects over IPv4 only, as the mail server does. Before, on a host with IPv6 it could connect over IPv6 and report the port open while IPv4 was blocked (#149).
 
 ## v0.1.0-alpha.6 (2026-12-14)
