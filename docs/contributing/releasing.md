@@ -22,4 +22,38 @@ When the `HOMEBREW_TAP_TOKEN` repository secret is configured with write access 
 
 `packaging/homebrew/render.sh` renders `Formula/inbai.rb` from a version and `checksums.txt`.
 
-Pre-alpha tags may exist before the API is stable. They are marked as such in the changelog, and callers should not depend on them.
+## What beta promises
+
+Beta versions are named `v0.1.0-beta.N`. This is what stays stable from one beta to the next, and what does not.
+
+### Stable during beta
+
+- The `/v1` routes in `api/openapi.yaml`.
+- MCP tool names and arguments.
+- `inbai` and `inbaid` commands and flags.
+- The `INBAI_*` environment variables of `inbaid`.
+- The fields of `config.json`.
+
+One of these changes only in a release whose changelog entry has a bold **Upgrade:** line that says what to do.
+
+### Can happen in any release
+
+New routes, new optional fields, new MCP tools, and new commands and flags can appear in any release. Clients should ignore fields they do not know.
+
+For `--json` output of the CLI, the only promise is that fields are only added.
+
+### Experimental
+
+These are outside the promise. They can change or go away between beta versions without an **Upgrade:** line:
+
+- IMAP mode
+- sign-in by URL for Claude and ChatGPT
+- running several `inbaid` replicas
+
+### Security fixes
+
+Only the newest beta gets security fixes. Upgrade to get a fix.
+
+### Before an upgrade
+
+Back up first. The steps are in the [backup guide](../guides/backup.md).

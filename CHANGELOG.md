@@ -2,7 +2,7 @@ Status: current
 
 # Changelog
 
-Versions follow semantic versioning. Pre-alpha releases are marked as such and callers should not depend on API stability yet. The release process is in [releasing.md](docs/contributing/releasing.md).
+Versions follow semantic versioning. What stays stable during beta is in [What beta promises](docs/contributing/releasing.md#what-beta-promises). A change that needs action from you has a bold **Upgrade:** line. The release process is in [releasing.md](docs/contributing/releasing.md).
 
 ## Unreleased
 
@@ -10,6 +10,7 @@ Changes since `v0.1.0-alpha.8`. No upgrade steps.
 
 ### Changed
 
+- The release doc now says what beta promises: what stays stable, what can change in any release, what is experimental, and which version gets security fixes.
 - Docs and examples say Grok Build where they said Cursor. The product was renamed. The config folder `.cursor` and the paging and event cursors keep their names.
 - `examples/cursor/` moved to `examples/grok-build/`, so a link to the old folder no longer resolves.
 - New example pages for Claude Code, Grok Bot and OpenBot.
