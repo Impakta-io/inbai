@@ -22,7 +22,7 @@ var program = &cli.Program{
   inbaid serve reads inbai/config.json, the file inbai init writes, unless
   INBAI_MAIL=imap. Run 'inbaid help serve' for its environment variables.
 `,
-	DocsURL:  "https://github.com/Impakta-io/inbai/tree/main/docs",
+	DocsURL:  "https://github.com/keystonelabs-hub/inbai/tree/main/docs",
 	Commands: commands,
 }
 

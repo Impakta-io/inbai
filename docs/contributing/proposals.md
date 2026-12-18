@@ -6,7 +6,7 @@ A small fix can go straight to a pull request. A large change, and any change to
 
 ## Open a proposal
 
-Use the [proposal issue template](https://github.com/Impakta-io/inbai/issues/new?template=proposal.yml). Describe the decision you want, why the current design is not enough, and the alternatives you considered.
+Use the [proposal issue template](https://github.com/keystonelabs-hub/inbai/issues/new?template=proposal.yml). Describe the decision you want, why the current design is not enough, and the alternatives you considered.
 
 Maintainers discuss the issue and accept or decline it. An accepted proposal is not a promise that a particular pull request will merge. It is a decision about the design.
 

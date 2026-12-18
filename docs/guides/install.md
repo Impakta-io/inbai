@@ -28,7 +28,7 @@ Docker mode `inbai init` needs Docker with the Compose plugin on whichever machi
 ### Install script
 
 ```sh
-curl --fail --location --proto '=https' --tlsv1.2 -o install.sh https://raw.githubusercontent.com/Impakta-io/inbai/main/packaging/install.sh
+curl --fail --location --proto '=https' --tlsv1.2 -o install.sh https://raw.githubusercontent.com/keystonelabs-hub/inbai/main/packaging/install.sh
 less install.sh
 sh install.sh
 ```
@@ -56,14 +56,14 @@ Expected: the last lines are `installed inbai and inbaid <version> in /usr/local
 ### Homebrew
 
 ```sh
-brew install impakta-io/tap/inbai
+brew install keystonelabs-hub/tap/inbai
 ```
 
 This installs both programs.
 
 ### Release archive
 
-1. Open [GitHub Releases](https://github.com/Impakta-io/inbai/releases) and download the archive for your system, and `checksums.txt`. Archives are named `inbai_<version>_<os>_<arch>.tar.gz`. On Windows the archive is a `.zip`.
+1. Open [GitHub Releases](https://github.com/keystonelabs-hub/inbai/releases) and download the archive for your system, and `checksums.txt`. Archives are named `inbai_<version>_<os>_<arch>.tar.gz`. On Windows the archive is a `.zip`.
 2. Print the archive's SHA-256 and find its line in `checksums.txt`. The two values must be equal.
 
    ```sh
@@ -119,7 +119,7 @@ Use this on a host where you cannot run `inbai service install`, or to see what 
 1. Download the unit:
 
    ```sh
-   sudo curl --fail --location --proto '=https' --tlsv1.2 -o /etc/systemd/system/inbaid.service https://raw.githubusercontent.com/Impakta-io/inbai/main/packaging/systemd/inbaid.service
+   sudo curl --fail --location --proto '=https' --tlsv1.2 -o /etc/systemd/system/inbaid.service https://raw.githubusercontent.com/keystonelabs-hub/inbai/main/packaging/systemd/inbaid.service
    ```
 
 2. Tell the unit which user owns the config. The unit's defaults are `User=inbai` and `/home/inbai/.config/inbai/config.json`. Open an override:

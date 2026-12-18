@@ -37,7 +37,7 @@ func TestTopHelpListsEveryCommand(t *testing.T) {
 		"INBAI_OPERATOR_TOKEN",
 		"INBAI_CLIENT_ID with INBAI_CLIENT_SECRET",
 		"Run 'inbai help <command>' for details.",
-		"https://github.com/Impakta-io/inbai/tree/main/docs",
+		"https://github.com/keystonelabs-hub/inbai/tree/main/docs",
 	} {
 		if !strings.Contains(want, part) {
 			t.Fatalf("top help has no %q\n%s", part, want)

@@ -79,7 +79,7 @@ Expected: a line that starts with `Docker Compose version`. If Docker is missing
 Install the programs:
 
 ```sh
-curl --fail --location --proto '=https' --tlsv1.2 -o install.sh https://raw.githubusercontent.com/Impakta-io/inbai/main/packaging/install.sh
+curl --fail --location --proto '=https' --tlsv1.2 -o install.sh https://raw.githubusercontent.com/keystonelabs-hub/inbai/main/packaging/install.sh
 less install.sh
 sh install.sh --docker
 inbai version

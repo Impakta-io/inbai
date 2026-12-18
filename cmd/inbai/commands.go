@@ -29,7 +29,7 @@ var program = &cli.Program{
   --config. Credentials, first set wins: INBAI_OPERATOR_TOKEN;
   INBAI_CLIENT_ID with INBAI_CLIENT_SECRET; inbai login; config operatorToken.
 `,
-	DocsURL:  "https://github.com/Impakta-io/inbai/tree/main/docs",
+	DocsURL:  "https://github.com/keystonelabs-hub/inbai/tree/main/docs",
 	Commands: commands,
 }
 

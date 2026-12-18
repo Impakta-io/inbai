@@ -2,7 +2,7 @@ Status: current
 
 # Changelog
 
-Versions follow semantic versioning. Pre-alpha releases are marked as such and callers should not depend on API stability yet. The release process is in [releasing.md](docs/contributing/releasing.md).
+Versions follow semantic versioning. What stays stable during beta is in [What beta promises](docs/contributing/releasing.md#what-beta-promises). A change that needs action from you has a bold **Upgrade:** line. The release process is in [releasing.md](docs/contributing/releasing.md).
 
 ## Unreleased
 
@@ -10,9 +10,11 @@ Changes since `v0.1.0-alpha.8`. No upgrade steps.
 
 ### Changed
 
+- The release doc now says what beta promises: what stays stable, what can change in any release, what is experimental, and which version gets security fixes.
 - Docs and examples say Grok Build where they said Cursor. The product was renamed. The config folder `.cursor` and the paging and event cursors keep their names.
 - `examples/cursor/` moved to `examples/grok-build/`, so a link to the old folder no longer resolves.
 - New example pages for Claude Code, Grok Bot and OpenBot.
+- The install script, the Homebrew formula and the help text now use the new GitHub organisation `keystonelabs-hub`. The documented brew command is now `brew install keystonelabs-hub/tap/inbai`. Existing installs need no step, and the old tap name keeps working through GitHub's redirect.
 - `inbai backup` and `inbai restore` read `databaseUrl` from the config file when `INBAI_DATABASE_URL` is not set, so after Docker-mode `inbai init` they need no variable. The variable still wins. Both take `--config`, and neither prints the database address, not in an error either. The [backup guide](docs/guides/backup.md) now starts with an install made by `inbai init` and has a section on rolling back an upgrade.
 
 ### Fixed
