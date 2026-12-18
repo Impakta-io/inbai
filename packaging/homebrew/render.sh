@@ -14,7 +14,7 @@ fi
 
 VERSION="${1#v}"
 CHECKSUMS="$2"
-REPO="${INBAI_REPO:-Impakta-io/inbai}"
+REPO="${INBAI_REPO:-keystonelabs-hub/inbai}"
 BASE_URL="https://github.com/${REPO}/releases/download/v${VERSION}"
 
 sha_for() {

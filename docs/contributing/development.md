@@ -13,7 +13,7 @@ Windows builds use the `go` commands below. `make` is not required there.
 ## Setup
 
 ```sh
-git clone https://github.com/Impakta-io/inbai.git
+git clone https://github.com/keystonelabs-hub/inbai.git
 cd inbai
 make build test lint docs-check
 ```
