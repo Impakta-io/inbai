@@ -13,6 +13,7 @@ Changes since `v0.1.0-alpha.8`. No upgrade steps.
 - Docs and examples say Grok Build where they said Cursor. The product was renamed. The config folder `.cursor` and the paging and event cursors keep their names.
 - `examples/cursor/` moved to `examples/grok-build/`, so a link to the old folder no longer resolves.
 - New example pages for Claude Code, Grok Bot and OpenBot.
+- `inbai backup` and `inbai restore` read `databaseUrl` from the config file when `INBAI_DATABASE_URL` is not set, so after Docker-mode `inbai init` they need no variable. The variable still wins. Both take `--config`, and neither prints the database address, not in an error either. The [backup guide](docs/guides/backup.md) now starts with an install made by `inbai init` and has a section on rolling back an upgrade.
 
 ### Fixed
 

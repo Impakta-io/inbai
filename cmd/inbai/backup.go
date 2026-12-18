@@ -5,11 +5,18 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
+	"strings"
+	"syscall"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Impakta-io/inbai/internal/store"
 )
@@ -26,31 +33,28 @@ func snapshotCmd(args []string, stdout, stderr io.Writer, getenv func(string) st
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fileFlag := fs.String("file", "", "snapshot file")
+	configPath := fs.String("config", "", "config file")
 	asJSON := fs.Bool("json", false, "print JSON")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if *fileFlag == "" {
 		if name == "restore" {
-			writef(stderr, "usage: inbai restore --file path [--json]\n")
+			writef(stderr, "usage: inbai restore --file path [--config path] [--json]\n")
 		} else {
-			writef(stderr, "usage: inbai backup --file path [--json]\n")
+			writef(stderr, "usage: inbai backup --file path [--config path] [--json]\n")
 		}
 		return 2
 	}
-	dsn := ""
-	if getenv != nil {
-		dsn = getenv("INBAI_DATABASE_URL")
-	}
-	if dsn == "" {
-		writef(stderr, "INBAI_DATABASE_URL is required. It is the inbAI database, not the Stalwart database.\n")
-		return 2
+	dsn, code := snapshotDatabaseURL(*configPath, stderr, getenv)
+	if code != 0 {
+		return code
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	db, err := store.Open(ctx, dsn)
 	if err != nil {
-		writef(stderr, "%s: %s\n", name, err)
+		writef(stderr, "%s: %s\n", name, databaseError(err, dsn))
 		return 1
 	}
 	defer db.Close()
@@ -58,7 +62,7 @@ func snapshotCmd(args []string, stdout, stderr io.Writer, getenv func(string) st
 	case "backup":
 		snap, err := db.Export(ctx)
 		if err != nil {
-			writef(stderr, "backup: %s\n", err)
+			writef(stderr, "backup: %s\n", databaseError(err, dsn))
 			return 1
 		}
 		raw, err := store.Encode(snap)
@@ -83,7 +87,7 @@ func snapshotCmd(args []string, stdout, stderr io.Writer, getenv func(string) st
 			return 1
 		}
 		if err := db.Import(ctx, snap); err != nil {
-			writef(stderr, "restore: %s\n", err)
+			writef(stderr, "restore: %s\n", databaseError(err, dsn))
 			return 1
 		}
 		reportSnapshot(stdout, *asJSON, "restore", *fileFlag, len(snap.Events), len(snap.Suppressions))
@@ -92,6 +96,85 @@ func snapshotCmd(args []string, stdout, stderr io.Writer, getenv func(string) st
 		return 2
 	}
 	return 0
+}
+
+// snapshotDatabaseURL returns the inbAI database address for backup and
+// restore. INBAI_DATABASE_URL wins. Without it, the address is databaseUrl in
+// the config file, found as every other command finds it. The address is never
+// written to stderr: it holds the database password.
+func snapshotDatabaseURL(configFlag string, stderr io.Writer, getenv func(string) string) (string, int) {
+	if getenv != nil {
+		if dsn := strings.TrimSpace(getenv("INBAI_DATABASE_URL")); dsn != "" {
+			return dsn, 0
+		}
+	}
+	path, err := configFilePath(configFlag)
+	if err != nil {
+		writef(stderr, "config: %s\n", err)
+		return "", 1
+	}
+	cfg, err := readConfig(path)
+	if err != nil {
+		var syntax *json.SyntaxError
+		if errors.As(err, &syntax) {
+			// The message quotes a character of the file, which may be part
+			// of the address, so only the offset is shown.
+			writef(stderr, "read config %s: not valid JSON at byte %d\n", path, syntax.Offset)
+		} else {
+			writef(stderr, "read config %s: %s\n", path, err)
+		}
+		return "", 1
+	}
+	if dsn := strings.TrimSpace(cfg.DatabaseURL); dsn != "" {
+		return dsn, 0
+	}
+	writef(stderr, "No inbAI database address. Set INBAI_DATABASE_URL, or set databaseUrl in %s (inbai init writes it in Docker mode; --config chooses another file). It is the inbAI database, not the Stalwart database.\n", path)
+	return "", 2
+}
+
+// databaseError describes err from the inbAI database without the address.
+// pgx puts the connection string, without the password, in a parse error, and
+// the host and port in a network error, so those become fixed text. Any other
+// message has the address, its password, and its host removed.
+func databaseError(err error, dsn string) string {
+	var parseErr *pgconn.ParseConfigError
+	if errors.As(err, &parseErr) {
+		return "the database address is not valid"
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return redactDatabaseURL(fmt.Sprintf("%s (SQLSTATE %s)", pgErr.Message, pgErr.Code), dsn)
+	}
+	var connErr *pgconn.ConnectError
+	if errors.As(err, &connErr) {
+		switch {
+		case errors.Is(err, syscall.ECONNREFUSED):
+			return "cannot connect to the database: connection refused. Check that PostgreSQL runs."
+		case errors.Is(err, context.DeadlineExceeded):
+			return "cannot connect to the database: timed out. Check that PostgreSQL runs."
+		}
+		return "cannot connect to the database. Check that PostgreSQL runs and that the address is right."
+	}
+	return redactDatabaseURL(err.Error(), dsn)
+}
+
+// redactDatabaseURL replaces dsn, its password, and its host in msg.
+func redactDatabaseURL(msg, dsn string) string {
+	secrets := []string{dsn}
+	if u, err := url.Parse(dsn); err == nil {
+		if u.User != nil {
+			if pw, ok := u.User.Password(); ok {
+				secrets = append(secrets, pw, url.QueryEscape(pw), url.PathEscape(pw))
+			}
+		}
+		secrets = append(secrets, u.Host, u.Hostname())
+	}
+	for _, s := range secrets {
+		if s != "" {
+			msg = strings.ReplaceAll(msg, s, "[redacted]")
+		}
+	}
+	return msg
 }
 
 func reportSnapshot(stdout io.Writer, asJSON bool, name, file string, events, suppressed int) {
