@@ -20,7 +20,7 @@ Check the setup with `claude mcp list`, or with `/mcp` inside Claude Code.
 
 ## Shared project file
 
-To share the setup with a team, copy [mcp.json](mcp.json) to `.mcp.json` in the project root. That file is meant to be committed. In it, write `${INBAI_CLIENT_ID}` and `${INBAI_CLIENT_SECRET}` in place of the real values, and set the two variables in the environment. Never commit a real secret. Claude Code asks each person to approve a project server before it uses it.
+To share the setup with a team, copy [mcp.json](mcp.json) to `.mcp.json` in the project root. That file is meant to be committed. Before you commit it, replace `THE_ID` with `${INBAI_CLIENT_ID}` and `THE_SECRET` with `${INBAI_CLIENT_SECRET}`, and set the two variables in each person's environment. Claude Code fills them in when it starts the server. Never commit a real secret. Claude Code asks each person to approve a project server before it uses it.
 
 Do not put the operator token or `INBAI_OPERATOR_TOKEN` in this config, and do not remove the client id and secret: without them `inbai mcp serve` falls back to the operator's credentials, and the agent acts as the operator.
 

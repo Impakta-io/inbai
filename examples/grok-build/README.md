@@ -10,6 +10,8 @@ Copy [mcp.json](mcp.json) to `.cursor/mcp.json` in the project, or merge the `in
 
 `inbai mcp serve` reads `apiUrl` from the config file written by `inbai init`. Replace `THE_ID` and `THE_SECRET` with the client id and secret from `inbai agent create` or `POST /v1/agents`, and grant that agent an inbox, as in [Agent credentials](../../docs/guides/agents.md). The process does not receive the Stalwart API key.
 
+Never commit a real secret. If the project's `.cursor/mcp.json` is in git, put the `inbai` entry in `~/.cursor/mcp.json` in your home folder instead.
+
 Do not put the operator token or `INBAI_OPERATOR_TOKEN` in this config, and do not remove the client id and secret: without them `inbai mcp serve` falls back to the operator's credentials, and the agent acts as the operator.
 
 ## Terminal tool
@@ -24,6 +26,8 @@ command = "inbai"
 args = ["mcp", "serve"]
 env = { INBAI_CLIENT_ID = "THE_ID", INBAI_CLIENT_SECRET = "THE_SECRET" }
 ```
+
+The same rule holds here: for a project that is in git, use `~/.grok/config.toml`, not the project file.
 
 For a server on a public address, connect by URL with an [agent key](../../docs/agents/overview.md#agent-key):
 
