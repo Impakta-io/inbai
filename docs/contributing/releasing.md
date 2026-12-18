@@ -25,7 +25,6 @@ Do these steps in order. Use the same commit for every step.
 3. Sync the docs to the website. In a checkout of the [website repository](https://github.com/keystonelabs-hub/inbai-website), run these from the `handbook` folder:
 
    ```sh
-   cd handbook
    node sync.mjs <path to inbai at that commit>
    npm ci
    SITE_URL=https://inbai.org npm run build
