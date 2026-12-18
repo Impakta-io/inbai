@@ -19,7 +19,7 @@ Expected: one line that starts with `Docker Compose version`. If the command fai
 With Homebrew:
 
 ```sh
-brew install impakta-io/tap/inbai
+brew install keystonelabs-hub/tap/inbai
 ```
 
 Other ways to install are in [Install](install.md). Check that both programs run:

@@ -7,7 +7,7 @@
 
 set -eu
 
-REPO="Impakta-io/inbai"
+REPO="keystonelabs-hub/inbai"
 DEFAULT_BASE_URL="https://github.com/${REPO}/releases/download"
 DEFAULT_API_URL="https://api.github.com/repos/${REPO}/releases?per_page=1"
 API_URL="${INBAI_API_URL:-$DEFAULT_API_URL}"

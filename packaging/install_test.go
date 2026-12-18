@@ -58,7 +58,7 @@ func TestInstallDryRun(t *testing.T) {
 			args: []string{"--version", "1.2.3", "--prefix", "/tmp/inbai-dry-run-bin"},
 			want: []string{
 				"platform: linux/amd64",
-				"would download https://github.com/Impakta-io/inbai/releases/download/v1.2.3/inbai_1.2.3_linux_amd64.tar.gz",
+				"would download https://github.com/keystonelabs-hub/inbai/releases/download/v1.2.3/inbai_1.2.3_linux_amd64.tar.gz",
 				"releases/download/v1.2.3/checksums.txt",
 				"would verify the SHA-256",
 				"into /tmp/inbai-dry-run-bin",
