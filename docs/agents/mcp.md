@@ -8,8 +8,8 @@ inbAI serves its mail tools over MCP in two ways: Streamable HTTP at `/mcp` on `
 
 | Transport | When to use it | How it authenticates |
 | --- | --- | --- |
-| Streamable HTTP at `/mcp` | Your client connects to a URL: a framework that calls `POST /mcp`, or a hosted client such as Claude or ChatGPT. | A bearer access token or an [agent key](overview.md#agent-key) in `Authorization: Bearer`, or URL sign-in for a hosted client. |
-| stdio with `inbai mcp serve` | Your client starts a local command, as Cursor and Claude Desktop do. | A credential from the environment or a stored one, in a fixed order. See [Connect over stdio](#connect-over-stdio). |
+| Streamable HTTP at `/mcp` | Your client connects to a URL: a framework that calls `POST /mcp`, or a hosted client such as Claude, ChatGPT or Grok Bot. | A bearer access token or an [agent key](overview.md#agent-key) in `Authorization: Bearer`, or URL sign-in for a hosted client. |
+| stdio with `inbai mcp serve` | Your client starts a local command, as Grok Build, Claude Code and Claude Desktop do. | A credential from the environment or a stored one, in a fixed order. See [Connect over stdio](#connect-over-stdio). |
 
 A key suits a client that is configured with one fixed header, because it does not expire.
 
@@ -268,7 +268,7 @@ The `initialize` result also carries `instructions`, a short form of [the rules]
 
 ## Next steps
 
-- [Examples](../../examples/README.md): config files for Cursor and Claude Desktop, and a Python client.
+- [Examples](../../examples/README.md): config files for Grok Build, Claude Desktop and Claude Code, setup steps for Grok Bot and OpenBot, and a Python client.
 - [REST](rest.md): the same operations over HTTP.
 - [Events](events.md): the event feed behind `wait_for_message`.
 - [Untrusted mail](untrusted-mail.md): how to treat message bodies and instructions in mail.

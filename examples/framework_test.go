@@ -19,7 +19,7 @@ import (
 )
 
 func TestFrameworkConfigsCallInbai(t *testing.T) {
-	for _, name := range []string{"cursor/mcp.json", "claude/mcp.json"} {
+	for _, name := range []string{"grok-build/mcp.json", "claude/mcp.json", "claude-code/mcp.json"} {
 		var file mcpFile
 		readJSON(t, name, &file)
 		server := file.MCPServers["inbai"]
