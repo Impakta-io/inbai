@@ -36,7 +36,14 @@ Do these steps in order. Use the same commit for every step.
 
 ## Tag and publish
 
-A release is a tag, `vMAJOR.MINOR.PATCH`, plus an entry in [CHANGELOG.md](../../CHANGELOG.md). Pushing a `v*` tag runs `.github/workflows/release.yml`, which runs `go test ./...` and the reference and docs checks, then builds `inbai` and `inbaid` for macOS (`arm64` and `amd64`), Linux (`amd64` and `arm64`), and Windows (`amd64`) with `-ldflags "-X github.com/keystonelabs-hub/inbai/internal/version.Version=<version>"`, publishes the archives, `checksums.txt`, and rendered `inbai.rb` formula on a GitHub Release, and marks tags containing `-` as prereleases. A maintainer creates the tag.
+A release is a tag, `vMAJOR.MINOR.PATCH`, plus an entry in [CHANGELOG.md](../../CHANGELOG.md). Pushing a `v*` tag runs `.github/workflows/release.yml`. The workflow:
+
+1. Runs `go test ./...` and the reference and docs checks.
+2. Builds `inbai` and `inbaid` for macOS (`arm64` and `amd64`), Linux (`amd64` and `arm64`), and Windows (`amd64`) with `-ldflags "-X github.com/keystonelabs-hub/inbai/internal/version.Version=<version>"`.
+3. Publishes the archives, `checksums.txt`, and rendered `inbai.rb` formula on a GitHub Release.
+4. Marks tags containing `-` as prereleases.
+
+A maintainer creates the tag.
 
 ## Homebrew tap
 
