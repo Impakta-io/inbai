@@ -8,7 +8,14 @@ Versions follow semantic versioning. What stays stable during beta is in [What b
 
 Changes since `v0.1.0-alpha.8`. Read the **Upgrade** line under Changed before upgrading.
 
+### Added
+
+- The `inbaid` request log has a `client` field with the caller's IP address: the peer address, or the right-most `X-Forwarded-For` entry when the peer is loopback, such as Caddy. The log now holds personal data. See [Request logs](docs/guides/troubleshooting.md#request-logs).
+- Failed credentials are limited per client address. A bearer that `/v1` or `/mcp` refuses with `401`, and a wrong code on `POST /v1/register` or the sign-in page, count as failures. An address with 10 failures in one minute gets `429` with `Retry-After: 60` on those routes until the minute has passed. Registration stays open for every other address. Loopback and private addresses are never limited, and an IPv6 address counts with its `/64`. The notes in [ADR 0012](docs/adr/0012-connect-code-registration.md) and [ADR 0014](docs/adr/0014-authorization-code-sign-in.md) say what is limited and what is not.
+
 ### Changed
+
+- **Upgrade:** with `--public`, Caddy writes an access log line for each request to the container log, and Docker keeps at most five files of 10 MB each for the `caddy` container. Caddy writes `Authorization` and `Cookie` as `REDACTED`. The log holds IP addresses. Run `inbai init --public` again on an existing public install to get the access log and the cap. See [Run inbAI on a public host](docs/guides/public-host.md#4-set-up-the-server).
 
 - The release doc now says what beta promises: what stays stable, what can change in any release, what is experimental, and which version gets security fixes.
 - Docs and examples say Grok Build where they said Cursor. The product was renamed. The config folder `.cursor` and the paging and event cursors keep their names.

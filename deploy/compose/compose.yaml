@@ -85,6 +85,13 @@ services:
     # source, so the copy is kept in memory and not in the container layer.
     tmpfs:
       - /config
+    # The access log goes to the container log. Docker keeps at most five
+    # files of 10 MB each.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
 
 volumes:
   postgres:

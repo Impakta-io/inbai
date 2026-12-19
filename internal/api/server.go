@@ -37,6 +37,8 @@ type Server struct {
 	IngestSecret  string
 	RetentionDays int
 	Log           io.Writer
+	// failures counts failed credentials per client address. Handler sets it when it is nil.
+	failures *failureCounter
 }
 
 type callerKey struct{}
@@ -46,6 +48,9 @@ type callerKey struct{}
 func (s *Server) Handler() http.Handler {
 	if s.Service != nil && s.Domain != "" {
 		s.Service.SetPrimaryDomain(s.Domain)
+	}
+	if s.failures == nil {
+		s.failures = newFailureCounter(time.Now, failureTableSize)
 	}
 	public := http.NewServeMux()
 	public.HandleFunc("POST /oauth/token", s.oauthToken)
@@ -120,6 +125,12 @@ func (s *Server) Handler() http.Handler {
 				"Send no Origin, the origin of the public URL, or a loopback origin")
 			return
 		}
+		// An address that sent too many failed credentials is refused before its credential
+		// is checked, so a request from it learns nothing until the window has passed.
+		if s.failures.blocked(clientAddress(r)) {
+			writeTooManyFailures(w)
+			return
+		}
 		caller, ok := s.authenticate(w, r)
 		if !ok {
 			return
@@ -153,7 +164,7 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (service.C
 		return service.Caller{Operator: true}, true
 	}
 	if s.Directory == nil {
-		s.writeUnauthorized(w, r)
+		s.rejectCredential(w, r)
 		return service.Caller{}, false
 	}
 	// A value with the key prefix is checked as a key only. It never falls through to a
@@ -165,7 +176,7 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (service.C
 			return service.Caller{}, false
 		}
 		if err != nil {
-			s.writeUnauthorized(w, r)
+			s.rejectCredential(w, r)
 			return service.Caller{}, false
 		}
 		return service.Caller{Agent: agent, Key: keyID}, true
@@ -184,13 +195,20 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (service.C
 		return service.Caller{}, false
 	}
 	if err != nil {
-		s.writeUnauthorized(w, r)
+		s.rejectCredential(w, r)
 		return service.Caller{}, false
 	}
 	if operator {
 		return service.Caller{Operator: true}, true
 	}
 	return service.Caller{Agent: subject}, true
+}
+
+// rejectCredential answers 401 to a bearer that was sent and refused, and counts it as a
+// failure of the client address. A request with no bearer is not counted.
+func (s *Server) rejectCredential(w http.ResponseWriter, r *http.Request) {
+	s.failures.fail(clientAddress(r))
+	s.writeUnauthorized(w, r)
 }
 
 // writeUnauthorized answers 401. On /mcp the WWW-Authenticate header points at the protected

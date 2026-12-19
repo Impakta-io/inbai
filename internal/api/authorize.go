@@ -294,8 +294,16 @@ func (s *Server) authorizePage(w http.ResponseWriter, r *http.Request) {
 }
 
 // authorizeSubmit is POST /oauth/authorize: the page's form. It checks the request again,
-// then the form token, then the code. A wrong code shows the page again.
+// then the form token, then the code. A wrong code shows the page again and counts as a
+// failure of the client address. An address with too many failures gets an error page
+// before the form is read.
 func (s *Server) authorizeSubmit(w http.ResponseWriter, r *http.Request) {
+	client := clientAddress(r)
+	if s.failures.blocked(client) {
+		w.Header().Set("Retry-After", retryAfter)
+		s.signInError(w, http.StatusTooManyRequests, "Too many failed attempts came from your address. Wait a minute, then start again from the app you are connecting.")
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, authorizeBodyLimit)
 	if err := r.ParseForm(); err != nil {
 		s.signInError(w, http.StatusBadRequest, "The form could not be read. Start again from the app you are connecting.")
@@ -322,6 +330,7 @@ func (s *Server) authorizeSubmit(w http.ResponseWriter, r *http.Request) {
 	})
 	switch {
 	case errors.Is(err, service.ErrUnauthorized):
+		s.failures.fail(client)
 		s.signInForm(w, http.StatusBadRequest, checked, "That code is not right, or this server is not taking new connections. Check the code and try again.")
 		return
 	case errors.Is(err, service.ErrForbidden):

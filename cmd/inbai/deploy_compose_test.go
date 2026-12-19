@@ -127,3 +127,31 @@ func TestDeployCaddyfileMatchesInit(t *testing.T) {
 		t.Error("the Caddyfile does not proxy to the inbaid container")
 	}
 }
+
+// Both Caddyfiles write an access log for the API host. caddyShape keeps the log line, so
+// TestDeployCaddyfileMatchesInit also compares it.
+func TestCaddyfilesWriteAnAccessLog(t *testing.T) {
+	site := regexp.MustCompile(`(?s)\n(api\.example\.com|\{\$API_HOST\}) \{\n.*\n\}\n`)
+	for name, text := range map[string]string{
+		"caddyfile()":              caddyfile("api.example.com"),
+		"deploy/compose/Caddyfile": readDeployCompose(t, "Caddyfile"),
+	} {
+		block := site.FindString(text)
+		if !strings.Contains(block, "\n\tlog\n") {
+			t.Errorf("%s has no log line in its site block:\n%s", name, text)
+		}
+	}
+}
+
+// The access log goes to the caddy container's log, so both Compose files cap that log.
+func TestComposeCapsTheCaddyLog(t *testing.T) {
+	want := "    logging:\n      driver: json-file\n      options:\n        max-size: 10m\n        max-file: \"5\"\n"
+	for name, svc := range map[string]string{
+		"cmd/inbai/stack/compose.yaml": deployService(t, string(stackCompose), "caddy"),
+		"deploy/compose/compose.yaml":  deployService(t, readDeployCompose(t, "compose.yaml"), "caddy"),
+	} {
+		if !strings.Contains(svc, want) {
+			t.Errorf("%s: the caddy service does not cap its log:\n%s", name, svc)
+		}
+	}
+}

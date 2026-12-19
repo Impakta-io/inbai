@@ -562,6 +562,9 @@ func caddyfileFor(apiHost, upstream string) string {
 }
 
 ` + apiHost + ` {
+	# Access log: one JSON line per request on standard error, read with
+	# docker compose logs caddy. Caddy writes Authorization and Cookie as REDACTED.
+	log
 	@remote {
 		path /mcp /v1/* /oauth/* /.well-known/* /healthz
 		not path /v1/hooks /v1/hooks/*

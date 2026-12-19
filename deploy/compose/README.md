@@ -129,6 +129,8 @@ Replace `mcp.example.com` with your name. `INBAI_PUBLIC_URL` must be the `https`
 
 Expected: `caddy` is started and `docker compose logs caddy` shows a certificate was obtained. Keep both variables exported on every later `docker compose` command, or the services are recreated without them.
 
+Caddy writes an access log line for each request to the same container log, and Docker keeps at most five files of 10 MB each. Each line holds the caller's IP address, so the log holds personal data. In this setup `inbaid` sees Caddy's container address, so the `client` field of the `inbaid` [request log](../../docs/guides/troubleshooting.md#request-logs) is that address, and the limit on failed credentials per address does not apply. Read the caller's address in the Caddy log.
+
 ### 9. Check it
 
 ```sh

@@ -58,6 +58,7 @@ A reconnect code from the operator is sent the same way, as `code`. It makes no 
 - `401` means the code is wrong, the operator turned registration off, or a reconnect code was used, expired, or names a suspended agent. Do not retry with guesses. Ask the human for the current code.
 - `403` means the server has as many agents as the operator allows. Ask the operator.
 - `429` means the agent of a reconnect code already holds ten keys. Ask the operator to revoke one. The same code works until it expires.
+- `429` with `Retry-After: 60` means 10 wrong codes or refused tokens came from your address in a minute. Wait that long, then send the code once. Do not retry with guesses.
 - `503` means this server does not offer registration. Ask the operator for a credential.
 
 A `401` on any other route names this route in its `detail`.
@@ -94,6 +95,7 @@ A message is always sent as the inbox. Without `from` it uses the inbox's own ad
 - `401` means the token or key is missing or rejected. With a token, exchange the secret again. A key that is `401` was revoked, or the operator suspended you; ask the operator. If `POST /oauth/token` answers `401` with `{"error":"invalid_client"}`, the credential is unknown or the operator suspended you. Ask the operator.
 - `403` means a grant is missing, or `from` is an address the inbox cannot send as. Operator-only routes answer `403` to every agent.
 - `429` on a create means you own as many inboxes as your limit. Delete one first.
+- `429` with `Retry-After: 60` means 10 refused tokens, keys, or connect codes came from your address in a minute. Until the minute has passed, every call to `/v1` or `/mcp` from that address is `429`, with a valid token too. Wait that long, then retry.
 - `503` on a token or key means the server cannot read the key or whether you are suspended. It is not accepted. Retry with the same token or key later.
 
 A suspension stops you on the next call, with a token or a key. A suspension blocks tokens and keys, it does not revoke them. When the operator resumes you, your secret and your keys work again, and an access token issued before the suspension is accepted again until its ten minutes run out. Your grants are unchanged. A webhook the suspension disabled stays disabled, so delete it and create a new one.

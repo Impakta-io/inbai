@@ -325,3 +325,39 @@ func TestRegisteredAgentsAreIsolated(t *testing.T) {
 	expectStatus(t, agentGet(t, srv.URL, bob.Key, "/v1/inboxes/box-ada-box/messages"), http.StatusOK, "shared read")
 	expectStatus(t, agentJSON(t, srv.URL, bob.Key, http.MethodDelete, "/v1/inboxes/box-ada-box", ""), http.StatusForbidden, "shared delete")
 }
+
+// postRegisterFrom posts to /v1/register as the proxy on this host does for a client at from.
+func postRegisterFrom(t *testing.T, base, from, body string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPost, base+"/v1/register", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Forwarded-For", from)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+// Wrong connect codes count per client address. The limited address is refused even with the
+// right code; another address registers.
+func TestWrongConnectCodesAreLimited(t *testing.T) {
+	srv := registerServer(t, openRegisterDB(t), nil)
+	code := rotateCode(t, srv.URL)
+	for range failureLimit {
+		expectStatus(t, postRegisterFrom(t, srv.URL, "203.0.113.70", `{"code":"`+otherCodeOf(code)+`"}`), http.StatusUnauthorized, "wrong code")
+	}
+	res := postRegisterFrom(t, srv.URL, "203.0.113.70", `{"code":"`+code+`"}`)
+	if body := readBody(t, res); res.StatusCode != http.StatusTooManyRequests || res.Header.Get("Retry-After") != "60" {
+		t.Fatalf("limited address %d %s", res.StatusCode, body)
+	}
+	expectStatus(t, postRegisterFrom(t, srv.URL, "203.0.113.71", `{"code":"`+code+`"}`), http.StatusCreated, "other address")
+	// The operator's own calls on this host are never limited.
+	for range failureLimit {
+		expectStatus(t, postRegister(t, srv.URL, `{"code":"`+otherCodeOf(code)+`"}`), http.StatusUnauthorized, "wrong code from loopback")
+	}
+	registerAgent(t, srv.URL, `{"code":"`+code+`"}`)
+}

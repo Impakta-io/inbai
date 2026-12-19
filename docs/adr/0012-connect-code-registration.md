@@ -46,3 +46,7 @@ The operator sees generated ids, not names an agent picked. The label is the onl
 Nothing slows a caller that sends wrong codes except the size of the code. The safety of registration rests on the code staying secret and on rotating it when it leaks.
 
 `ProvisionAgent`, `Grant`, `Revoke`, suspension, and the limits stay with the operator.
+
+## Notes
+
+- 2026-12-19: wrong codes are now limited per client address. This is not a lockout. An address that sends 10 wrong codes in one minute, on `POST /v1/register` or the sign-in page, gets `429` for the rest of that minute. Registration stays open for every other address, and the code is never turned off. The same count covers bearers that `/v1` and `/mcp` refuse. Loopback and private addresses are never limited. A caller that sends wrong codes from one address is now slowed to 10 a minute, so the Consequences sentence about what slows such a caller no longer holds for one address.

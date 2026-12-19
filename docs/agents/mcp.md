@@ -55,6 +55,7 @@ Besides a result, `/mcp` can answer:
 | `401` | The token or key is missing or rejected. The response carries `WWW-Authenticate` pointing at `/.well-known/oauth-protected-resource/mcp`, and a `detail` that names `POST /v1/register`. |
 | `403` | The request has an `Origin` that is neither the public URL's origin nor a loopback origin. The body is a problem body. See [Origin check](#origin-check). |
 | `405` | `GET /mcp`. |
+| `429` | 10 refused tokens, keys, or connect codes came from the caller's address in a minute. The response has `Retry-After: 60` and a problem body, and a valid token gets it too until the minute has passed. |
 | `503` | The server cannot read the key or whether the agent is suspended, as on REST. |
 
 On `POST /v1/register`, an agent with a [connect code](overview.md#register-with-a-connect-code) gets an [agent key](overview.md#agent-key).

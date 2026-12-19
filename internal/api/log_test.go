@@ -89,3 +89,34 @@ func TestRequestLogRecordsARejectedCall(t *testing.T) {
 		t.Fatalf("line %+v", line)
 	}
 }
+
+func TestRequestLogHasTheClientAddress(t *testing.T) {
+	for _, tc := range []struct {
+		what, remote, forwarded, want string
+	}{
+		{"peer", "198.51.100.4:1234", "", "198.51.100.4"},
+		{"loopback peer", "127.0.0.1:1234", "", "127.0.0.1"},
+		{"forwarded from loopback", "127.0.0.1:1234", "203.0.113.7", "203.0.113.7"},
+		{"forwarded from a remote peer", "198.51.100.4:1234", "203.0.113.7", "198.51.100.4"},
+		{"right-most entry", "127.0.0.1:1234", "1.2.3.4, 203.0.113.7", "203.0.113.7"},
+		{"garbage", "127.0.0.1:1234", "not-an-address", "127.0.0.1"},
+		{"garbage after an address", "[::1]:1234", "203.0.113.7, x", "::1"},
+	} {
+		var logs bytes.Buffer
+		req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+		req.RemoteAddr = tc.remote
+		if tc.forwarded != "" {
+			req.Header.Set("X-Forwarded-For", tc.forwarded)
+		}
+		(&Server{Log: &logs}).Handler().ServeHTTP(httptest.NewRecorder(), req)
+		var line struct {
+			Client string `json:"client"`
+		}
+		if err := json.Unmarshal(bytes.TrimSpace(logs.Bytes()), &line); err != nil {
+			t.Fatalf("%s: log %s", tc.what, logs.String())
+		}
+		if line.Client != tc.want {
+			t.Errorf("%s: client %q, want %q", tc.what, line.Client, tc.want)
+		}
+	}
+}

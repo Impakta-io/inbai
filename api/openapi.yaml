@@ -27,6 +27,12 @@ info:
     A request without a valid bearer is 401. The detail names POST /v1/register, where an agent with a
     connect code gets an agent key. Its WWW-Authenticate header names the protected resource metadata:
     /.well-known/oauth-protected-resource/mcp on /mcp, and /.well-known/oauth-protected-resource elsewhere.
+    Failed credentials are limited per client address. A bearer that is sent and refused with 401 on /v1 or
+    /mcp, and a wrong code on POST /v1/register or POST /oauth/authorize, count as failures. An address with
+    10 failures in one minute gets 429 with Retry-After 60 on those routes until the minute has passed, even
+    with a valid bearer. A request without a bearer is not counted. Loopback, private (RFC 1918 and IPv6 ULA),
+    link-local, and 100.64.0.0/10 addresses are never limited. An IPv6 address counts with its /64.
+    The client address is the peer address, or the right-most X-Forwarded-For entry when the peer is loopback.
 servers:
   - url: http://127.0.0.1:8787
 security:
@@ -349,9 +355,10 @@ paths:
 
         A wrong code, any connect code while registration is off, and a reconnect code that was used, has
         expired, or whose agent is suspended show the page again with a message and are counted as
-        POST /v1/register counts them. There is no lockout. A server at its agent limit shows the page with a
-        message. The audit log records agent.register, or agent.reconnect.use for a reconnect code, and
-        connection.create. The form is at most 16 KiB.
+        POST /v1/register counts them. Each also counts as a failure of the client address, and an address
+        with 10 failures in a minute gets a 429 page until the minute has passed. A server at its agent limit
+        shows the page with a message. The audit log records agent.register, or agent.reconnect.use for a
+        reconnect code, and connection.create. The form is at most 16 KiB.
       security: []
       requestBody:
         required: true
@@ -379,6 +386,10 @@ paths:
           description: The server has as many registered agents as its limit.
           content:
             text/html: {}
+        "429":
+          description: The client address has 10 failures in the last minute. The form is not read. Retry-After is 60.
+          content:
+            text/html: {}
         "503":
           description: Sign-in is not available, or the sign-in could not be stored.
           content:
@@ -394,8 +405,9 @@ paths:
         server's inbox limit at registration, and is recorded as agent.register in the audit log.
         The code is compared case-insensitively; dashes and spaces are ignored, O reads as 0, and I and L read as 1.
         A wrong code and a code sent while registration is off get the same 401. Each is counted,
-        and the audit log gets at most one connect-code.refused row a minute. There is no lockout.
-        The body is at most 4 KiB.
+        and the audit log gets at most one connect-code.refused row a minute. Each also counts as a failure
+        of the client address, and an address with 10 failures in a minute gets 429 until the minute has
+        passed. Registration stays open for every other address. The body is at most 4 KiB.
 
         A reconnect code from POST /v1/agents/{name}/reconnect, sent as code, registers no agent. The
         answer has the code's existing agent and a new agent key for it, labelled reconnect. label is
@@ -450,7 +462,7 @@ paths:
         "413":
           $ref: "#/components/responses/Problem"
         "429":
-          description: A reconnect code's agent holds 10 agent keys that are not revoked.
+          description: A reconnect code's agent holds 10 agent keys that are not revoked, or the client address has 10 failures in the last minute. Retry-After is 60 for the address limit.
           content:
             application/problem+json:
               schema:
@@ -475,6 +487,8 @@ paths:
                 $ref: "#/components/schemas/ConnectCode"
         "403":
           $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
         "503":
           $ref: "#/components/responses/Problem"
   /v1/connect-code/rotate:
@@ -495,6 +509,8 @@ paths:
                 $ref: "#/components/schemas/ConnectCode"
         "403":
           $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
         "503":
           $ref: "#/components/responses/Problem"
   /v1/connect-code/on:
@@ -510,6 +526,8 @@ paths:
                 $ref: "#/components/schemas/ConnectCode"
         "403":
           $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
         "503":
           $ref: "#/components/responses/Problem"
   /v1/connect-code/off:
@@ -524,6 +542,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ConnectCode"
         "403":
+          $ref: "#/components/responses/Problem"
+        "429":
           $ref: "#/components/responses/Problem"
         "503":
           $ref: "#/components/responses/Problem"
@@ -555,6 +575,8 @@ paths:
           $ref: "#/components/responses/Problem"
         "403":
           $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
         "503":
           $ref: "#/components/responses/Problem"
   /v1/agents:
@@ -578,6 +600,8 @@ paths:
         "400":
           $ref: "#/components/responses/Problem"
         "403":
+          $ref: "#/components/responses/Problem"
+        "429":
           $ref: "#/components/responses/Problem"
     get:
       operationId: listAgents
@@ -606,6 +630,8 @@ paths:
                     description: Cursor for the next page. Absent on the last page.
         "403":
           $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
         "501":
           $ref: "#/components/responses/Problem"
   /v1/grants:
@@ -633,6 +659,8 @@ paths:
           description: Created
         "403":
           $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
   /v1/agents/{name}/suspend:
     post:
       operationId: suspendAgent
@@ -649,6 +677,8 @@ paths:
         "403":
           $ref: "#/components/responses/Problem"
         "404":
+          $ref: "#/components/responses/Problem"
+        "429":
           $ref: "#/components/responses/Problem"
   /v1/agents/{name}/resume:
     post:
@@ -671,6 +701,8 @@ paths:
         "403":
           $ref: "#/components/responses/Problem"
         "404":
+          $ref: "#/components/responses/Problem"
+        "429":
           $ref: "#/components/responses/Problem"
   /v1/agents/{name}/reconnect:
     post:
@@ -714,6 +746,8 @@ paths:
         "404":
           $ref: "#/components/responses/Problem"
         "409":
+          $ref: "#/components/responses/Problem"
+        "429":
           $ref: "#/components/responses/Problem"
         "503":
           $ref: "#/components/responses/Problem"
@@ -776,6 +810,8 @@ paths:
                       $ref: "#/components/schemas/AgentKey"
         "403":
           $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
         "501":
           $ref: "#/components/responses/Problem"
   /v1/keys/{id}:
@@ -801,6 +837,8 @@ paths:
         "403":
           $ref: "#/components/responses/Problem"
         "404":
+          $ref: "#/components/responses/Problem"
+        "429":
           $ref: "#/components/responses/Problem"
         "501":
           $ref: "#/components/responses/Problem"
@@ -840,6 +878,8 @@ paths:
           $ref: "#/components/responses/Problem"
         "403":
           $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
         "501":
           $ref: "#/components/responses/Problem"
   /v1/connections/{id}:
@@ -862,6 +902,8 @@ paths:
         "403":
           $ref: "#/components/responses/Problem"
         "404":
+          $ref: "#/components/responses/Problem"
+        "429":
           $ref: "#/components/responses/Problem"
         "501":
           $ref: "#/components/responses/Problem"
@@ -891,6 +933,8 @@ paths:
           description: Revoked
         "403":
           $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
   /v1/audit:
     get:
       operationId: listAudit
@@ -907,6 +951,8 @@ paths:
           description: Actions in order
         "403":
           $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
   /v1/retention:
     get:
       operationId: getRetention
@@ -920,6 +966,8 @@ paths:
         "200":
           description: The stored period, or the server default when no row is stored.
         "403":
+          $ref: "#/components/responses/Problem"
+        "429":
           $ref: "#/components/responses/Problem"
     put:
       operationId: setRetention
@@ -942,6 +990,8 @@ paths:
           description: Stored
         "403":
           $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
   /v1/retention/run:
     post:
       operationId: runRetention
@@ -950,6 +1000,8 @@ paths:
         "200":
           description: Count of deleted messages
         "403":
+          $ref: "#/components/responses/Problem"
+        "429":
           $ref: "#/components/responses/Problem"
   /v1/domains:
     get:
@@ -974,6 +1026,8 @@ paths:
         "401":
           $ref: "#/components/responses/Problem"
         "403":
+          $ref: "#/components/responses/Problem"
+        "429":
           $ref: "#/components/responses/Problem"
         "503":
           $ref: "#/components/responses/Problem"
@@ -1016,6 +1070,8 @@ paths:
         "401":
           $ref: "#/components/responses/Problem"
         "403":
+          $ref: "#/components/responses/Problem"
+        "429":
           $ref: "#/components/responses/Problem"
         "503":
           $ref: "#/components/responses/Problem"
@@ -1074,7 +1130,7 @@ paths:
           description: The Idempotency-Key was used for a create of this local part with a different quotaBytes or domain. Nothing is created.
         "429":
           $ref: "#/components/responses/Problem"
-          description: The agent already owns as many inboxes as its limit.
+          description: The agent already owns as many inboxes as its limit, or the client address has 10 failures in the last minute.
         "502":
           $ref: "#/components/responses/Problem"
     get:
@@ -1109,6 +1165,8 @@ paths:
           $ref: "#/components/responses/Problem"
         "403":
           $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
   /v1/inboxes/{id}:
     parameters:
       - name: id
@@ -1130,6 +1188,8 @@ paths:
         "409":
           $ref: "#/components/responses/Problem"
           description: The id is the operator or service account inbai init created. It is not an inbox and is not deleted.
+        "429":
+          $ref: "#/components/responses/Problem"
         "502":
           $ref: "#/components/responses/Problem"
   /v1/inboxes/{id}/shares:
@@ -1172,6 +1232,8 @@ paths:
         "404":
           $ref: "#/components/responses/Problem"
           description: No credential names the agent.
+        "429":
+          $ref: "#/components/responses/Problem"
   /v1/inboxes/{id}/shares/{agent}/{permission}:
     parameters:
       - name: id
@@ -1203,6 +1265,8 @@ paths:
           $ref: "#/components/responses/Problem"
         "403":
           $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
   /v1/me:
     get:
       operationId: whoAmI
@@ -1215,6 +1279,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/Me"
         "401":
+          $ref: "#/components/responses/Problem"
+        "429":
           $ref: "#/components/responses/Problem"
   /v1/inboxes/{id}/allowlist:
     parameters:
@@ -1236,6 +1302,8 @@ paths:
         "401":
           $ref: "#/components/responses/Problem"
         "403":
+          $ref: "#/components/responses/Problem"
+        "429":
           $ref: "#/components/responses/Problem"
     put:
       operationId: setAllowlist
@@ -1259,6 +1327,8 @@ paths:
           $ref: "#/components/responses/Problem"
         "403":
           $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
   /v1/inboxes/{id}/quota:
     parameters:
       - name: id
@@ -1279,6 +1349,8 @@ paths:
         "401":
           $ref: "#/components/responses/Problem"
         "403":
+          $ref: "#/components/responses/Problem"
+        "429":
           $ref: "#/components/responses/Problem"
         "501":
           $ref: "#/components/responses/Problem"
@@ -1311,6 +1383,8 @@ paths:
         "401":
           $ref: "#/components/responses/Problem"
         "403":
+          $ref: "#/components/responses/Problem"
+        "429":
           $ref: "#/components/responses/Problem"
         "501":
           $ref: "#/components/responses/Problem"
@@ -1385,6 +1459,8 @@ paths:
         "422":
           $ref: "#/components/responses/Problem"
           description: The Idempotency-Key was used for a generate with a different prefix, count, or domain. Nothing was created.
+        "429":
+          $ref: "#/components/responses/Problem"
   /v1/jobs/{id}:
     get:
       operationId: getJob
@@ -1411,6 +1487,8 @@ paths:
         "404":
           $ref: "#/components/responses/Problem"
           description: The job does not exist, or the caller may not read it.
+        "429":
+          $ref: "#/components/responses/Problem"
   /v1/inboxes/{id}/messages:
     parameters:
       - name: id
@@ -1437,6 +1515,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/MessageList"
         "401":
+          $ref: "#/components/responses/Problem"
+        "429":
           $ref: "#/components/responses/Problem"
     post:
       operationId: sendMessage
@@ -1503,6 +1583,8 @@ paths:
           $ref: "#/components/responses/Problem"
         "404":
           $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
         "502":
           $ref: "#/components/responses/Problem"
     delete:
@@ -1512,6 +1594,8 @@ paths:
         "204":
           description: Deleted
         "401":
+          $ref: "#/components/responses/Problem"
+        "429":
           $ref: "#/components/responses/Problem"
         "502":
           $ref: "#/components/responses/Problem"
@@ -1549,6 +1633,8 @@ paths:
         "403":
           $ref: "#/components/responses/Problem"
         "404":
+          $ref: "#/components/responses/Problem"
+        "429":
           $ref: "#/components/responses/Problem"
   /v1/inboxes/{id}/messages/{messageId}/reply:
     parameters:
@@ -1677,6 +1763,8 @@ paths:
           $ref: "#/components/responses/Problem"
         "403":
           $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
         "503":
           $ref: "#/components/responses/Problem"
   /v1/suppressions:
@@ -1704,6 +1792,8 @@ paths:
                           type: string
         "403":
           $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
   /v1/webhooks:
     get:
       operationId: listWebhooks
@@ -1729,6 +1819,8 @@ paths:
                     items:
                       $ref: "#/components/schemas/Webhook"
         "400":
+          $ref: "#/components/responses/Problem"
+        "429":
           $ref: "#/components/responses/Problem"
         "503":
           $ref: "#/components/responses/Problem"
@@ -1784,6 +1876,8 @@ paths:
         "204":
           description: Deleted
         "404":
+          $ref: "#/components/responses/Problem"
+        "429":
           $ref: "#/components/responses/Problem"
         "503":
           $ref: "#/components/responses/Problem"
