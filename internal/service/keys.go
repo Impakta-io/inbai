@@ -11,7 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Impakta-io/inbai/internal/store"
+	"github.com/keystonelabs-hub/inbai/internal/store"
 )
 
 // MaxAgentKeys is how many keys that are not revoked one agent may hold.

@@ -10,8 +10,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Impakta-io/inbai/internal/mailbackend"
-	"github.com/Impakta-io/inbai/internal/store"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend"
+	"github.com/keystonelabs-hub/inbai/internal/store"
 )
 
 // DefaultInboxLimit is how many inboxes one agent may own unless the operator sets another limit.

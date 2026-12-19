@@ -11,7 +11,7 @@ Operators need a client on macOS, Linux, and Windows. The server is a long-runni
 
 ## Decision
 
-The module is `github.com/Impakta-io/inbai`. It builds two binaries: `inbai`, the CLI, and `inbaid`, the server. They share the packages under `internal`.
+The module is `github.com/keystonelabs-hub/inbai`. It builds two binaries: `inbai`, the CLI, and `inbaid`, the server. They share the packages under `internal`.
 
 ## Consequences
 

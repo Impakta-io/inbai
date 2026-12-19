@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/mailbackend"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend"
 )
 
 // SearchMessages returns messages whose text matches query.

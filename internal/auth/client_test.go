@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/store"
+	"github.com/keystonelabs-hub/inbai/internal/store"
 )
 
 // fakeClients is the client store in memory. full makes every save find a table that sign-ins

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/store"
+	"github.com/keystonelabs-hub/inbai/internal/store"
 )
 
 // fakeKeys records what the service asked of the key store.

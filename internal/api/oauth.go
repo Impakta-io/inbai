@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/auth"
-	"github.com/Impakta-io/inbai/internal/store"
+	"github.com/keystonelabs-hub/inbai/internal/auth"
+	"github.com/keystonelabs-hub/inbai/internal/store"
 )
 
 // clientBodyLimit bounds the POST /oauth/register body. The route needs no credential.

@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/mailbackend/stalwart"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend/stalwart"
 )
 
 const fakeMailZone = "$ORIGIN example.com.\nexample.com. 3600 IN MX 10 mail.example.com.\n"

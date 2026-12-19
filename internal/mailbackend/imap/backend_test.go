@@ -18,7 +18,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Impakta-io/inbai/internal/mailbackend"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend"
 )
 
 var (

@@ -7,7 +7,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Impakta-io/inbai/internal/config"
+	"github.com/keystonelabs-hub/inbai/internal/config"
 )
 
 func TestResolveSigningKeyPrintsOnlyAGeneratedKey(t *testing.T) {

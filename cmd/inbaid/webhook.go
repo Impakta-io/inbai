@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Impakta-io/inbai/internal/events"
+	"github.com/keystonelabs-hub/inbai/internal/events"
 )
 
 // applyWebhookPolicy reads INBAI_WEBHOOK_ALLOW_PRIVATE and INBAI_WEBHOOK_WORKERS.

@@ -12,7 +12,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/Impakta-io/inbai/internal/mailbackend"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend"
 )
 
 // ListInboxes returns one page of accounts. The next cursor is the last id when another page remains.

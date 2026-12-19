@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/store"
+	"github.com/keystonelabs-hub/inbai/internal/store"
 )
 
 // KeyPrefix starts every agent key, so a secret scanner can find one and a server can tell

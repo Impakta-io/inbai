@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/mailbackend"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend"
 )
 
 func TestSendIsOnlyAsTheInbox(t *testing.T) {

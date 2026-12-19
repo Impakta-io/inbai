@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/store"
+	"github.com/keystonelabs-hub/inbai/internal/store"
 )
 
 // fakeGrants is fakeStore with the sign-in grant state, carrying out decide as PostgreSQL does.

@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/doctor"
+	"github.com/keystonelabs-hub/inbai/internal/doctor"
 )
 
 // useFakeClock replaces the clock and the pause of doctor --wait. A pause moves the clock

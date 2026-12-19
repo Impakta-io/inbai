@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Impakta-io/inbai/internal/config"
+	"github.com/keystonelabs-hub/inbai/internal/config"
 )
 
 // publicRerunRefusal is init's answer to a run without --public on a host that

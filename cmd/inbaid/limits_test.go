@@ -8,8 +8,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Impakta-io/inbai/internal/mailbackend"
-	"github.com/Impakta-io/inbai/internal/service"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend"
+	"github.com/keystonelabs-hub/inbai/internal/service"
 )
 
 func TestApplySendLimitsFromEnv(t *testing.T) {

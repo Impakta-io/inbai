@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Impakta-io/inbai/internal/mailbackend"
-	"github.com/Impakta-io/inbai/internal/store"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend"
+	"github.com/keystonelabs-hub/inbai/internal/store"
 )
 
 // errConnectionsNeedDatabase maps to ErrUnsupported, which transports answer with 501.

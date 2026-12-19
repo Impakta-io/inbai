@@ -14,7 +14,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/load"
+	"github.com/keystonelabs-hub/inbai/internal/load"
 )
 
 func main() {

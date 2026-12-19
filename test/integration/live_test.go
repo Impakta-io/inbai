@@ -20,8 +20,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/config"
-	"github.com/Impakta-io/inbai/internal/mailbackend/stalwart"
+	"github.com/keystonelabs-hub/inbai/internal/config"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend/stalwart"
 )
 
 func TestOneInboxOnStalwart(t *testing.T) {

@@ -7,8 +7,8 @@ import (
 	"io"
 	"os"
 
-	"github.com/Impakta-io/inbai/cmd/internal/cli"
-	"github.com/Impakta-io/inbai/internal/version"
+	"github.com/keystonelabs-hub/inbai/cmd/internal/cli"
+	"github.com/keystonelabs-hub/inbai/internal/version"
 )
 
 // program is the inbai command table. Dispatch, help, and

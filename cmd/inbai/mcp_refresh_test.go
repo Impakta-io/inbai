@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/config"
+	"github.com/keystonelabs-hub/inbai/internal/config"
 )
 
 // refreshServer issues numbered tokens with a 60 second lifetime and accepts

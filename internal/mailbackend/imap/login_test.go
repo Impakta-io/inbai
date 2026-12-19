@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Impakta-io/inbai/internal/mailbackend"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend"
 )
 
 // loginServer greets, then answers each command with reply. A reply of ""

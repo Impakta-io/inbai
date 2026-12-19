@@ -32,7 +32,7 @@ jobs:
           set -euo pipefail
           VERSION="${TAG#v}"
           mkdir -p dist
-          LDFLAGS="-s -w -X github.com/Impakta-io/inbai/internal/version.Version=${VERSION}"
+          LDFLAGS="-s -w -X github.com/keystonelabs-hub/inbai/internal/version.Version=${VERSION}"
 
           for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64; do
             GOOS="${target%/*}"

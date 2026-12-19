@@ -11,8 +11,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/mailbackend"
-	"github.com/Impakta-io/inbai/internal/store"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend"
+	"github.com/keystonelabs-hub/inbai/internal/store"
 )
 
 // ErrInProgress is returned when another request with the same Idempotency-Key has not finished.

@@ -16,9 +16,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/Impakta-io/inbai/internal/mailbackend"
-	"github.com/Impakta-io/inbai/internal/mailbackend/stalwart"
-	"github.com/Impakta-io/inbai/internal/store"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend/stalwart"
+	"github.com/keystonelabs-hub/inbai/internal/store"
 )
 
 // placedMail is a backend that names where it creates inboxes, as stalwart.Mail does.

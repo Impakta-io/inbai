@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/mailbackend"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend"
 )
 
 // InboxInput names the account to create inside an existing domain.

@@ -11,9 +11,9 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/Impakta-io/inbai/internal/auth"
-	"github.com/Impakta-io/inbai/internal/service"
-	"github.com/Impakta-io/inbai/internal/store"
+	"github.com/keystonelabs-hub/inbai/internal/auth"
+	"github.com/keystonelabs-hub/inbai/internal/service"
+	"github.com/keystonelabs-hub/inbai/internal/store"
 )
 
 // authorizeBodyLimit bounds the POST /oauth/authorize form: the request parameters, a form

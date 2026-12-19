@@ -11,7 +11,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/mailbackend/stalwart"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend/stalwart"
 )
 
 const (
