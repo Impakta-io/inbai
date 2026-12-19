@@ -60,9 +60,7 @@ func loginCmd(args []string, stdout, stderr io.Writer, getenv func(string) strin
 	if base == "" {
 		base = cfg.APIURL
 	}
-	if base == "" {
-		base = config.DefaultAPIURL
-	}
+	base = apiBaseURL(base, stderr)
 	base, ok := checkAPIURL(base)
 	if !ok {
 		writef(stderr, "login: --url must be an http or https URL\n")

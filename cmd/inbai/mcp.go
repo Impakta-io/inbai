@@ -44,10 +44,7 @@ func mcpCmd(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv fun
 		writef(stderr, "read config: %s\n", err)
 		return 1
 	}
-	base := cfg.APIURL
-	if base == "" {
-		base = config.DefaultAPIURL
-	}
+	base := apiBaseURL(cfg.APIURL, stderr)
 	token, src, err := mcpCredential(context.Background(), base, cfg, getenv)
 	if err != nil {
 		writef(stderr, "mcp: %s\n", err)

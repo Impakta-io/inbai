@@ -1,4 +1,4 @@
-Status: current — `inbai doctor` reports DNS, reverse DNS, port 25, TLS, and blocklists. `inbaid` writes one JSON line per request. Common relay, init, and startup errors are covered below.
+Status: current — `inbai doctor` reports DNS, reverse DNS, port 25, TLS, blocklists, and whether agent registration is on. `inbaid` writes one JSON line per request. Common relay, init, and startup errors are covered below.
 
 # Troubleshooting
 
@@ -20,6 +20,7 @@ Each line is `ok` or `fix`. The command exits 0 only when every line is `ok`. Af
 | `API address` | Shown when `config.json` has `publicUrl`. Publish an `A` record for the API host name with the server's public IPv4 address. Remote MCP clients need IPv4. |
 | `TLS` | With `publicUrl`, the API host name must present a certificate public clients trust. After `inbai init --public`, Caddy obtains one once the `A` record resolves and inbound TCP 80 and 443 reach the host; `docker compose -f <config-dir>/stack/compose.yaml logs caddy` shows why it has not. Without `publicUrl`, the check is on port 443 of the mail host, and the certificate Stalwart generates does not pass. A local trial keeps this line as a fix. |
 | `Blocklist` | The address is listed, or the list refused the query. Request removal before sending mail. |
+| `Registration` | Never a fix, and it does not change the exit code. It says whether anyone with the connect code can register an agent. Run `inbai connect-code off` once your agents are connected. `not checked` says why, for example no token, or no answer from `inbaid` at the API URL. |
 
 `doctor` checks Spamhaus ZEN and SpamCop. It does not send a message.
 

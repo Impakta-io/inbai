@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -171,5 +172,40 @@ func getJSON(t *testing.T, url string, out any) {
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestListenWarnings(t *testing.T) {
+	const reach = "warning: inbaid listens on %s, which other machines can reach. It serves plain http. Make sure only this machine or an HTTPS proxy can connect."
+	const issuer = "warning: no public URL is set, so sign-in names http://%s as its issuer. Set publicUrl in the config file or INBAI_PUBLIC_URL to the https URL clients use."
+	cases := []struct {
+		name, addr, public string
+		want               int
+	}{
+		{name: "ipv4 loopback", addr: "127.0.0.1:8787"},
+		{name: "localhost", addr: "localhost:8787"},
+		{name: "ipv6 loopback", addr: "[::1]:8787"},
+		{name: "other loopback", addr: "127.0.0.2:8787"},
+		{name: "loopback without public url stays silent", addr: "127.0.0.1:9000", public: ""},
+		{name: "all ipv4", addr: "0.0.0.0:8787", want: 2},
+		{name: "empty host", addr: ":8787", want: 2},
+		{name: "all ipv6", addr: "[::]:8787", want: 2},
+		{name: "lan address", addr: "192.168.1.5:8787", want: 2},
+		{name: "all ipv4 with public url", addr: "0.0.0.0:8787", public: "https://inbai.example.com", want: 1},
+		{name: "lan address with public url", addr: "192.168.1.5:8787", public: "https://inbai.example.com", want: 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := listenWarnings(tc.addr, tc.public)
+			if len(got) != tc.want {
+				t.Fatalf("got %q, want %d lines", got, tc.want)
+			}
+			if tc.want >= 1 && got[0] != fmt.Sprintf(reach, tc.addr) {
+				t.Fatalf("first line %q", got[0])
+			}
+			if tc.want == 2 && got[1] != fmt.Sprintf(issuer, tc.addr) {
+				t.Fatalf("second line %q", got[1])
+			}
+		})
 	}
 }

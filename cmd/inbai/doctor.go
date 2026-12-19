@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -43,7 +44,7 @@ var (
 	}
 )
 
-func doctorCmd(args []string, stdout, stderr io.Writer) int {
+func doctorCmd(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
@@ -91,8 +92,9 @@ func doctorCmd(args []string, stdout, stderr io.Writer) int {
 	if *tlsInsecure || loopback(cfg.StalwartURL) {
 		client.HTTP = insecureHTTP()
 	}
+	api := doctorAPI{base: apiBaseURL(cfg.APIURL, stderr), getenv: getenv}
 	round := func(ctx context.Context) ([]doctor.Line, error) {
-		return doctorRound(ctx, client, cfg, name)
+		return doctorRound(ctx, client, cfg, name, api)
 	}
 	if *wait > 0 {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -113,8 +115,19 @@ func doctorCmd(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// doctorAPI is where doctor asks inbaid about registration: the base URL and the
+// environment the token comes from.
+type doctorAPI struct {
+	base   string
+	getenv func(string) string
+}
+
+// doctorRegistrationTimeout bounds the call to inbaid, so a server that hangs does not
+// hold up the other checks.
+const doctorRegistrationTimeout = 10 * time.Second
+
 // doctorRound runs every check once. An error means the checks could not run at all.
-func doctorRound(ctx context.Context, client *stalwart.Client, cfg config.File, name string) ([]doctor.Line, error) {
+func doctorRound(ctx context.Context, client *stalwart.Client, cfg config.File, name string, api doctorAPI) ([]doctor.Line, error) {
 	zone, err := stalwart.ZoneFile(ctx, client, name)
 	if errors.Is(err, stalwart.ErrDomainNotConfigured) {
 		return []doctor.Line{{Text: fmt.Sprintf("Domain %s: domain is not configured in Stalwart; fix: run inbai domain add --domain %s", name, name)}}, nil
@@ -130,7 +143,46 @@ func doctorRound(ctx context.Context, client *stalwart.Client, cfg config.File, 
 	for i, record := range parsed {
 		records[i] = doctor.Record{Name: record.Name, Type: record.Type, Value: record.Value}
 	}
-	return doctor.Run(ctx, records, cfg.Hostname, cfg.PublicURL, doctorProbe), nil
+	lines := doctor.Run(ctx, records, cfg.Hostname, cfg.PublicURL, doctorProbe)
+	return append(lines, registrationLine(ctx, cfg, api)), nil
+}
+
+// registrationLine says whether agents can register with the connect code. It is always
+// ok: registration is on by default, so it informs and never changes the exit code. It
+// prints nothing to stderr when it cannot ask inbaid.
+func registrationLine(ctx context.Context, cfg config.File, api doctorAPI) doctor.Line {
+	notChecked := func(why string) doctor.Line {
+		return doctor.Line{OK: true, Text: "Registration: not checked (" + why + ")"}
+	}
+	ctx, cancel := context.WithTimeout(ctx, doctorRegistrationTimeout)
+	defer cancel()
+	token, code, _ := lookupAPIToken(api.base, cfg, api.getenv)
+	switch code {
+	case 0:
+	case 2:
+		return notChecked("no operator token or client credentials")
+	default:
+		return notChecked("no token from inbaid at " + api.base)
+	}
+	var state apiConnectCode
+	status, err := apiClient{base: api.base, token: token}.call(ctx, http.MethodGet, "/v1/connect-code", nil, &state)
+	switch {
+	case err == nil:
+	case status == http.StatusUnauthorized:
+		return notChecked("inbaid at " + api.base + " refused the token")
+	case status != 0:
+		return notChecked(fmt.Sprintf("inbaid at %s answered %d", api.base, status))
+	default:
+		return notChecked("inbaid does not answer at " + api.base)
+	}
+	if !state.Enabled {
+		return doctor.Line{OK: true, Text: "Registration: off"}
+	}
+	count := fmt.Sprintf("%d of %d registered", state.Agents, state.AgentLimit)
+	if state.AgentLimit == 0 {
+		count = fmt.Sprintf("%d registered, no limit", state.Agents)
+	}
+	return doctor.Line{OK: true, Text: "Registration: on. Anyone with the connect code can register an agent (" + count + "). Turn it off with: inbai connect-code off"}
 }
 
 // stalwartDownHint adds the next step when nothing answers at Stalwart's URL in

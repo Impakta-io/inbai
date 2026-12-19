@@ -12,6 +12,8 @@ Changes since `v0.1.0-alpha.8`. Read the **Upgrade** line under Changed before u
 
 - The `inbaid` request log has a `client` field with the caller's IP address: the peer address, or the right-most `X-Forwarded-For` entry when the peer is loopback, such as Caddy. The log now holds personal data. See [Request logs](docs/guides/troubleshooting.md#request-logs).
 - Failed credentials are limited per client address. A bearer that `/v1` or `/mcp` refuses with `401`, and a wrong code on `POST /v1/register` or the sign-in page, count as failures. An address with 10 failures in one minute gets `429` with `Retry-After: 60` on those routes until the minute has passed. Registration stays open for every other address. Loopback and private addresses are never limited, and an IPv6 address counts with its `/64`. The notes in [ADR 0012](docs/adr/0012-connect-code-registration.md) and [ADR 0014](docs/adr/0014-authorization-code-sign-in.md) say what is limited and what is not.
+- `inbai doctor` ends with a `Registration` line that says whether anyone with the connect code can register an agent, and how many have. It reads `GET /v1/connect-code` and never changes the exit code. A new section, [What public mode puts on the internet](docs/guides/public-host.md#what-public-mode-puts-on-the-internet), says which routes a public host serves and what guards them.
+- `inbai` warns on standard error when its API URL is `http` on a host that is not loopback, because the token travels unencrypted. `inbaid serve` warns on standard error when `--addr` is not a loopback address, and again when no public URL is set. Both are warnings only: standard output and exit codes do not change.
 
 ### Changed
 

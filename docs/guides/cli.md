@@ -255,6 +255,8 @@ On the host where `inbai init` ran, the CLI already has the token and no login i
 1. Put a TLS reverse proxy in front of `inbaid`.
 2. Run `inbai login --url https://inbai.example.com` on the other machine.
 
+With an `http` URL on another machine, `login` and later commands print a warning to standard error, because the token travels unencrypted. They still run. `localhost` and loopback addresses get no warning.
+
 That writes a config file with only `apiUrl` and the credential. So `init`, `domain add`, `domain relay`, and `doctor` stay on the server host.
 
 Message commands and `inbox delete` look an address up in the `inboxes` map of the local config. `inbox create` and `inbox generate` fill that map on the machine that ran them.
@@ -363,6 +365,7 @@ If Stalwart refuses the change, run `inbai init` again: a rerun adds any permiss
 - port 25
 - TLS on port 443
 - the Spamhaus ZEN and SpamCop blocklists
+- whether agents can register with the connect code, in a `Registration` line that never changes the exit code
 
 | Flag | What it does |
 | --- | --- |
