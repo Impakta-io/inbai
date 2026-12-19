@@ -212,7 +212,7 @@ On Linux with systemd, it:
    It stops with a message if the config file does not exist or `inbaid` is not found. It refuses a user name or path that has whitespace, `%`, `$`, a quote, or a backslash, because it does not escape them for systemd.
 2. Writes the packaged unit, unchanged, to `/etc/systemd/system/inbaid.service`. It also writes a drop-in, `/etc/systemd/system/inbaid.service.d/10-inbai.conf`, that always sets `User=` and `Environment=INBAI_CONFIG=`.
 
-   The drop-in adds `ExecStart=` in two cases, both described in [install](install.md#run-inbaid-as-a-service): `inbaid` is not at `/usr/local/bin/inbaid`, or `apiUrl` is an `http` loopback address with a port other than `127.0.0.1:8787`. In the second case `ExecStart=` carries `--addr` with that address.
+   The drop-in adds `ExecStart=` in two cases, both described in [install](install.md#run-inbaid-as-a-service): `inbaid` is not at `/usr/local/bin/inbaid`, or `apiUrl` is an `http` loopback address with a port, other than `http://127.0.0.1:8787`. In the second case `ExecStart=` carries `--addr` with that address.
 3. Runs `systemctl daemon-reload` and `systemctl enable --now inbaid`. When the service was already running, it also runs `systemctl restart inbaid`, so a changed drop-in takes effect.
 4. Waits up to 30 seconds for `GET <apiUrl>/healthz` to answer 200. On a timeout it prints `journalctl -u inbaid -e` and exits 1.
 
