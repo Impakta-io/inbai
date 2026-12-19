@@ -495,7 +495,7 @@ After `inbai agent resume ada`:
 
 Resuming an agent that is not suspended succeeds. `--json` prints the result. All five commands use the operator token.
 
-`inbai agent create` refuses the names `operator` and those that start with `agent-`, which registration uses.
+`inbai agent create` refuses the names `operator` and `anonymous`, and those that start with `agent-`, which registration uses.
 
 ### Agent keys
 
