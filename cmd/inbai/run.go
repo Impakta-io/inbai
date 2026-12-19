@@ -66,21 +66,21 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 	}
 	url := fs.String("url", "http://127.0.0.1:8080", "Stalwart recovery API, reachable on the host (skips local Docker setup)")
 	domain := fs.String("domain", "", "DNS domain to create")
-	hostname := fs.String("hostname", "", "mail hostname (default mail.<domain>)")
+	hostname := fs.String("hostname", "", "mail hostname (default: keep the stored one, else mail.<domain>)")
 	apiURLFlag := fs.String("api-url", "", "inbaid API URL to store for later commands (default: keep the stored one, else http://127.0.0.1:8787)")
 	stalwartURL := fs.String("stalwart-url", "", "Stalwart URL to store for later commands")
 	configPath := fs.String("config", "", "config file to write (default inbai/config.json in the user config directory)")
 	stackDir := fs.String("stack-dir", "", "directory for local Docker Compose files (default <config-dir>/stack)")
 	public := fs.Bool("public", false, "in Docker mode, publish SMTP (25) on all interfaces and serve the API with Caddy on 80 and 443 (Linux host)")
-	apiHostFlag := fs.String("api-host", "", "host name Caddy serves the API on with --public (default api.<domain>)")
+	apiHostFlag := fs.String("api-host", "", "host name Caddy serves the API on with --public (default: keep the one init --public stored, else api.<domain>)")
 	noService := fs.Bool("no-service", false, "with --public, do not install inbaid as a systemd service")
 	local := fs.Bool("local", false, "in Docker mode, switch a public install back to a local trial: SMTP on loopback, Caddy removed, the publicUrl --public wrote cleared")
-	pgPort := fs.Int("pg-port", 5433, "local PostgreSQL port in Docker mode")
-	httpsPort := fs.Int("https-port", 0, "Stalwart HTTPS port on 127.0.0.1 in Docker mode (default 8443)")
-	smtpPort := fs.Int("smtp-port", 0, "Stalwart SMTP port in Docker mode (default 2525, or 25 with --public)")
+	pgPort := fs.Int("pg-port", 0, "local PostgreSQL port in Docker mode (default: keep the stored one, else 5433)")
+	httpsPort := fs.Int("https-port", 0, "Stalwart HTTPS port on 127.0.0.1 in Docker mode (default: keep the stored one, else 8443)")
+	smtpPort := fs.Int("smtp-port", 0, "Stalwart SMTP port in Docker mode (default: keep the stored one while the mode stays the same, else 2525, or 25 with --public)")
 	// --submission-port is kept so existing scripts still parse. It does nothing.
 	fs.Int("submission-port", 0, "deprecated and ignored: inbAI does not publish SMTP submission")
-	recoveryPort := fs.Int("recovery-port", 8080, "Stalwart recovery port in Docker mode")
+	recoveryPort := fs.Int("recovery-port", 0, "Stalwart recovery port in Docker mode (default: keep the stored one, else 8080)")
 	skipPreflight := fs.Bool("skip-preflight", false, "with --public, do not check ports 25, 80 and 443, outbound port 25 and reverse DNS first")
 	noDocker := fs.Bool("no-docker", false, "connect to an already-running Stalwart instead of starting Docker Compose")
 	asJSON := fs.Bool("json", false, "print JSON")
@@ -118,7 +118,8 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 		return 2
 	}
 	// An empty mail host stays empty: Bootstrap and the Docker stack default it to mail.<domain>.
-	mailHostname := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(*hostname), "."))
+	// A rerun without --hostname takes the stored one once the config is read.
+	mailHostname := normalHostName(*hostname)
 	if visited["hostname"] && !validHostName(mailHostname) {
 		writef(stderr, "init: --hostname must be a DNS host name such as mail.example.com, got %q\n", *hostname)
 		return 2
@@ -145,20 +146,16 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 	if useExternal {
 		writef(progressWriter(stderr, *asJSON), "init: external mode, because %s\n", externalReason(*noDocker, visited["url"]))
 	}
-	// apiHost is set only when this run serves the API publicly with Caddy.
-	apiHost := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(*apiHostFlag), "."))
+	// apiHost is set only when this run serves the API publicly with Caddy. Without
+	// --api-host it is set after the config is read, because a rerun keeps the stored one.
+	apiHost := normalHostName(*apiHostFlag)
 	if visited["api-host"] && (!*public || useExternal) {
 		writef(stderr, "init: --api-host needs --public in Docker mode\n")
 		return 2
 	}
-	if *public && !useExternal {
-		if apiHost == "" {
-			apiHost = "api." + strings.ToLower(strings.TrimSuffix(*domain, "."))
-		}
-		if !validHostName(apiHost) {
-			writef(stderr, "init: --api-host must be a DNS host name such as api.example.com, got %q\n", apiHost)
-			return 2
-		}
+	if apiHost != "" && !validHostName(apiHost) {
+		writef(stderr, "init: --api-host must be a DNS host name such as api.example.com, got %q\n", apiHost)
+		return 2
 	}
 	if msg := localFlagProblem(*local, *public, useExternal); msg != "" {
 		writef(stderr, "init: %s\n", msg)
@@ -195,10 +192,39 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 		writef(stderr, "config already records domain %s\n", existing.Domain)
 		return 1
 	}
-	toLocal, ok := planLocalSwitch(existing.File, initStackDir(*stackDir, existing.File, path), !useExternal, *public, *local)
+	stackPath := initStackDir(*stackDir, existing.File, path)
+	toLocal, ok := planLocalSwitch(existing.File, stackPath, !useExternal, *public, *local)
 	if !ok {
 		writef(stderr, "%s", publicRerunRefusal)
 		return 2
+	}
+	// A rerun keeps what the first run stored. A flag that is given wins, and init
+	// says when it changes a stored value. A first run has nothing stored. This comes
+	// before the public preflight, which checks the mail host name and the SMTP port.
+	if stored := storedMailHost(existing.File); stored != "" {
+		if mailHostname == "" {
+			mailHostname = stored
+		} else if mailHostname != stored {
+			noticeChange(stderr, "mail host name", stored, mailHostname)
+		}
+	}
+	if *public && !useExternal {
+		stored := storedAPIHost(existing.File, stackPath)
+		switch {
+		case apiHost == "" && stored != "":
+			apiHost = stored
+		case apiHost == "":
+			apiHost = "api." + strings.ToLower(strings.TrimSuffix(*domain, "."))
+		case stored != "" && apiHost != stored:
+			noticeChange(stderr, "API host name", stored, apiHost)
+		}
+		if !validHostName(apiHost) {
+			writef(stderr, "init: --api-host must be a DNS host name such as api.example.com, got %q\n", apiHost)
+			return 2
+		}
+	}
+	if !useExternal && existing.Domain != "" {
+		keepStackPorts(stderr, stackPath, *public, visited, pgPort, httpsPort, smtpPort, recoveryPort)
 	}
 	// Create the config directory before the stack directory inside it, so a
 	// new one gets 0700. MkdirAll leaves an existing directory's mode alone.
@@ -239,7 +265,7 @@ func initCmd(args []string, stdout, stderr io.Writer, getenv func(string) string
 			return 1
 		}
 	} else {
-		dir := initStackDir(*stackDir, existing.File, path)
+		dir := stackPath
 		project := ""
 		if getenv != nil {
 			project = getenv("COMPOSE_PROJECT_NAME")

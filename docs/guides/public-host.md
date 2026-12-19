@@ -34,7 +34,7 @@ You need three names. The table uses `agents.example.com` as the domain. Replace
 | Name | Example | Used for |
 | --- | --- | --- |
 | Domain | `agents.example.com` | Addresses such as `support@agents.example.com`. |
-| Mail host | `mail.agents.example.com` | The host that other mail servers connect to. `init` uses `mail.<domain>` unless you pass `--hostname`. |
+| Mail host | `mail.agents.example.com` | The host that other mail servers connect to. `init` uses `mail.<domain>` unless you pass `--hostname`. A rerun keeps the stored one. |
 | API host | `api.agents.example.com` | The HTTPS address of the inbAI API and the MCP server. `init` uses `api.<domain>` unless you pass `--api-host`. |
 
 **If `example.com` already receives mail** at another provider, such as Google Workspace or Microsoft 365, do not use `example.com` as the domain. Changing its MX records would move all of its mail to inbAI. Use a subdomain as in the table. The reasons and the records are in [A domain that already has mail](domain-setup.md#a-domain-that-already-has-mail). Read that section now, then come back.
@@ -379,16 +379,16 @@ docker compose ps -a
 sudo systemctl status inbaid
 ```
 
-Docker must start at boot, so `docker` must be enabled. If a container is stopped because someone stopped it, run `docker compose up -d`. If Stalwart is stopped and nobody stopped it, an interrupted `init` may have left it in recovery mode. Run `inbai init` again with the same domain and flags to finish the setup. The unit does not wait for the containers to be ready. If PostgreSQL does not answer within 10 seconds of `inbaid` starting, `inbaid` exits with an error, and systemd starts it again every 5 seconds until PostgreSQL answers, so you do not need to restart it. If it keeps failing, read why with `journalctl -u inbaid -e`.
+Docker must start at boot, so `docker` must be enabled. If a container is stopped because someone stopped it, run `docker compose up -d`. If Stalwart is stopped and nobody stopped it, an interrupted `init` may have left it in recovery mode. Run `inbai init` again with the same domain and `--public` to finish the setup. A flag you leave out keeps its stored value. The unit does not wait for the containers to be ready. If PostgreSQL does not answer within 10 seconds of `inbaid` starting, `inbaid` exits with an error, and systemd starts it again every 5 seconds until PostgreSQL answers, so you do not need to restart it. If it keeps failing, read why with `journalctl -u inbaid -e`.
 
-An install made by an older `inbai` has no restart policy. Run `inbai init` again with the same domain and the same flags, including `--public`, to add it.
+An install made by an older `inbai` has no restart policy. Run `inbai init` again with the same domain and `--public` to add it. A flag you leave out keeps its stored value. A flag you give changes it, and `init` says so.
 
 ## Upgrade
 
 Read the **Upgrade:** lines in the [changelog](../../CHANGELOG.md) for every version you skip.
 
 1. Back up first. See [Back up an install made by `inbai init`](backup.md#back-up-an-install-made-by-inbai-init).
-2. Upgrade the programs as in [Install](install.md#upgrade), and run `inbai init --public --domain agents.example.com` again with the same domain.
+2. Upgrade the programs as in [Install](install.md#upgrade), and run `inbai init --public --domain agents.example.com` again with the same domain. You do not need to repeat `--hostname`, `--api-host`, or a port flag: a flag you leave out keeps its stored value. A flag you give changes it, and `init` prints one line that says what changes, such as `init: mail host name changes from mx.agents.example.com to mail.agents.example.com`.
 
 If the new version does not work, see [Roll back an upgrade](backup.md#roll-back-an-upgrade).
 

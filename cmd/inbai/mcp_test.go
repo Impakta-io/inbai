@@ -247,8 +247,9 @@ func TestMCPStdioListEntriesHaveNoAuthenticationKey(t *testing.T) {
 	}))
 	defer srv.Close()
 	box := apiBox{client: apiClient{base: srv.URL, token: "t"}}
-	for _, tool := range []string{"list_messages", "search_messages"} {
-		raw := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"` + tool + `","arguments":{"inbox":"inbox-a","query":"s"}}}`
+	// list_messages takes no query: it declares none, so it would refuse one.
+	for tool, args := range map[string]string{"list_messages": `{"inbox":"inbox-a"}`, "search_messages": `{"inbox":"inbox-a","query":"s"}`} {
+		raw := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"` + tool + `","arguments":` + args + `}}`
 		got, _ := mcp.Dispatch(context.Background(), []byte(raw), box)
 		var rpc struct {
 			Result struct {

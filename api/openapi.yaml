@@ -11,6 +11,9 @@ info:
     same request returns the first result. A repeat while the first request runs is 409. The same key
     with a different request is 422. Send, reply, and create keep separate keys.
     Errors use RFC 9457 problem details.
+    A JSON request body on /v1 may hold only the fields its route documents. Any other field is 400,
+    and the detail names it, as in unknown field "nope". A body that is not JSON is 400 with the detail
+    request body is not JSON.
     A 502 detail is the mail server's reason when it refused the request.
     Otherwise it names the X-Request-Id to find in the server log, not the error.
     The caller is an operator bearer token, an agent access token, or an agent key.
@@ -397,7 +400,7 @@ paths:
       summary: Register an agent with the connect code, or add a key to an agent with a reconnect code. The key is shown once.
       description: |
         Needs no bearer. The server generates the agent id, agent- and 12 lower-case Crockford base32
-        characters; no request field chooses it, and unknown fields such as name or id are ignored.
+        characters; no request field chooses it, and any other field, such as name or id, is 400.
         The new agent holds inbox:create on * and one agent key, may own as many inboxes as the
         server's inbox limit at registration, and is recorded as agent.register in the audit log.
         The code is compared case-insensitively; dashes and spaces are ignored, O reads as 0, and I and L read as 1.
@@ -1568,6 +1571,7 @@ paths:
     get:
       operationId: getMessage
       summary: Read one message, including its plain-text body and threading headers.
+      description: A message id the inbox does not have is 404 with the detail message was not found and the id. The caller needs a read grant, which is checked first.
       responses:
         "200":
           description: Message
@@ -1576,6 +1580,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/Message"
         "401":
+          $ref: "#/components/responses/Problem"
+        "404":
           $ref: "#/components/responses/Problem"
         "429":
           $ref: "#/components/responses/Problem"
@@ -1613,6 +1619,7 @@ paths:
     get:
       operationId: downloadAttachment
       summary: Download one attachment. The caller needs a read grant.
+      description: A message id the inbox does not have, or an attachment the message does not have, is 404.
       responses:
         "200":
           description: Attachment bytes
@@ -1644,7 +1651,7 @@ paths:
     post:
       operationId: replyMessage
       summary: Reply to one message. The server sets In-Reply-To and References.
-      description: The caller needs reply on the inbox. The reply goes to the original message's first Reply-To address, or to its From when it has no Reply-To. to may be omitted or set to that address. A different to also needs send on the inbox, or the call answers 403. A message with neither header answers 400. from follows the same rule as sendMessage.
+      description: The caller needs reply on the inbox. The reply goes to the original message's first Reply-To address, or to its From when it has no Reply-To. to may be omitted or set to that address. A message id the inbox does not have is 404. A different to also needs send on the inbox, or the call answers 403. A message with neither header answers 400. from follows the same rule as sendMessage.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -1661,6 +1668,8 @@ paths:
         "401":
           $ref: "#/components/responses/Problem"
         "403":
+          $ref: "#/components/responses/Problem"
+        "404":
           $ref: "#/components/responses/Problem"
         "409":
           $ref: "#/components/responses/Problem"

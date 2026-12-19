@@ -4,7 +4,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -15,9 +14,10 @@ import (
 // read before any caller is known.
 const registerBodyLimit = 4 << 10
 
-// register is POST /v1/register. The body is {"code", "label"}. Any other field is ignored,
-// so nothing a caller sends can name the agent. A refused code counts as a failure of the
-// client address, and an address with too many failures is refused before the body is read.
+// register is POST /v1/register. The body is {"code", "label"}. Any other field is refused,
+// as on every /v1 route, so nothing a caller sends can name the agent. A refused code counts
+// as a failure of the client address, and an address with too many failures is refused
+// before the body is read.
 func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 	client := clientAddress(r)
 	if s.failures.blocked(client) {
@@ -29,13 +29,17 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		Label string `json:"label"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, registerBodyLimit)
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := readJSON(r, &body); err != nil {
 		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
+		var unknown *unknownFieldError
+		switch {
+		case errors.As(err, &tooLarge):
 			writeProblem(w, http.StatusRequestEntityTooLarge, "Request too large", "the body is larger than 4 KiB")
-			return
+		case errors.As(err, &unknown):
+			writeBodyError(w, err)
+		default:
+			writeProblem(w, http.StatusBadRequest, "Bad request", `request body is not JSON with "code" and "label"`)
 		}
-		writeProblem(w, http.StatusBadRequest, "Bad request", `request body is not JSON with "code" and "label"`)
 		return
 	}
 	got, err := s.Service.Register(r.Context(), s.keys(), body.Code, body.Label)
@@ -116,7 +120,11 @@ func (s *Server) setAgentLimit(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Limit *int `json:"limit"`
 	}
-	if err := readJSON(r, &body); err != nil || body.Limit == nil {
+	if err := readJSON(r, &body); err != nil {
+		writeBodyError(w, err)
+		return
+	}
+	if body.Limit == nil {
 		writeProblem(w, http.StatusBadRequest, "Bad request", "limit is required")
 		return
 	}

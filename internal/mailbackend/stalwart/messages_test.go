@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/keystonelabs-hub/inbai/internal/mailbackend"
@@ -386,5 +387,44 @@ func TestListAndSearchHaveNoAuthenticationKeyAndAReadKeepsIt(t *testing.T) {
 	auth, ok := jsonKeys(t, got)["authentication"].(map[string]any)
 	if !ok || len(auth) != 0 {
 		t.Fatalf("read authentication %v, want {}", jsonKeys(t, got)["authentication"])
+	}
+}
+
+// A message Stalwart lists under notFound is mailbackend.ErrNotFound, and the
+// text names the message, not the account. An id that is not a JMAP Id is the
+// same error with no request sent. A method error is a failure, not ErrNotFound.
+func TestGetMissingMessageIsNotFound(t *testing.T) {
+	var calls atomic.Int32
+	var methodError atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if methodError.Load() {
+			writeMethods(w, []any{[]any{"error", map[string]any{"type": "invalidArguments"}, "g"}})
+			return
+		}
+		writeMethods(w, []any{[]any{"Email/get", map[string]any{"list": []any{}, "notFound": []string{"gone"}}, "g"}})
+	}))
+	defer srv.Close()
+	client := &Client{BaseURL: srv.URL, APIKey: "key"}
+
+	_, err := GetMessage(context.Background(), client, "alice-id", "gone", "mail.example.com")
+	if !errors.Is(err, mailbackend.ErrNotFound) || err.Error() != "message was not found: gone" {
+		t.Fatalf("missing message: %v", err)
+	}
+	for _, id := range []string{"no such id", "a/b", "é", strings.Repeat("a", 256)} {
+		before := calls.Load()
+		_, err := GetMessage(context.Background(), client, "alice-id", id, "mail.example.com")
+		if !errors.Is(err, mailbackend.ErrNotFound) || strings.Contains(err.Error(), "alice-id") {
+			t.Fatalf("id %q: %v", id, err)
+		}
+		if calls.Load() != before {
+			t.Fatalf("id %q was sent to Stalwart", id)
+		}
+	}
+
+	methodError.Store(true)
+	_, err = GetMessage(context.Background(), client, "alice-id", "gone", "mail.example.com")
+	if err == nil || errors.Is(err, mailbackend.ErrNotFound) {
+		t.Fatalf("method error: %v, want a plain failure", err)
 	}
 }

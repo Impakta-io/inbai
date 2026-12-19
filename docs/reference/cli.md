@@ -83,9 +83,9 @@ Set up Stalwart, PostgreSQL, the domain, and config.json.
 inbai init --domain name [--public [--api-host name] [--skip-preflight] [--no-service] | --local] [--no-docker] [--url url] [--api-url url] [--hostname name] [--stalwart-url url] [--stack-dir dir] [--config path] [--json]
 ```
 
-With Docker Compose, init writes a stack into &lt;config-dir&gt;/stack, starts PostgreSQL and Stalwart, bootstraps the domain, and writes config.json with mode 0600. Ports bind to loopback unless --public is given.
+With Docker Compose, init writes a stack into &lt;config-dir&gt;/stack, starts PostgreSQL and Stalwart, bootstraps the domain, and writes config.json with mode 0600. Ports bind to loopback unless --public is given. A rerun keeps the mail host name, the API host name and the ports it stored. A flag you leave out keeps its stored value. A flag you give changes it, and init prints one line that says what changes.
 
---public publishes SMTP on port 25 and adds a Caddy container on ports 80 and 443 that obtains a certificate for --api-host (default api.&lt;domain&gt;) and proxies it to inbaid on 127.0.0.1:8787. Stalwart's HTTPS stays on loopback. init writes publicUrl https://&lt;api-host&gt; and prints the A record to publish. Public mode needs a Linux host. Before it writes anything, --public checks that ports 25, 80 and 443 are free (an error), that outbound port 25 is open, and that the mail host's reverse DNS matches (warnings); --skip-preflight skips these checks. On a Linux host with systemd, init then runs inbai service install, using sudo when the user is not root, so inbaid runs as a service and starts at boot. --no-service skips that. If the service cannot be installed, init still succeeds and says why. With --json, init does not prompt: it installs the service only when it is root or sudo needs no password.
+--public publishes SMTP on port 25 and adds a Caddy container on ports 80 and 443 that obtains a certificate for --api-host (default api.&lt;domain&gt;, or on a rerun the host it stored) and proxies it to inbaid on 127.0.0.1:8787. Stalwart's HTTPS stays on loopback. init writes publicUrl https://&lt;api-host&gt; and prints the A record to publish. Public mode needs a Linux host. Before it writes anything, --public checks that ports 25, 80 and 443 are free (an error), that outbound port 25 is open, and that the mail host's reverse DNS matches (warnings); --skip-preflight skips these checks. On a Linux host with systemd, init then runs inbai service install, using sudo when the user is not root, so inbaid runs as a service and starts at boot. --no-service skips that. If the service cannot be installed, init still succeeds and says why. With --json, init does not prompt: it installs the service only when it is root or sudo needs no password.
 
 On a host that is a public install, init without --public refuses before it changes anything. Give --public to keep the host public, or --local to switch it back to a local trial: SMTP returns to loopback, the Caddy container is removed, and the publicUrl --public wrote is cleared (a publicUrl set by hand stays). The inbaid service stays installed; inbai service uninstall removes it. --local on a host that is not public changes nothing.
 
@@ -95,7 +95,7 @@ Flags:
 
 ```text
   -api-host string
-    	host name Caddy serves the API on with --public (default api.<domain>)
+    	host name Caddy serves the API on with --public (default: keep the one init --public stored, else api.<domain>)
   -api-url string
     	inbaid API URL to store for later commands (default: keep the stored one, else http://127.0.0.1:8787)
   -config string
@@ -103,9 +103,9 @@ Flags:
   -domain string
     	DNS domain to create
   -hostname string
-    	mail hostname (default mail.<domain>)
+    	mail hostname (default: keep the stored one, else mail.<domain>)
   -https-port int
-    	Stalwart HTTPS port on 127.0.0.1 in Docker mode (default 8443)
+    	Stalwart HTTPS port on 127.0.0.1 in Docker mode (default: keep the stored one, else 8443)
   -json
     	print JSON
   -local
@@ -115,15 +115,15 @@ Flags:
   -no-service
     	with --public, do not install inbaid as a systemd service
   -pg-port int
-    	local PostgreSQL port in Docker mode (default 5433)
+    	local PostgreSQL port in Docker mode (default: keep the stored one, else 5433)
   -public
     	in Docker mode, publish SMTP (25) on all interfaces and serve the API with Caddy on 80 and 443 (Linux host)
   -recovery-port int
-    	Stalwart recovery port in Docker mode (default 8080)
+    	Stalwart recovery port in Docker mode (default: keep the stored one, else 8080)
   -skip-preflight
     	with --public, do not check ports 25, 80 and 443, outbound port 25 and reverse DNS first
   -smtp-port int
-    	Stalwart SMTP port in Docker mode (default 2525, or 25 with --public)
+    	Stalwart SMTP port in Docker mode (default: keep the stored one while the mode stays the same, else 2525, or 25 with --public)
   -stack-dir string
     	directory for local Docker Compose files (default <config-dir>/stack)
   -stalwart-url string

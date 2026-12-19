@@ -10,11 +10,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -31,6 +33,8 @@ type recoveryState struct {
 	apiKeys        int
 	operatorCreate map[string]any
 	operatorUpdate map[string]any
+	// defaultHostname is the mail host name init last set in Stalwart's settings.
+	defaultHostname string
 }
 
 // operatorSecret is the password the fake recovery API was last asked to set
@@ -74,6 +78,9 @@ func fakeRecovery(t *testing.T, st *recoveryState) *httptest.Server {
 		case "x:Domain/set":
 			writeInit(w, name, "d", map[string]any{"created": map[string]any{"d1": map[string]any{"id": "dom"}}})
 		case "x:SystemSettings/set":
+			update, _ := args["update"].(map[string]any)
+			singleton, _ := update["singleton"].(map[string]any)
+			st.defaultHostname, _ = singleton["defaultHostname"].(string)
 			writeInit(w, name, "s", map[string]any{"updated": map[string]any{}})
 		case "x:MtaStageData/set":
 			writeInit(w, name, "m", map[string]any{"updated": map[string]any{"singleton": nil}})
@@ -738,6 +745,371 @@ func TestWriteConfigLeavesTheOldFileWhenTheWriteFails(t *testing.T) {
 		}
 		if info.Mode().Perm() != 0o600 {
 			t.Fatalf("mode %o", info.Mode().Perm())
+		}
+	}
+}
+
+// changeLines returns the lines init printed because a flag changes a stored value.
+func changeLines(stderr string) []string {
+	var got []string
+	for _, line := range strings.Split(stderr, "\n") {
+		if strings.HasPrefix(line, "init: ") && strings.Contains(line, " changes from ") {
+			got = append(got, line)
+		}
+	}
+	return got
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// assertNoSecrets fails when init printed a secret the config holds.
+func assertNoSecrets(t *testing.T, cfgPath, printed string) {
+	t.Helper()
+	stored, err := readStoredConfig(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, secret := range map[string]string{
+		"operator token":    stored.OperatorToken,
+		"operator password": stored.OperatorPassword,
+		"API key":           stored.APIKey,
+		"database URL":      stored.DatabaseURL,
+	} {
+		if secret != "" && strings.Contains(printed, secret) {
+			t.Fatalf("init printed the %s", name)
+		}
+	}
+}
+
+// A rerun without --hostname keeps the mail host name the first run stored.
+// --hostname still changes it, and init prints one line that says so.
+func TestInitRerunKeepsTheStoredMailHostName(t *testing.T) {
+	st := &recoveryState{keySecret: "shown-once"}
+	recovery := fakeRecovery(t, st)
+	https := fakeHTTPS(t, func(string) int { return http.StatusOK }, nil)
+	fakeCompose(t, "")
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	var stdout, stderr bytes.Buffer
+	if code := run(dockerInitArgs(cfgPath, recovery, https, "--hostname", "mx.example.com"), &stdout, &stderr, noEnv); code != 0 {
+		t.Fatalf("exit %d stderr %s", code, stderr.String())
+	}
+	if st.defaultHostname != "mx.example.com" {
+		t.Fatalf("first run set defaultHostname %q", st.defaultHostname)
+	}
+	before := readFile(t, cfgPath)
+
+	stdout.Reset()
+	stderr.Reset()
+	st.defaultHostname = ""
+	if code := run(dockerInitArgs(cfgPath, recovery, https), &stdout, &stderr, noEnv); code != 0 {
+		t.Fatalf("rerun exit %d stderr %s", code, stderr.String())
+	}
+	if st.defaultHostname != "mx.example.com" {
+		t.Fatalf("rerun without --hostname set defaultHostname %q", st.defaultHostname)
+	}
+	if after := readFile(t, cfgPath); after != before {
+		t.Fatal("rerun changed config.json")
+	}
+	if lines := changeLines(stderr.String()); len(lines) != 0 {
+		t.Fatalf("rerun printed %q", lines)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := run(dockerInitArgs(cfgPath, recovery, https, "--hostname", "mail.example.com"), &stdout, &stderr, noEnv); code != 0 {
+		t.Fatalf("rerun with --hostname exit %d stderr %s", code, stderr.String())
+	}
+	want := []string{"init: mail host name changes from mx.example.com to mail.example.com"}
+	if got := changeLines(stderr.String()); !slices.Equal(got, want) {
+		t.Fatalf("change lines %q, want %q", got, want)
+	}
+	if st.defaultHostname != "mail.example.com" {
+		t.Fatalf("defaultHostname %q", st.defaultHostname)
+	}
+	if cfg, _ := readConfig(cfgPath); cfg.Hostname != "mail.example.com" {
+		t.Fatalf("hostname %q", cfg.Hostname)
+	}
+	assertNoSecrets(t, cfgPath, stdout.String()+stderr.String())
+}
+
+func TestInitExternalRerunKeepsTheStoredMailHostName(t *testing.T) {
+	st := &recoveryState{accountsExist: true}
+	recovery := fakeRecovery(t, st)
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	writeStored(t, cfgPath, storedConfig{File: config.File{Domain: "example.com", Hostname: "mx.example.com", APIKey: "key", RetentionDays: 30}})
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"init", "--url", recovery.URL, "--domain", "example.com", "--config", cfgPath}, &stdout, &stderr, func(key string) string {
+		if key == recoveryPasswordEnv {
+			return "recovery-secret"
+		}
+		return ""
+	})
+	if code != 0 {
+		t.Fatalf("exit %d stderr %s", code, stderr.String())
+	}
+	if st.defaultHostname != "mx.example.com" {
+		t.Fatalf("defaultHostname %q", st.defaultHostname)
+	}
+	if cfg, _ := readConfig(cfgPath); cfg.Hostname != "mx.example.com" {
+		t.Fatalf("hostname %q", cfg.Hostname)
+	}
+}
+
+// A --public rerun without --api-host keeps the API host the first run set up,
+// and its preflight checks the stored mail host name. --api-host still changes
+// the API host, and init prints one line that says so.
+func TestInitPublicRerunKeepsTheStoredHosts(t *testing.T) {
+	pf := newPreflightFakes(t)
+	st := &recoveryState{keySecret: "shown-once"}
+	recovery := fakeRecovery(t, st)
+	https := fakeHTTPS(t, func(string) int { return http.StatusOK }, nil)
+	fakeCompose(t, "")
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	caddyPath := filepath.Join(dir, "stack", "Caddyfile")
+	var stdout, stderr bytes.Buffer
+	if code := run(dockerInitArgs(cfgPath, recovery, https, "--public", "--hostname", "mx.example.com", "--api-host", "mcp.example.com"), &stdout, &stderr, noEnv); code != 0 {
+		t.Fatalf("exit %d stderr %s", code, stderr.String())
+	}
+	before := readFile(t, cfgPath)
+	caddyBefore := readFile(t, caddyPath)
+
+	stdout.Reset()
+	stderr.Reset()
+	pf.hostSeen = ""
+	st.defaultHostname = ""
+	if code := run(dockerInitArgs(cfgPath, recovery, https, "--public"), &stdout, &stderr, noEnv); code != 0 {
+		t.Fatalf("rerun exit %d stderr %s", code, stderr.String())
+	}
+	if pf.hostSeen != "mx.example.com" {
+		t.Errorf("preflight checked %q", pf.hostSeen)
+	}
+	if st.defaultHostname != "mx.example.com" {
+		t.Errorf("defaultHostname %q", st.defaultHostname)
+	}
+	if got := readFile(t, caddyPath); got != caddyBefore || !strings.Contains(got, "\nmcp.example.com {\n") {
+		t.Errorf("Caddyfile:\n%s", got)
+	}
+	if after := readFile(t, cfgPath); after != before {
+		t.Error("rerun changed config.json")
+	}
+	if cfg, _ := readConfig(cfgPath); cfg.PublicURL != "https://mcp.example.com" {
+		t.Errorf("publicUrl %q", cfg.PublicURL)
+	}
+	if lines := changeLines(stderr.String()); len(lines) != 0 {
+		t.Errorf("rerun printed %q", lines)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := run(dockerInitArgs(cfgPath, recovery, https, "--public", "--api-host", "api.example.com"), &stdout, &stderr, noEnv); code != 0 {
+		t.Fatalf("rerun with --api-host exit %d stderr %s", code, stderr.String())
+	}
+	want := []string{"init: API host name changes from mcp.example.com to api.example.com"}
+	if got := changeLines(stderr.String()); !slices.Equal(got, want) {
+		t.Fatalf("change lines %q, want %q", got, want)
+	}
+	if got := readFile(t, caddyPath); !strings.Contains(got, "\napi.example.com {\n") {
+		t.Errorf("Caddyfile:\n%s", got)
+	}
+	if cfg, _ := readConfig(cfgPath); cfg.PublicURL != "https://api.example.com" || cfg.Hostname != "mx.example.com" {
+		t.Errorf("publicUrl %q hostname %q", cfg.PublicURL, cfg.Hostname)
+	}
+	assertNoSecrets(t, cfgPath, stdout.String()+stderr.String())
+}
+
+func TestStoredAPIHost(t *testing.T) {
+	stack := t.TempDir()
+	if err := os.WriteFile(filepath.Join(stack, "Caddyfile"), []byte(caddyfile("mcp.example.com")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for publicURL, want := range map[string]string{
+		"https://mcp.example.com":       "mcp.example.com",
+		"https://MCP.example.com/":      "mcp.example.com",
+		"https://own-proxy.example.com": "", // set by hand: the default applies
+		"":                              "",
+	} {
+		if got := storedAPIHost(config.File{PublicURL: publicURL}, stack); got != want {
+			t.Errorf("storedAPIHost(%q) = %q, want %q", publicURL, got, want)
+		}
+	}
+	if got := storedAPIHost(config.File{PublicURL: "https://mcp.example.com"}, t.TempDir()); got != "" {
+		t.Errorf("no Caddyfile: %q", got)
+	}
+}
+
+func stackPorts(t *testing.T, stack string) map[string]string {
+	t.Helper()
+	env := filepath.Join(stack, ".env")
+	got := map[string]string{}
+	for _, key := range []string{"PG_PORT", "HTTPS_BIND", "RECOVERY_PORT", "SMTP_BIND"} {
+		got[key] = readEnvValue(env, key)
+	}
+	return got
+}
+
+// A rerun without port flags keeps the ports in the stack's .env, the Stalwart
+// URL, and the database URL. A port flag still changes its port, and init
+// prints one line that says so.
+func TestInitRerunKeepsTheStackPorts(t *testing.T) {
+	recovery := fakeRecovery(t, &recoveryState{keySecret: "shown-once"})
+	https := fakeHTTPS(t, func(string) int { return http.StatusOK }, nil)
+	fakeCompose(t, "")
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	stack := filepath.Join(dir, "stack")
+	var stdout, stderr bytes.Buffer
+	if code := run(dockerInitArgs(cfgPath, recovery, https, "--pg-port", "5544", "--smtp-port", "2626"), &stdout, &stderr, noEnv); code != 0 {
+		t.Fatalf("exit %d stderr %s", code, stderr.String())
+	}
+	want := map[string]string{
+		"PG_PORT":       "5544",
+		"HTTPS_BIND":    "127.0.0.1:" + portOf(https.URL),
+		"RECOVERY_PORT": portOf(recovery.URL),
+		"SMTP_BIND":     "127.0.0.1:2626",
+	}
+	if got := stackPorts(t, stack); !maps.Equal(got, want) {
+		t.Fatalf("first run .env %v, want %v", got, want)
+	}
+	first, err := readConfig(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(first.DatabaseURL, "@127.0.0.1:5544/") {
+		t.Fatal("first run database URL lacks port 5544")
+	}
+
+	// No port flag at all: the recovery and HTTPS ports must come from the
+	// .env, or init cannot reach the fake Stalwart.
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"init", "--domain", "example.com", "--config", cfgPath}, &stdout, &stderr, noEnv); code != 0 {
+		t.Fatalf("rerun exit %d stderr %s", code, stderr.String())
+	}
+	if got := stackPorts(t, stack); !maps.Equal(got, want) {
+		t.Fatalf("rerun .env %v, want %v", got, want)
+	}
+	again, err := readConfig(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.DatabaseURL != first.DatabaseURL || again.StalwartURL != first.StalwartURL {
+		t.Fatalf("rerun changed the database URL or the Stalwart URL %q to %q", first.StalwartURL, again.StalwartURL)
+	}
+	if lines := changeLines(stderr.String()); len(lines) != 0 {
+		t.Fatalf("rerun printed %q", lines)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"init", "--domain", "example.com", "--config", cfgPath, "--pg-port", "5545", "--smtp-port", "2626"}, &stdout, &stderr, noEnv); code != 0 {
+		t.Fatalf("rerun with --pg-port exit %d stderr %s", code, stderr.String())
+	}
+	wantLines := []string{"init: PostgreSQL port changes from 5544 to 5545"}
+	if got := changeLines(stderr.String()); !slices.Equal(got, wantLines) {
+		t.Fatalf("change lines %q, want %q", got, wantLines)
+	}
+	want["PG_PORT"] = "5545"
+	if got := stackPorts(t, stack); !maps.Equal(got, want) {
+		t.Fatalf(".env %v, want %v", got, want)
+	}
+	if cfg, _ := readConfig(cfgPath); !strings.Contains(cfg.DatabaseURL, "@127.0.0.1:5545/") {
+		t.Fatal("database URL lacks the new port 5545")
+	}
+	assertNoSecrets(t, cfgPath, stdout.String()+stderr.String())
+}
+
+// A first run has no config, so it uses the default ports even when a stack
+// directory from somewhere else already holds a .env.
+func TestInitFirstRunUsesTheDefaultPorts(t *testing.T) {
+	recovery := fakeRecovery(t, &recoveryState{keySecret: "shown-once"})
+	https := fakeHTTPS(t, func(string) int { return http.StatusOK }, nil)
+	fakeCompose(t, "")
+	dir := t.TempDir()
+	stack := filepath.Join(dir, "stack")
+	if err := os.MkdirAll(stack, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stack, ".env"), []byte("PG_PORT=6000\nSMTP_BIND=127.0.0.1:2626\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(dir, "config.json")
+	var stdout, stderr bytes.Buffer
+	if code := run(dockerInitArgs(cfgPath, recovery, https), &stdout, &stderr, noEnv); code != 0 {
+		t.Fatalf("exit %d stderr %s", code, stderr.String())
+	}
+	got := stackPorts(t, stack)
+	if got["PG_PORT"] != "5433" || got["SMTP_BIND"] != "127.0.0.1:2525" {
+		t.Fatalf(".env %v", got)
+	}
+	if lines := changeLines(stderr.String()); len(lines) != 0 {
+		t.Fatalf("first run printed %q", lines)
+	}
+	if cfg, _ := readConfig(cfgPath); cfg.Hostname != "mail.example.com" {
+		t.Fatalf("hostname %q", cfg.Hostname)
+	}
+}
+
+// SMTP keeps its stored port only while the mode stays the same: --public
+// moves 2525 to 25, and --local moves it back.
+func TestInitRerunMovesSMTPWithTheMode(t *testing.T) {
+	recovery := fakeRecovery(t, &recoveryState{keySecret: "shown-once"})
+	https := fakeHTTPS(t, func(string) int { return http.StatusOK }, nil)
+	fakeCompose(t, "")
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	env := filepath.Join(dir, "stack", ".env")
+	for _, step := range []struct {
+		extra []string
+		want  string
+	}{
+		{nil, "127.0.0.1:2525"},
+		{[]string{"--public"}, "25"},
+		{[]string{"--public"}, "25"},
+		{[]string{"--local"}, "127.0.0.1:2525"},
+		{nil, "127.0.0.1:2525"},
+	} {
+		var stdout, stderr bytes.Buffer
+		if code := run(dockerInitArgs(cfgPath, recovery, https, step.extra...), &stdout, &stderr, noEnv); code != 0 {
+			t.Fatalf("%v: exit %d stderr %s", step.extra, code, stderr.String())
+		}
+		if got := readEnvValue(env, "SMTP_BIND"); got != step.want {
+			t.Fatalf("%v: SMTP_BIND=%q, want %q", step.extra, got, step.want)
+		}
+		if lines := changeLines(stderr.String()); len(lines) != 0 {
+			t.Fatalf("%v: printed %q", step.extra, lines)
+		}
+	}
+}
+
+// keepStackPorts leaves a port at 0, the default, when the stored one does not
+// fit this run: an HTTPS port an older install published on every interface,
+// an SMTP port from the other mode, or 80 or 443 with --public.
+func TestKeepStackPortsSkipsPortsThatDoNotFit(t *testing.T) {
+	stack := t.TempDir()
+	env := "PG_PORT=443\nHTTPS_BIND=443\nSMTP_BIND=25\nRECOVERY_PORT=8081\n"
+	if err := os.WriteFile(filepath.Join(stack, ".env"), []byte(env), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		public bool
+		want   [4]int
+	}{
+		{true, [4]int{0, 0, 25, 8081}},
+		{false, [4]int{443, 0, 0, 8081}},
+	} {
+		var pg, https, smtp, recovery int
+		var out bytes.Buffer
+		keepStackPorts(&out, stack, tc.public, map[string]bool{}, &pg, &https, &smtp, &recovery)
+		if got := [4]int{pg, https, smtp, recovery}; got != tc.want || out.Len() != 0 {
+			t.Errorf("public %v: ports %v, want %v; printed %q", tc.public, got, tc.want, out.String())
 		}
 	}
 }

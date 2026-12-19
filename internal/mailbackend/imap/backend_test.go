@@ -707,3 +707,51 @@ func TestListIsNewestFirstAndPagesPastNewArrivals(t *testing.T) {
 		t.Fatalf("junk cursor %v", err)
 	}
 }
+
+// A UID the mailbox does not have, and an id that is not a number, are
+// mailbackend.ErrNotFound. The text names the message, not the account.
+func TestGetMissingMessageIsNotFound(t *testing.T) {
+	addr := listen(t, func(conn net.Conn) {
+		defer func() { _ = conn.Close() }()
+		write := bufio.NewWriter(conn)
+		read := bufio.NewReader(conn)
+		say(write, "* OK ready\r\n")
+		_ = write.Flush()
+		var state connState
+		for {
+			line, err := read.ReadString('\n')
+			if err != nil {
+				return
+			}
+			tag, cmd, _ := strings.Cut(strings.TrimRight(line, "\r\n"), " ")
+			if refusal := state.step(cmd); refusal != "" {
+				say(write, "%s BAD %s\r\n", tag, refusal)
+				_ = write.Flush()
+				continue
+			}
+			switch {
+			case strings.HasPrefix(cmd, "LOGIN"), strings.HasPrefix(cmd, "SELECT"), strings.HasPrefix(cmd, "UID FETCH"):
+				// A UID FETCH of a UID the mailbox lacks answers OK with no FETCH data (RFC 3501 section 6.4.8).
+				say(write, "%s OK\r\n", tag)
+			case strings.HasPrefix(cmd, "LOGOUT"):
+				say(write, "* BYE\r\n%s OK\r\n", tag)
+				_ = write.Flush()
+				return
+			default:
+				say(write, "%s BAD %s\r\n", tag, cmd)
+			}
+			_ = write.Flush()
+		}
+	})
+	backend := &Backend{imap: addr, accounts: map[string]Login{"ada": {User: "ada@example.com", Password: "secret"}}}
+	_, err := backend.Get(context.Background(), "ada", "9")
+	if !errors.Is(err, mailbackend.ErrNotFound) || err.Error() != "message was not found: 9" {
+		t.Fatalf("missing uid: %v", err)
+	}
+	// No connection is needed to know that no message has this id.
+	offline := &Backend{accounts: map[string]Login{"ada": {User: "ada@example.com", Password: "secret"}}}
+	_, err = offline.Get(context.Background(), "ada", "not-a-uid")
+	if !errors.Is(err, mailbackend.ErrNotFound) || strings.Contains(err.Error(), "ada") {
+		t.Fatalf("non-numeric id: %v", err)
+	}
+}
