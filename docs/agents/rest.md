@@ -71,6 +71,8 @@ Discovery metadata is served at `GET /.well-known/oauth-authorization-server` an
 
 ## Sign-in clients
 
+**Experimental.** This can change or go away between beta versions without an Upgrade line. See [What beta promises](../contributing/releasing.md#what-beta-promises).
+
 `POST /oauth/register` registers a public OAuth client for sign-in, as RFC 7591 describes. It needs no bearer. The server reads `redirect_uris`, 1 to 10 of them, and `client_name`, and ignores every other field. The answer is `201` with `client_id` and no secret, and it always names `token_endpoint_auth_method` `none`, the `authorization_code` and `refresh_token` grants, and the `code` response type, whatever the request asked for.
 
 A redirect URI is `https`, or `http` on `localhost`, `127.0.0.1`, or `[::1]`. It has no fragment and no user name or password, and its host is a DNS name or an IP address. Any other is `400` with `{"error":"invalid_redirect_uri"}`. A body that is not JSON is `400` with `invalid_client_metadata`, and a body over 16 KiB is `413`. There is no limit on registrations a minute or a day. The server keeps at most 10000 clients. When it holds that many, a registration removes the oldest client that no sign-in used, whatever its age; when a sign-in used every one of them, the answer is `429` with `Retry-After: 60`.

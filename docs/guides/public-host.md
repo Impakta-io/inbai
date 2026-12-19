@@ -286,6 +286,8 @@ An agent registers itself with the connect code from step 4. You do not create i
 
 ### An app that takes a URL
 
+**Experimental.** This can change or go away between beta versions without an Upgrade line. See [What beta promises](../contributing/releasing.md#what-beta-promises).
+
 Claude, ChatGPT, and other apps that add a connector by its URL sign in through a page on your server.
 
 1. In the app, add a custom connector, or MCP server, with the URL `https://api.agents.example.com/mcp`. Leave the client id and secret fields empty.

@@ -32,7 +32,7 @@ var commands = []cli.Command{
 		Summary: "Run the REST API, MCP, and background workers",
 		Usage:   []string{"inbaid serve [--addr host:port] [--config path]"},
 		Description: "In Stalwart mode, the default, serve reads the config file inbai init wrote. " +
-			"With INBAI_MAIL=imap it reads only the environment, needs INBAI_OPERATOR_TOKEN, and uses an existing IMAP and SMTP server.\n\n" +
+			"With INBAI_MAIL=imap (experimental) it reads only the environment, needs INBAI_OPERATOR_TOKEN, and uses an existing IMAP and SMTP server.\n\n" +
 			"Without a database, jobs, quota counters, and the signing key live in this process only. " +
 			"Behind a TLS reverse proxy, set INBAI_PUBLIC_URL (or publicUrl in the config file) to the proxy's https URL. It is the issuer in the OAuth metadata. IMAP mode reads only the variable.\n\n" +
 			"Environment variables override the config file. A bad value stops startup with exit code 2.",
@@ -44,7 +44,7 @@ var commands = []cli.Command{
 			{Group: "Core", Name: "INBAI_PUBLIC_URL", Text: "public base URL in OAuth metadata: https, or http on loopback, no path", Default: "publicUrl in config, else http://<addr>"},
 			{Group: "Core", Name: "INBAI_TLS_INSECURE", Text: "1 skips Stalwart certificate checks"},
 			{Group: "Database", Name: "INBAI_DATABASE_URL", Text: "PostgreSQL URL", Default: "databaseUrl in config"},
-			{Group: "Mail mode", Name: "INBAI_MAIL", Text: "imap uses IMAP and SMTP instead of Stalwart"},
+			{Group: "Mail mode", Name: "INBAI_MAIL", Text: "imap uses IMAP and SMTP instead of Stalwart (experimental)"},
 			{Group: "IMAP mode", Name: "INBAI_DOMAIN", Text: "mail domain (required)"},
 			{Group: "IMAP mode", Name: "INBAI_IMAP_ADDRESS", Text: "IMAP host:port (required)"},
 			{Group: "IMAP mode", Name: "INBAI_SMTP_ADDRESS", Text: "SMTP host:port (required)"},

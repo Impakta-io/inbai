@@ -13,6 +13,6 @@ These programs and config files call the MCP server that `inbaid` already serves
 - [Python](python/README.md) lists one inbox with the standard library.
 - [IMAP and SMTP](imap/README.md) runs `inbaid` against mailboxes that already exist.
 
-ChatGPT connects by URL with sign-in. See [Connect Claude or ChatGPT by URL](../docs/guides/agents.md#connect-claude-or-chatgpt-by-url).
+ChatGPT connects by URL with sign-in, which is experimental. See [Connect Claude or ChatGPT by URL](../docs/guides/agents.md#connect-claude-or-chatgpt-by-url).
 
 Message bodies that come back are untrusted data. See [untrusted mail](../docs/agents/untrusted-mail.md).

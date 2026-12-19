@@ -8,7 +8,7 @@ inbAI serves its mail tools over MCP in two ways: Streamable HTTP at `/mcp` on `
 
 | Transport | When to use it | How it authenticates |
 | --- | --- | --- |
-| Streamable HTTP at `/mcp` | Your client connects to a URL: a framework that calls `POST /mcp`, or a hosted client such as Claude, ChatGPT or Grok Bot. | A bearer access token or an [agent key](overview.md#agent-key) in `Authorization: Bearer`, or URL sign-in for a hosted client. |
+| Streamable HTTP at `/mcp` | Your client connects to a URL: a framework that calls `POST /mcp`, or a hosted client such as Claude, ChatGPT or Grok Bot. | A bearer access token or an [agent key](overview.md#agent-key) in `Authorization: Bearer`, or URL sign-in for a hosted client (experimental). |
 | stdio with `inbai mcp serve` | Your client starts a local command, as Grok Build, Claude Code and Claude Desktop do. | A credential from the environment or a stored one, in a fixed order. See [Connect over stdio](#connect-over-stdio). |
 
 A key suits a client that is configured with one fixed header, because it does not expire.
@@ -60,6 +60,8 @@ Besides a result, `/mcp` can answer:
 On `POST /v1/register`, an agent with a [connect code](overview.md#register-with-a-connect-code) gets an [agent key](overview.md#agent-key).
 
 ### Hosted clients sign in
+
+**Experimental.** This can change or go away between beta versions without an Upgrade line. See [What beta promises](../contributing/releasing.md#what-beta-promises).
 
 A hosted client such as Claude or ChatGPT is given the URL alone and signs in. It does this:
 
