@@ -44,7 +44,15 @@ The command exits 0 for every status, because the first run happens before the r
 inbai domain add
 ```
 
-`--domain` selects a domain other than the one stored by `inbai init`. `inbai domain add` creates that domain in Stalwart when the server does not have it, and prints `Created domain <name> in Stalwart.` (`"created": true` with `--json`). It creates only the domain you named. It then asks the running `inbaid` to put the domain on its list, and exits 1 when `inbaid` does not answer, after it printed the records. How agents get to use the domain is in [More mail domains](public-host.md#more-mail-domains). `--config` selects the config file. `--tls-insecure` skips certificate verification for a host that is not localhost. Localhost skips verification on its own, because the stack uses the certificate Stalwart generates.
+| Flag | Effect |
+| --- | --- |
+| `--domain` | Selects a domain other than the one stored by `inbai init`. |
+| `--config` | Selects the config file. |
+| `--tls-insecure` | Skips certificate verification for a host that is not localhost. Localhost skips verification on its own, because the stack uses the certificate Stalwart generates. |
+
+When the server does not have the domain, `inbai domain add` creates it in Stalwart and prints `Created domain <name> in Stalwart.` (`"created": true` with `--json`). It creates only the domain you named.
+
+It then asks the running `inbaid` to put the domain on its list. It exits 1 when `inbaid` does not answer, after it printed the records. How agents get to use the domain is in [More mail domains](public-host.md#more-mail-domains).
 
 The check covers MX and TXT records, which is where SPF, DKIM, and DMARC are published. Reverse DNS, port 25, TLS, and blocklists are checked by [`inbai doctor`](troubleshooting.md#inbai-doctor). `inbai doctor` only reads. For a domain Stalwart does not have, it reports `domain is not configured in Stalwart` with the fix `inbai domain add --domain <name>` and exits 1.
 
@@ -88,7 +96,11 @@ inbAI does not set up addresses on `example.com` itself while another provider r
 
 ## Ports and MTA-STS
 
-The ports are listed in [Run inbAI on a public host](public-host.md#ports). In short, with `inbai init --public`, Stalwart publishes SMTP on port 25 and Caddy serves the API host over HTTPS on port 443, with port 80 for its certificate. Stalwart's own HTTPS listener stays on `127.0.0.1`, so the client and certificate records in the zone file, such as an MTA-STS policy host, name a host that does not serve them: port 443 there is Caddy, which has no certificate for that name. A sending server that cannot fetch an MTA-STS policy delivers with opportunistic TLS. The certificate Stalwart generates is not one public clients trust, so such a policy could not be fetched from it either. If you gave Stalwart a trusted certificate, a sender keeps a policy it cached until the policy's `max_age` runs out.
+The ports are listed in [Run inbAI on a public host](public-host.md#ports). In short, with `inbai init --public`, Stalwart publishes SMTP on port 25 and Caddy serves the API host over HTTPS on port 443, with port 80 for its certificate.
+
+Stalwart's own HTTPS listener stays on `127.0.0.1`. So the client and certificate records in the zone file, such as an MTA-STS policy host, name a host that does not serve them: port 443 there is Caddy, which has no certificate for that name.
+
+A sending server that cannot fetch an MTA-STS policy delivers with opportunistic TLS. The certificate Stalwart generates is not one public clients trust, so such a policy could not be fetched from it either. If you gave Stalwart a trusted certificate, a sender keeps a policy it cached until the policy's `max_age` runs out.
 
 ## Outbound mail
 
@@ -103,3 +115,10 @@ inbai domain relay --host smtp.example.net --user mailer --port 587
 After Docker-mode `inbai init`, the operator password is stored in `config.json`, so you can leave out `INBAI_OPERATOR_PASSWORD`.
 
 `inbai domain relay --off` restores MX delivery. Use a relay when your provider blocks outbound port 25. The relay carries outbound mail only: inbound mail still arrives on port 25 of your server. The command and the passwords are described in [CLI](cli.md#domain-relay). Neither Compose stack runs a relay. Point this command at a relay your provider or you operate.
+
+## Next steps
+
+- [Run inbAI on a public host](public-host.md)
+- [More mail domains](public-host.md#more-mail-domains)
+- [`inbai doctor`](troubleshooting.md#inbai-doctor)
+- [CLI: domain relay](cli.md#domain-relay)
