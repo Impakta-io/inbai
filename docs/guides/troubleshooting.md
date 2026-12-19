@@ -1,4 +1,4 @@
-Status: current — `inbai doctor` reports DNS, reverse DNS, port 25, TLS, and blocklists. `inbaid` writes one JSON line per request. Common relay, init, and startup errors are covered below.
+Status: current — `inbai doctor` reports DNS, reverse DNS, port 25, TLS, blocklists, and whether agent registration is on. `inbaid` writes one JSON line per request. Common relay, init, and startup errors are covered below.
 
 # Troubleshooting
 
@@ -10,7 +10,7 @@ Status: current — `inbai doctor` reports DNS, reverse DNS, port 25, TLS, and b
 inbai doctor
 ```
 
-Each line is `ok` or `fix`. The command exits 0 only when every line is `ok`. After you publish DNS records, run `inbai doctor --wait 30m` to keep checking until every line is `ok`.
+Each check line is `ok` or `fix`. The command exits 0 only when every check line is `ok`. The last line, `Registration`, is not a check: it is neither `ok` nor `fix`, and it does not change the exit code. After you publish DNS records, run `inbai doctor --wait 30m` to keep checking until every check line is `ok`.
 
 | Line | A fix means |
 | --- | --- |
@@ -20,6 +20,7 @@ Each line is `ok` or `fix`. The command exits 0 only when every line is `ok`. Af
 | `API address` | Shown when `config.json` has `publicUrl`. Publish an `A` record for the API host name with the server's public IPv4 address. Remote MCP clients need IPv4. |
 | `TLS` | With `publicUrl`, the API host name must present a certificate public clients trust. After `inbai init --public`, Caddy obtains one once the `A` record resolves and inbound TCP 80 and 443 reach the host; `docker compose -f <config-dir>/stack/compose.yaml logs caddy` shows why it has not. Without `publicUrl`, the check is on port 443 of the mail host, and the certificate Stalwart generates does not pass. A local trial keeps this line as a fix. |
 | `Blocklist` | The address is listed, or the list refused the query. Request removal before sending mail. |
+| `Registration` | Not a check: never a fix, and it does not change the exit code or what `--wait` waits for. It says whether anyone with the connect code can register an agent. Run `inbai connect-code off` once your agents are connected. `not checked` says why, for example no token, or no answer from `inbaid` at the API URL. |
 
 `doctor` checks Spamhaus ZEN and SpamCop. It does not send a message.
 

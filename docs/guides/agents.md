@@ -14,6 +14,8 @@ The `inbai agent` commands read the token from the file, with nothing to export.
 
 Anyone who can read `config.json` is the operator. An AI agent with shell access on the same host can read it too, and then holds every permission on every inbox. Give an agent its own client credential. Run an agent that has a shell as a user that cannot read the config file.
 
+On a public host the operator routes answer from the internet, and this token is their only guard. See [What public mode puts on the internet](public-host.md#what-public-mode-puts-on-the-internet).
+
 ## Create an agent
 
 Create the client while `inbaid serve` is running:

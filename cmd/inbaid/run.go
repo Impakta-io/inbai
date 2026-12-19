@@ -183,6 +183,10 @@ func serve(args []string, stdout, stderr io.Writer, getenv func(string) string) 
 		Log:           stderr,
 	}).Handler()
 	writef(stdout, "listening on %s\n", *addr)
+	public, _ := publicURLSetting(cfg.PublicURL, getenv)
+	for _, line := range listenWarnings(*addr, public) {
+		writef(stderr, "%s\n", line)
+	}
 	if err := newHTTPServer(*addr, handler).ListenAndServe(); err != nil {
 		writef(stderr, "serve: %s\n", err)
 		return 1

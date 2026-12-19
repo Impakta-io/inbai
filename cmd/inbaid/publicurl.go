@@ -14,13 +14,7 @@ import (
 // WWW-Authenticate header. INBAI_PUBLIC_URL wins over publicUrl in the config
 // file. When neither is set it is the listen address over http, as before.
 func issuerURL(fromConfig string, getenv func(string) string, addr string) (string, error) {
-	raw := strings.TrimSpace(fromConfig)
-	name := "publicUrl"
-	if getenv != nil {
-		if v := strings.TrimSpace(getenv("INBAI_PUBLIC_URL")); v != "" {
-			raw, name = v, "INBAI_PUBLIC_URL"
-		}
-	}
+	raw, name := publicURLSetting(fromConfig, getenv)
 	if raw == "" {
 		return "http://" + addr, nil
 	}
@@ -29,6 +23,39 @@ func issuerURL(fromConfig string, getenv func(string) string, addr string) (stri
 		return "", errors.New(name + " " + err.Error())
 	}
 	return u, nil
+}
+
+// publicURLSetting returns the public URL as set, and the name of the setting it came
+// from. INBAI_PUBLIC_URL wins over publicUrl in the config file. raw is empty when neither
+// is set.
+func publicURLSetting(fromConfig string, getenv func(string) string) (raw, name string) {
+	raw = strings.TrimSpace(fromConfig)
+	name = "publicUrl"
+	if getenv != nil {
+		if v := strings.TrimSpace(getenv("INBAI_PUBLIC_URL")); v != "" {
+			raw, name = v, "INBAI_PUBLIC_URL"
+		}
+	}
+	return raw, name
+}
+
+// listenWarnings is what inbaid prints to stderr when it starts listening on addr. A host
+// that is not loopback, including an empty host, 0.0.0.0, and [::], lets other machines
+// connect over plain http. Without a public URL the sign-in issuer is then http://addr as
+// well, so a second line says so.
+func listenWarnings(addr, publicURL string) []string {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	if loopbackHost(host) {
+		return nil
+	}
+	lines := []string{"warning: inbaid listens on " + addr + ", which other machines can reach. It serves plain http. Make sure only this machine or an HTTPS proxy can connect."}
+	if strings.TrimSpace(publicURL) == "" {
+		lines = append(lines, "warning: no public URL is set, so sign-in names http://"+addr+" as its issuer. Set publicUrl in the config file or INBAI_PUBLIC_URL to the https URL clients use.")
+	}
+	return lines
 }
 
 // parsePublicURL accepts an https URL, or an http URL whose host is loopback,

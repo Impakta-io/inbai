@@ -403,10 +403,7 @@ func openAPI(configPath *string, stderr io.Writer, getenv func(string) string) (
 		writef(stderr, "read config: %s\n", err)
 		return config.File{}, "", apiClient{}, 1
 	}
-	base := cfg.APIURL
-	if base == "" {
-		base = config.DefaultAPIURL
-	}
+	base := apiBaseURL(cfg.APIURL, stderr)
 	token, code := resolveAPIToken(base, cfg, stderr, getenv)
 	if code != 0 {
 		return config.File{}, "", apiClient{}, code
@@ -415,42 +412,49 @@ func openAPI(configPath *string, stderr io.Writer, getenv func(string) string) (
 }
 
 func resolveAPIToken(base string, cfg config.File, stderr io.Writer, getenv func(string) string) (string, int) {
+	token, code, problem := lookupAPIToken(context.Background(), base, cfg, getenv)
+	if code != 0 {
+		writef(stderr, "%s\n", problem)
+	}
+	return token, code
+}
+
+// lookupAPIToken finds the bearer token in the same order as resolveAPIToken, and writes
+// nothing. On failure it returns the exit code and the message resolveAPIToken prints. A
+// token exchange ends after 30 seconds, or earlier when ctx ends.
+func lookupAPIToken(ctx context.Context, base string, cfg config.File, getenv func(string) string) (string, int, string) {
 	if getenv != nil {
 		if token := getenv("INBAI_OPERATOR_TOKEN"); token != "" {
-			return token, 0
+			return token, 0, ""
 		}
 		id := getenv("INBAI_CLIENT_ID")
 		secret := getenv("INBAI_CLIENT_SECRET")
 		if id != "" || secret != "" {
 			if id == "" || secret == "" {
-				writef(stderr, "INBAI_CLIENT_ID and INBAI_CLIENT_SECRET must both be set.\n")
-				return "", 2
+				return "", 2, "INBAI_CLIENT_ID and INBAI_CLIENT_SECRET must both be set."
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 			defer cancel()
 			token, err := exchangeToken(ctx, base, id, secret)
 			if err != nil {
-				writef(stderr, "auth: %s\n", err)
-				return "", 1
+				return "", 1, "auth: " + err.Error()
 			}
-			return token, 0
+			return token, 0, ""
 		}
 	}
 	if cfg.ClientID != "" && cfg.ClientSecret != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		token, err := exchangeToken(ctx, base, cfg.ClientID, cfg.ClientSecret)
 		if err != nil {
-			writef(stderr, "auth: %s\n", err)
-			return "", 1
+			return "", 1, "auth: " + err.Error()
 		}
-		return token, 0
+		return token, 0, ""
 	}
 	if cfg.OperatorToken != "" {
-		return cfg.OperatorToken, 0
+		return cfg.OperatorToken, 0, ""
 	}
-	writef(stderr, "INBAI_OPERATOR_TOKEN is required, or run inbai login.\n")
-	return "", 2
+	return "", 2, "INBAI_OPERATOR_TOKEN is required, or run inbai login."
 }
 
 func emit(stdout io.Writer, asJSON bool, text string, value any) {

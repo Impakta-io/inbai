@@ -153,6 +153,8 @@ Server
 
 Write the connect code down now. `init` shows it once and stores only its hash. An agent uses it to register itself in [step 9](#9-connect-an-agent). If you lose it, `inbai connect-code rotate` makes a new one once `inbaid` runs. A rerun of `init` keeps the code and does not show it again: it says `Connect code: already set` under `Connect agents` instead. `init` makes the code after the service step, so a Ctrl-C during that step leaves no code behind. Run `init` again to get one.
 
+Anyone with the code can register an agent. Once your agents are connected, run `inbai connect-code off`. See [What public mode puts on the internet](#what-public-mode-puts-on-the-internet).
+
 `Do next` can have more steps:
 
 - If the reverse DNS check warned, a step says to point the mail host at this server and to set its reverse DNS (PTR) at your VPS provider.
@@ -195,6 +197,22 @@ The `inbaid` row follows the API URL that `init` stores. With `--public`, when t
 Caddy proxies `/mcp`, `/v1/*`, `/oauth/*`, `/.well-known/*`, and `/healthz`, and answers `404` for every other path. That keeps `/metrics`, `/readyz`, and `/v1/hooks/ingest` reachable from the host only. `/healthz` is public and returns a fixed answer. Caddy's admin API is off, so restart the `caddy` container after you edit `<config-dir>/stack/Caddyfile`. A rerun of `init` replaces that file.
 
 Caddy writes an access log line for each request to the container log. Read it with `docker compose -f "<config-dir>/stack/compose.yaml" logs caddy`. Docker keeps at most five files of 10 MB each. Caddy writes the `Authorization` and `Cookie` headers as `REDACTED`. Each line holds the caller's IP address, so the log holds personal data. `inbaid` writes the same address in the `client` field of its [request log](troubleshooting.md#request-logs).
+
+### What public mode puts on the internet
+
+With `--public`, anyone on the internet can call the inbAI API on your API host. Know what guards it.
+
+- **Every `/v1/*` route answers from the internet,** the operator routes included. Caddy passes `/mcp`, `/v1/*`, `/oauth/*`, `/.well-known/*`, and `/healthz` to `inbaid`. Only `/v1/hooks/ingest` stays on the host.
+- **The operator token is the only guard on the operator routes.** A caller with it acts as you: it creates agents, grants inboxes, and reads, sends, and deletes mail in every inbox. The token is fixed and does not expire. Anyone who can read `config.json` holds it.
+- **Registration is on after `init`.** The connect code is the only guard on it. Anyone with the code can register an agent, up to 100 agents unless you set another limit. Each such agent can create its own inboxes and send mail from them.
+
+What to do:
+
+1. Keep `config.json` private. Do not copy it to a machine or a user an agent can use.
+2. Run `inbai connect-code off` when your agents are connected. `inbai connect-code on` turns registration back on.
+3. Run `inbai connect-code rotate` if the code got out. The old code stops working at once.
+
+`inbai doctor` prints a `Registration` line that says whether registration is on. The details are in [Agent credentials](agents.md#connect-code).
 
 ## 5. Publish the mail DNS records
 
@@ -254,9 +272,14 @@ Blocklist <server IPv4 address> bl.spamcop.net: ok
 Port 25 mail.agents.example.com: ok
 API address api.agents.example.com: ok
 TLS api.agents.example.com:443: ok
+Registration: on. Anyone with the connect code can register an agent (0 of 100 registered). Turn it off with: inbai connect-code off
 ```
 
-The command exits 0 only when every line is `ok`. A line that is not `ok` ends in `fix:` and says what to change. [Troubleshooting](troubleshooting.md#inbai-doctor) explains each kind of line. DNS and reverse DNS changes can take a while to spread, so `--wait 30m` keeps checking. It prints every line once, then checks again every 20 seconds and prints only the lines that changed, for example a `fix:` line that turns `ok`. When every line is `ok` it prints one summary line and exits 0. If 30 minutes pass first, it prints the lines that are still open and exits 1. Press Ctrl-C to stop earlier.
+The `Registration` line says whether agents can register with the connect code. It is not a check: it is neither `ok` nor `fix:`, and it changes neither the exit code nor what `--wait` waits for. When `doctor` cannot ask `inbaid`, it says `Registration: not checked` and why.
+
+The command exits 0 only when every check line is `ok`. A check line that is not `ok` ends in `fix:` and says what to change. [Troubleshooting](troubleshooting.md#inbai-doctor) explains each kind of line.
+
+DNS and reverse DNS changes can take a while to spread, so `--wait 30m` keeps checking. It prints every line once, then checks again every 20 seconds and prints only the lines that changed, for example a `fix:` line that turns `ok`. When every check line is `ok` it prints one summary line and exits 0. If 30 minutes pass first, it prints the lines that are still open and exits 1. Press Ctrl-C to stop earlier.
 
 `doctor` runs on the machine where you start it, so run it on the server. Its port 25 check does not prove that the internet can reach the port. Use the `nc` test from step 4 for that.
 

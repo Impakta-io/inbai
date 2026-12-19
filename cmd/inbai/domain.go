@@ -107,10 +107,7 @@ var errNotRegistered = errors.New("domain is not on the server's list")
 // is true. Without open a domain already on the list keeps its setting, so a rerun is safe.
 // On failure it writes what to do to stderr.
 func registerDomain(ctx context.Context, cfg config.File, name string, open bool, stderr io.Writer, getenv func(string) string) (apiDomain, error) {
-	base := cfg.APIURL
-	if base == "" {
-		base = config.DefaultAPIURL
-	}
+	base := apiBaseURL(cfg.APIURL, stderr)
 	retry := "The domain is in Stalwart, and inbaid does not list it yet. Run the command again: that is safe.\n"
 	token, code := resolveAPIToken(base, cfg, stderr, getenv)
 	if code != 0 {

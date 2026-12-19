@@ -83,6 +83,8 @@ docker compose up -d
 
 Expected: `stalwart` is recreated, and `inbaid` is running. `docker compose logs inbaid` no longer shows the waiting line.
 
+The log also shows a warning that `inbaid` listens on `0.0.0.0:8787`, which other machines can reach. That is expected here: the address is inside the container, and Docker publishes it on `127.0.0.1:8787` only. Check that the `ports` line of `inbaid` in `compose.yaml` still starts with `127.0.0.1:`. A second warning about the sign-in issuer goes away once step 8 sets `INBAI_PUBLIC_URL`.
+
 Leave recovery mode before you create an inbox. `inbaid` answers mail routes only after Stalwart serves HTTPS.
 
 ### 5. Publish the DNS records
@@ -112,6 +114,8 @@ Do not export `INBAI_OPERATOR_TOKEN`. `init` stores a generated token, the `inba
 Do these steps after step 6 when remote agents, or a hosted MCP client that signs in by URL, must reach the API. They start the `caddy` service, which is in the `public` profile and does not start otherwise. Caddy gets a certificate for your API host name and proxies `/mcp`, `/v1/*`, `/oauth/*`, `/.well-known/*`, and `/healthz` to the `inbaid` container over the Compose network. It answers `404` for every other path, so `/metrics`, `/readyz`, and `/v1/hooks/ingest` stay local. The route list is the one `inbai init --public` uses, and a test keeps the two equal. The sign-in design is in [ADR 0014](../../docs/adr/0014-authorization-code-sign-in.md), and the host requirements are in [Run inbAI on a public host](../../docs/guides/public-host.md).
 
 Stalwart's own HTTPS stays on `127.0.0.1:8443` (`HTTPS_BIND`) in both cases, so its JMAP and management API are never public. Do not set `HTTPS_BIND` to a public address.
+
+With Caddy started, every `/v1/*` route except `/v1/hooks/ingest` answers from the internet, operator routes included, and the operator token and the connect code are what guard them. See [What public mode puts on the internet](../../docs/guides/public-host.md#what-public-mode-puts-on-the-internet).
 
 ### 7. Point a DNS name at the server
 
