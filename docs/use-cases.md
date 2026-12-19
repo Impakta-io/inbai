@@ -16,7 +16,7 @@ Creating domains and inboxes stays with the operator. An agent can create an inb
 
 ## Several agents, one inbox
 
-A grant is a tuple of agent, inbox, and permissions. The permissions are `read`, `send`, `reply`, `delete`, and `manage`. One inbox can be granted to many agents. One agent can hold many inboxes.
+A grant is a tuple of agent, inbox, and permissions. The permissions are `read`, `send`, `reply`, `delete`, `manage`, and `owner`. One inbox can be granted to many agents. One agent can hold many inboxes.
 
 An operator can grant one agent `read` on an inbox and grant another agent `reply` and `send` on the same inbox. Each agent can use the inboxes and permissions named in its own grants.
 

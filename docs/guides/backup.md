@@ -254,6 +254,7 @@ The inbAI database holds:
 - client credentials
 - agent key hashes
 - agent registrations
+- agent suspensions
 - the connect code hash and its settings
 - the OAuth clients that registered for sign-in
 - the connections sign-in made
