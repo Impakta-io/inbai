@@ -51,7 +51,7 @@ What the script does:
 - Compares the archive's SHA-256 with its line in `checksums.txt` before it extracts anything. A mismatch, or a missing line, stops the script and installs nothing. The checksum file comes from the same release as the archive, so this detects a damaged or incomplete download. It does not detect a compromised release.
 - Checks for Docker Engine and the Compose plugin. When they are missing, it prints the next step and still installs the programs. It installs Docker only with `--docker`, and then it downloads Docker's script to a temporary file and runs that file.
 
-Expected: the last lines are `installed inbai and inbaid <version> in /usr/local/bin` and `Next: inbai init --public --domain <your-domain>`. That `Next` line is for a public server. For a trial on a Linux computer, follow the [Quickstart](quickstart.md) instead.
+Expected: the last lines are `installed inbai and inbaid <version> in /usr/local/bin` and `Next: inbai init --public --domain <your-domain>`. On Linux, a third line follows: `To run inbaid as a service, see docs/guides/install.md.` On macOS the output ends after the two lines. That `Next` line is for a public server. For a trial on a Linux computer, follow the [Quickstart](quickstart.md) instead.
 
 ### Homebrew
 
@@ -111,7 +111,7 @@ inbai service install
 `inbai service install` does the following:
 
 - Installs the unit file `packaging/systemd/inbaid.service` unchanged.
-- Writes a drop-in that sets `User=`, `INBAI_CONFIG`, and `ExecStart=` when `inbaid` is not at `/usr/local/bin/inbaid` or the `apiUrl` in `config.json` is an `http` loopback address with a port other than `127.0.0.1:8787` (it then adds `--addr` with that address, which is also where `init --public` points Caddy).
+- Always writes a drop-in that sets `User=` and `INBAI_CONFIG`. It adds `ExecStart=` when `inbaid` is not at `/usr/local/bin/inbaid` or the `apiUrl` in `config.json` is an `http` loopback address with a port, other than `http://127.0.0.1:8787` (it then adds `--addr` with that address, which is also where `init --public` points Caddy).
 - Runs `systemctl daemon-reload` and `systemctl enable --now inbaid`.
 - Waits up to 30 seconds for `inbaid` to answer on `/healthz`.
 
@@ -179,12 +179,10 @@ Upgrading Stalwart and the other containers is in [Run inbAI on a public host](p
 
 ## Uninstall
 
-Stop and remove the service and the programs:
+Remove the service first, then the programs. `inbai service uninstall` stops and disables the service and removes the unit and its `10-inbai.conf` drop-in:
 
 ```sh
-sudo systemctl disable --now inbaid
-sudo rm /etc/systemd/system/inbaid.service
-sudo systemctl daemon-reload
+inbai service uninstall
 sudo rm /usr/local/bin/inbai /usr/local/bin/inbaid
 ```
 
