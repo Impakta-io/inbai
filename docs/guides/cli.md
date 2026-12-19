@@ -2,9 +2,24 @@ Status: current
 
 # CLI
 
-`inbai help`, or `inbai` with no arguments, lists every command. `inbai help <command>`, or `--help` after any command, prints its usage, flags, and examples, which the [CLI reference](../reference/cli.md) also collects. `inbai version` prints `inbai` and the release version. A build from source prints `inbai 0.0.0-dev`.
+This page covers each `inbai` command group: what it does, its flags, and what it prints.
 
-Every command except `backup` and `restore` reads `<config-dir>/config.json` unless `--config` names another file. The path for each OS is in [install](install.md#config-directory). Commands that call `inbaid` authenticate with the first of these that is set: `INBAI_OPERATOR_TOKEN`, `INBAI_CLIENT_ID` with `INBAI_CLIENT_SECRET`, the client credentials `inbai login` stored, and `operatorToken` from that file. After `inbai init`, that is the operator token, with nothing to export. Flags go before the arguments, as in `inbai message get --json alice@example.com <message-id>`.
+- `inbai help`, or `inbai` with no arguments, lists every command.
+- `inbai help <command>`, or `--help` after any command, prints its usage, flags, and examples. The [CLI reference](../reference/cli.md) also collects them.
+- `inbai version` prints `inbai` and the release version. A build from source prints `inbai 0.0.0-dev`.
+
+Every command except `backup` and `restore` reads `<config-dir>/config.json` unless `--config` names another file. The path for each OS is in [install](install.md#config-directory).
+
+Commands that call `inbaid` authenticate with the first of these that is set:
+
+1. `INBAI_OPERATOR_TOKEN`
+2. `INBAI_CLIENT_ID` with `INBAI_CLIENT_SECRET`
+3. The client credentials `inbai login` stored
+4. `operatorToken` from that file
+
+After `inbai init`, that is the operator token, with nothing to export.
+
+Flags go before the arguments, as in `inbai message get --json alice@example.com <message-id>`.
 
 ## init
 
@@ -14,7 +29,49 @@ Every command except `backup` and `restore` reads `<config-dir>/config.json` unl
 inbai init --domain example.com
 ```
 
-By default, Docker mode writes a Compose stack into `<config-dir>/stack`, generates a PostgreSQL password, an operator password, and an operator token, pulls any missing images, starts Stalwart in recovery mode with an ephemeral password (never written to disk), bootstraps the domain, writes `config.json` (mode `0600`), and restarts Stalwart out of recovery mode. Stopped with Ctrl-C or `SIGTERM`, init also restarts Stalwart out of recovery mode before it exits; run it again to finish (see [Init was interrupted](troubleshooting.md#init-was-interrupted)). A config directory that init creates gets mode `0700`. An existing directory keeps its mode. Loopback-only ports (`8443`, `2525`, `5433`, `8080`) are used by default; pass `--public` on a server to bind ports `25` and `443` on all interfaces, or override ports with `--pg-port`, `--https-port`, `--smtp-port`, and `--recovery-port`. The stack publishes no SMTP submission port, because agents send through the API. `--submission-port` is deprecated and ignored. Init prints a notice when it is given. `--stack-dir` chooses another directory for the Compose files. With `--public`, init first checks that ports 25 (or `--smtp-port`), 80, and 443 are free, that outbound port 25 is open, and that the mail host's reverse DNS matches. A taken port stops init before it writes anything. The other two checks only warn. `--skip-preflight` skips all three. With `--json`, the output has a `preflight` array of `name`, `status` (`ok`, `warning`, or `skipped`), and `detail`. See [Set up the server](public-host.md#4-set-up-the-server). The stack keeps Stalwart's generated configuration in a temporary filesystem, so `docker compose down -v` removes every volume the stack creates.
+### What Docker mode does
+
+By default, Docker mode:
+
+1. Writes a Compose stack into `<config-dir>/stack`.
+2. Generates a PostgreSQL password, an operator password, and an operator token.
+3. Pulls any missing images.
+4. Starts Stalwart in recovery mode with an ephemeral password. The password is never written to disk.
+5. Bootstraps the domain.
+6. Writes `config.json` (mode `0600`).
+7. Restarts Stalwart out of recovery mode.
+
+> [!NOTE]
+> Stopped with Ctrl-C or `SIGTERM`, init also restarts Stalwart out of recovery mode before it exits. Run it again to finish. See [Init was interrupted](troubleshooting.md#init-was-interrupted).
+
+A config directory that init creates gets mode `0700`. An existing directory keeps its mode.
+
+The stack keeps Stalwart's generated configuration in a temporary filesystem, so `docker compose down -v` removes every volume the stack creates.
+
+### Ports
+
+Loopback-only ports (`8443`, `2525`, `5433`, `8080`) are used by default. To change that:
+
+- Pass `--public` on a server to bind ports `25` and `443` on all interfaces.
+- Or override ports with `--pg-port`, `--https-port`, `--smtp-port`, and `--recovery-port`.
+
+The stack publishes no SMTP submission port, because agents send through the API. `--submission-port` is deprecated and ignored. Init prints a notice when it is given.
+
+`--stack-dir` chooses another directory for the Compose files.
+
+### Checks before a public install
+
+With `--public`, init first runs three checks:
+
+| Check | When it fails |
+| --- | --- |
+| Ports 25 (or `--smtp-port`), 80, and 443 are free | A taken port stops init before it writes anything. |
+| Outbound port 25 is open | Init only warns. |
+| The mail host's reverse DNS matches | Init only warns. |
+
+`--skip-preflight` skips all three. With `--json`, the output has a `preflight` array of `name`, `status` (`ok`, `warning`, or `skipped`), and `detail`. See [Set up the server](public-host.md#4-set-up-the-server).
+
+### External mode
 
 To bootstrap an already-running Stalwart instance instead of starting Docker Compose, pass `--url` (or `--no-docker`) with `INBAI_RECOVERY_PASSWORD`:
 
@@ -23,23 +80,119 @@ export INBAI_RECOVERY_PASSWORD='the-recovery-password'
 inbai init --url http://127.0.0.1:8080 --domain example.com
 ```
 
-In external mode, init says so on the first line of standard error (not with `--json`) and names what chose it: `init: external mode, because INBAI_RECOVERY_PASSWORD is set in the environment`, or `--url is set`, or `--no-docker is set`. Docker mode is the default and prints no such line. A variable left in your shell therefore still selects external mode, but not silently. In external mode, `--public`, `--stack-dir`, `--pg-port`, `--https-port`, `--smtp-port`, and `--recovery-port` are an error (exit 2, nothing written), because only Docker mode uses them.
+In external mode, init says so on the first line of standard error (not with `--json`). The line names what chose it:
 
-`--hostname` defaults to `mail.<domain>` on a first run. A rerun keeps the stored mail host name unless you pass the flag. A value you pass is trimmed, lowercased, and stripped of one trailing dot, and must be a DNS host name with at least two labels (`mx.example.com`) or init exits with an error before it writes anything. `--stalwart-url` is the HTTPS URL stored for later commands (`https://127.0.0.1:8443` in local Docker mode, `https://127.0.0.1` with `--public` or external mode). `--api-url` is the address of `inbaid` that every later command uses (`http://127.0.0.1:8787` when you do not set it). It must be an http or https URL with a host. Use it when `inbaid` listens on another address or port, or to keep a second config apart from a server that already answers on 8787. A rerun keeps the stored address unless you pass the flag. `--config` sets the file path. `--json` prints the domain, the operator login, the retention period, the API URL, and the config path. It never prints the service API key, the operator token, the operator password, or the database URL. The command prints the retention period. A new install gets 30 days.
+- `init: external mode, because INBAI_RECOVERY_PASSWORD is set in the environment`
+- or `--url is set`
+- or `--no-docker is set`
 
-Docker's pull progress goes to standard error. The pull has 30 minutes. After it, Stalwart has 5 minutes to answer. On a timeout, init prints the Stalwart container's state, the last 40 lines of the Stalwart log, and the last 15 lines of the PostgreSQL log. When the PostgreSQL log shows a password failure, it also prints the command that removes volumes left by an earlier install with the same Compose project.
+Docker mode is the default and prints no such line. A variable left in your shell therefore still selects external mode, but not silently.
 
-Running init again reuses the domain, the roles, the accounts, the PostgreSQL password, the operator password, the operator token, and the retention period already saved on disk. It also brings the Stalwart side up to date: a role missing a permission inbAI needs gets it (permissions added by hand are kept), and Stalwart is set to write its own `Authentication-Results` header on every message it accepts. A config without an operator password gets a new one, and Docker mode sets it on `operator@<domain>`.
+In external mode, `--public`, `--stack-dir`, `--pg-port`, `--https-port`, `--smtp-port`, and `--recovery-port` are an error (exit 2, nothing written). Only Docker mode uses them.
 
-After writing `config.json`, init makes the server's first [connect code](agents.md#connect-code) when it can reach the inbAI database, as it can in Docker mode. It prints the code once, with the URL agents register at, and writes it to no file and no log. With `--public`, it makes the code after the service step, and it holds Ctrl-C and SIGTERM until it has printed the code, so a code is never made without being shown. `--json` returns it as `connectCode`. A rerun keeps the code and says one is set (`connectCodeSet` in JSON). When init has no database URL or cannot reach the database, it prints why and the command to run once `inbaid` is up, `inbai connect-code rotate` (`connectCodeNext` in JSON).
+### Flags
 
-With `--public` in Docker mode, init runs [`inbai service install`](#service) when the host is Linux with systemd, so `inbaid` runs as a service and starts at boot. It does this before it prints its result, because `sudo` may prompt for a password and the health check may take 30 seconds. `--no-service` skips it. If the service cannot be installed (no systemd, not Linux, `sudo` missing or refused, `inbaid` not found), init still succeeds. The `Server` group says why, and `Do next` has a step to run `inbai service install`, or `inbaid serve`. With `--json`, init does not prompt: it installs the service only when it is root or `sudo -n true` succeeds, and it adds a `service` object (`installed`, `detail`) to the output. Local init and external mode never touch systemd.
+| Flag | What it does |
+| --- | --- |
+| `--hostname` | The mail host name. It defaults to `mail.<domain>` on a first run. A rerun keeps the stored mail host name unless you pass the flag. |
+| `--stalwart-url` | The HTTPS URL stored for later commands: `https://127.0.0.1:8443` in local Docker mode, `https://127.0.0.1` with `--public` or external mode. |
+| `--api-url` | The address of `inbaid` that every later command uses (`http://127.0.0.1:8787` when you do not set it). It must be an http or https URL with a host. A rerun keeps the stored address unless you pass the flag. |
+| `--config` | Sets the file path. |
+| `--json` | Prints the domain, the operator login, the retention period, the API URL, and the config path. |
 
-In Docker mode, init ends with one summary on standard output, in groups. `Save now` has the connect code, when init made one. `Connect agents` has the URLs agents use, and says when a code is already set. `Do next` numbers the steps left. A local init lists how to start `inbaid serve` and send a first message. A public init lists the DNS records, the ports, and `inbai doctor --wait 30m`. `Required DNS records` (public only) lists each record that mail needs, with its status, and names the optional ones. Which records are required is in [Domain setup](domain-setup.md#the-records). `Server` has the service, the config path, the stack and how to stop it, the API URL, the operator login, and the retention period. External mode prints one line per fact instead, and ends with `Set STALWART_RECOVERY_MODE=0 and start the stack again before sending mail.`
+A `--hostname` value you pass is trimmed, lowercased, and stripped of one trailing dot. It must be a DNS host name with at least two labels (`mx.example.com`), or init exits with an error before it writes anything.
 
-On a host that is a public install, init without `--public` refuses before it writes or starts anything and exits 2: `this host is a public install; add --public to keep it, or --local to switch it back to a local trial.` A host counts as public when `config.json` has the `publicUrl` that `--public` wrote, or when the stack's `.env` has the `public` profile or publishes SMTP or HTTPS on every interface, as an install older than Caddy does. `--local` states that you mean to switch back: init then writes a local stack, removes the Caddy container, and clears `publicUrl` if `--public` wrote it, that is if it is `https://` and the host in the stack's `Caddyfile`. A `publicUrl` set by hand stays. The `inbaid` service stays installed; `inbai service uninstall` removes it. Init lists what changed, or adds a `switchedToLocal` object to the `--json` output. `--local` on a host that is not public changes nothing. `--local` with `--public`, and `--local` in external mode, are usage errors. See [Switch back to a local trial](public-host.md#switch-back-to-a-local-trial).
+Use `--api-url` when `inbaid` listens on another address or port. Also use it to keep a second config apart from a server that already answers on 8787.
 
-In Docker mode, a rerun also checks the saved API key against Stalwart. If Stalwart answers 401 or 403, as it does after `docker compose down -v`, init issues a new key and saves it. If the check fails any other way, init keeps the key and says so.
+`--json` never prints the service API key, the operator token, the operator password, or the database URL.
+
+The command prints the retention period. A new install gets 30 days.
+
+### Pull and start-up timeouts
+
+Docker's pull progress goes to standard error. The pull has 30 minutes. After it, Stalwart has 5 minutes to answer.
+
+On a timeout, init prints:
+
+- the Stalwart container's state
+- the last 40 lines of the Stalwart log
+- the last 15 lines of the PostgreSQL log
+
+When the PostgreSQL log shows a password failure, it also prints the command that removes volumes left by an earlier install with the same Compose project.
+
+### The first connect code
+
+After writing `config.json`, init makes the server's first [connect code](agents.md#connect-code) when it can reach the inbAI database, as it can in Docker mode.
+
+- It prints the code once, with the URL agents register at. It writes it to no file and no log.
+- With `--public`, it makes the code after the service step. It holds Ctrl-C and SIGTERM until it has printed the code, so a code is never made without being shown.
+- `--json` returns it as `connectCode`.
+- A rerun keeps the code and says one is set (`connectCodeSet` in JSON).
+- When init has no database URL or cannot reach the database, it prints why. It also prints the command to run once `inbaid` is up, `inbai connect-code rotate` (`connectCodeNext` in JSON).
+
+### Service install on a public host
+
+With `--public` in Docker mode, init runs [`inbai service install`](#service) when the host is Linux with systemd. Then `inbaid` runs as a service and starts at boot.
+
+It does this before it prints its result, because `sudo` may prompt for a password and the health check may take 30 seconds. `--no-service` skips it.
+
+If the service cannot be installed, init still succeeds. That covers no systemd, not Linux, `sudo` missing or refused, and `inbaid` not found. The `Server` group says why, and `Do next` has a step to run `inbai service install`, or `inbaid serve`.
+
+With `--json`, init does not prompt. It installs the service only when it is root or `sudo -n true` succeeds. It adds a `service` object (`installed`, `detail`) to the output.
+
+Local init and external mode never touch systemd.
+
+### The summary
+
+In Docker mode, init ends with one summary on standard output, in groups:
+
+| Group | What it has |
+| --- | --- |
+| `Save now` | The connect code, when init made one. |
+| `Connect agents` | The URLs agents use. It says when a code is already set. |
+| `Do next` | The steps left, numbered. A local init lists how to start `inbaid serve` and send a first message. A public init lists the DNS records, the ports, and `inbai doctor --wait 30m`. |
+| `Required DNS records` | Public only. Each record that mail needs, with its status. It names the optional ones. Which records are required is in [Domain setup](domain-setup.md#the-records). |
+| `Server` | The service, the config path, the stack and how to stop it, the API URL, the operator login, and the retention period. |
+
+External mode prints one line per fact instead. It ends with `Set STALWART_RECOVERY_MODE=0 and start the stack again before sending mail.`
+
+### Public and local hosts
+
+On a host that is a public install, init without `--public` refuses before it writes or starts anything, and exits 2: `this host is a public install; add --public to keep it, or --local to switch it back to a local trial.`
+
+A host counts as public when one of these is true:
+
+- `config.json` has the `publicUrl` that `--public` wrote.
+- The stack's `.env` has the `public` profile.
+- The stack's `.env` publishes SMTP or HTTPS on every interface, as an install older than Caddy does.
+
+`--local` states that you mean to switch back. Init then:
+
+- writes a local stack
+- removes the Caddy container
+- clears `publicUrl` if `--public` wrote it, that is if it is `https://` and the host in the stack's `Caddyfile`
+
+A `publicUrl` set by hand stays. The `inbaid` service stays installed; `inbai service uninstall` removes it. Init lists what changed, or adds a `switchedToLocal` object to the `--json` output.
+
+`--local` on a host that is not public changes nothing. `--local` with `--public`, and `--local` in external mode, are usage errors. See [Switch back to a local trial](public-host.md#switch-back-to-a-local-trial).
+
+### Run init again
+
+Running init again reuses what is already saved on disk: the domain, the roles, the accounts, the PostgreSQL password, the operator password, the operator token, and the retention period.
+
+It also brings the Stalwart side up to date:
+
+- A role missing a permission inbAI needs gets it. Permissions added by hand are kept.
+- Stalwart is set to write its own `Authentication-Results` header on every message it accepts.
+
+A config without an operator password gets a new one, and Docker mode sets it on `operator@<domain>`.
+
+In Docker mode, a rerun also checks the saved API key against Stalwart:
+
+| Stalwart's answer | What init does |
+| --- | --- |
+| 401 or 403, as after `docker compose down -v` | Issues a new key and saves it. |
+| The check fails any other way | Keeps the key and says so. |
 
 ## service
 
@@ -51,18 +204,33 @@ inbai service install
 
 On Linux with systemd, it:
 
-1. Finds the user (the current user), the absolute path of `config.json` (`--config`, else the default path), and the absolute path of `inbaid` (`--inbaid`, else the `inbaid` next to `inbai`, else the one on `PATH`). It stops with a message if the config file does not exist or `inbaid` is not found. It refuses a user name or path that has whitespace, `%`, `$`, a quote, or a backslash, because it does not escape them for systemd.
-2. Writes the packaged unit, unchanged, to `/etc/systemd/system/inbaid.service`, and a drop-in, `/etc/systemd/system/inbaid.service.d/10-inbai.conf`, that sets `User=`, `Environment=INBAI_CONFIG=`, and, when `inbaid` is not at `/usr/local/bin/inbaid`, `ExecStart=`.
-3. Runs `systemctl daemon-reload` and `systemctl enable --now inbaid`, and `systemctl restart inbaid` when the service was already running, so a changed drop-in takes effect.
+1. Finds the user, the config file, and `inbaid`:
+   - the user is the current user
+   - the absolute path of `config.json` comes from `--config`, else the default path
+   - the absolute path of `inbaid` comes from `--inbaid`, else the `inbaid` next to `inbai`, else the one on `PATH`
+
+   It stops with a message if the config file does not exist or `inbaid` is not found. It refuses a user name or path that has whitespace, `%`, `$`, a quote, or a backslash, because it does not escape them for systemd.
+2. Writes the packaged unit, unchanged, to `/etc/systemd/system/inbaid.service`. It also writes a drop-in, `/etc/systemd/system/inbaid.service.d/10-inbai.conf`, that sets `User=`, `Environment=INBAI_CONFIG=`, and, when `inbaid` is not at `/usr/local/bin/inbaid`, `ExecStart=`.
+3. Runs `systemctl daemon-reload` and `systemctl enable --now inbaid`. When the service was already running, it also runs `systemctl restart inbaid`, so a changed drop-in takes effect.
 4. Waits up to 30 seconds for `GET <apiUrl>/healthz` to answer 200. On a timeout it prints `journalctl -u inbaid -e` and exits 1.
 
-When the user is not root, each privileged step runs through `sudo`, which may prompt. If `sudo` is not installed, the command prints the commands to run as root. `--dry-run` prints the two files and every command and changes nothing. `--json` prints the result. On macOS, Windows, or a Linux host without systemd, it changes nothing and exits 1.
+When the user is not root, each privileged step runs through `sudo`, which may prompt. If `sudo` is not installed, the command prints the commands to run as root.
 
-`inbai service status` prints whether the service is active and enabled and whether `/healthz` answers, and exits 1 unless it is active and answering. `inbai service uninstall` stops and disables the service and removes the unit and the drop-in. It leaves `config.json` and the containers alone.
+| Flag | What it does |
+| --- | --- |
+| `--dry-run` | Prints the two files and every command, and changes nothing. |
+| `--json` | Prints the result. |
+
+On macOS, Windows, or a Linux host without systemd, it changes nothing and exits 1.
+
+### Status and uninstall
+
+- `inbai service status` prints whether the service is active and enabled, and whether `/healthz` answers. It exits 1 unless the service is active and answering.
+- `inbai service uninstall` stops and disables the service and removes the unit and the drop-in. It leaves `config.json` and the containers alone.
 
 ## login
 
-`inbai login` verifies credentials against `inbaid` and saves them in the config file (mode `0600`) so later commands do not require exporting tokens on every run.
+`inbai login` verifies credentials against `inbaid` and saves them in the config file (mode `0600`). Later commands then do not require exporting tokens on every run.
 
 With an operator token:
 
@@ -73,8 +241,6 @@ export INBAI_OPERATOR_TOKEN='the-operator-token'
 inbai login --url http://127.0.0.1:8787
 ```
 
-On the host where `inbai init` ran, the CLI already has the token and no login is needed. Use `login` to run the CLI on another machine. Put a TLS reverse proxy in front of `inbaid`, then run `inbai login --url https://inbai.example.com` there. That writes a config file with only `apiUrl` and the credential, so `init`, `domain add`, `domain relay`, and `doctor` stay on the server host. Message commands and `inbox delete` look an address up in the `inboxes` map of the local config, which `inbox create` and `inbox generate` fill on the machine that ran them.
-
 With an OAuth client credential:
 
 ```sh
@@ -82,17 +248,56 @@ export INBAI_CLIENT_SECRET='the-client-secret'
 inbai login --url http://127.0.0.1:8787 --client-id <client-id>
 ```
 
-`--url` updates `apiUrl` in the config file (defaulting to the saved `apiUrl` or `http://127.0.0.1:8787`). `INBAI_CLIENT_ID` may be used instead of `--client-id`. `--json` prints the API URL, auth mode, client id (when set), and config path; it does not print secrets or bearer tokens. Logging in with a client id stores `clientId` and `clientSecret` and leaves `operatorToken` in the config file, because `inbaid serve` reads its operator token from that file. The CLI then acts as that client, since stored client credentials come before the stored `operatorToken`. `inbai login --clear` removes the stored `clientId` and `clientSecret` only and leaves `operatorToken`. Logging in with `INBAI_OPERATOR_TOKEN` stores that token and removes the stored client credentials. Environment variables (`INBAI_OPERATOR_TOKEN`, `INBAI_CLIENT_ID`/`INBAI_CLIENT_SECRET`) still take precedence over stored credentials when set.
+### Run the CLI on another machine
+
+On the host where `inbai init` ran, the CLI already has the token and no login is needed. Use `login` to run the CLI on another machine:
+
+1. Put a TLS reverse proxy in front of `inbaid`.
+2. Run `inbai login --url https://inbai.example.com` on the other machine.
+
+That writes a config file with only `apiUrl` and the credential. So `init`, `domain add`, `domain relay`, and `doctor` stay on the server host.
+
+Message commands and `inbox delete` look an address up in the `inboxes` map of the local config. `inbox create` and `inbox generate` fill that map on the machine that ran them.
+
+### Flags
+
+| Flag | What it does |
+| --- | --- |
+| `--url` | Updates `apiUrl` in the config file. It defaults to the saved `apiUrl` or `http://127.0.0.1:8787`. |
+| `--client-id` | The client id to log in with. `INBAI_CLIENT_ID` may be used instead. |
+| `--json` | Prints the API URL, auth mode, client id (when set), and config path. It does not print secrets or bearer tokens. |
+| `--clear` | Removes the stored `clientId` and `clientSecret` only, and leaves `operatorToken`. |
+
+### What login stores
+
+- Logging in with a client id stores `clientId` and `clientSecret`. It leaves `operatorToken` in the config file, because `inbaid serve` reads its operator token from that file.
+- The CLI then acts as that client, since stored client credentials come before the stored `operatorToken`.
+- Logging in with `INBAI_OPERATOR_TOKEN` stores that token and removes the stored client credentials.
+
+Environment variables (`INBAI_OPERATOR_TOKEN`, `INBAI_CLIENT_ID`/`INBAI_CLIENT_SECRET`) still take precedence over stored credentials when set.
 
 ## domain add
 
-`inbai domain add` prints the DNS zone file for the domain in the config file and checks the MX and TXT records. `--json` prints the zone and each check. `--tls-insecure` skips certificate verification for a Stalwart URL that is not on localhost. `domain relay` and `doctor` take the same flag. The details are in [domain setup](domain-setup.md).
+`inbai domain add` prints the DNS zone file for the domain in the config file and checks the MX and TXT records. The details are in [domain setup](domain-setup.md).
 
-`inbai domain add --domain example.org` adds another mail domain to the server. It creates the domain in Stalwart, prints its DNS records, and asks the running `inbaid` to put the domain on its list. `inbaid` needs PostgreSQL for that list.
+| Flag | What it does |
+| --- | --- |
+| `--json` | Prints the zone and each check. |
+| `--tls-insecure` | Skips certificate verification for a Stalwart URL that is not on localhost. `domain relay` and `doctor` take the same flag. |
+
+### Add another mail domain
+
+`inbai domain add --domain example.org` adds another mail domain to the server:
 
 ```sh
 inbai domain add --domain example.org
 ```
+
+It does three things:
+
+1. Creates the domain in Stalwart.
+2. Prints its DNS records.
+3. Asks the running `inbaid` to put the domain on its list. `inbaid` needs PostgreSQL for that list.
 
 The new domain is operator-only: you can create inboxes in it, and agents cannot. `--open` opens it to agents in the same run, as `inbai domain open` does.
 
@@ -102,9 +307,13 @@ When `inbaid` does not answer, the command still prints the records, says that `
 
 These three commands call `inbaid` with the operator token. They need `inbaid` to have a database.
 
-`inbai domain list` prints each mail domain and whether it is open to agents or operator-only. The config domain is first. `--json` prints the API response.
+| Command | What it does |
+| --- | --- |
+| `inbai domain list` | Prints each mail domain and whether it is open to agents or operator-only. The config domain is first. `--json` prints the API response. |
+| `inbai domain open example.org` | Lets every agent that may create inboxes create them in that domain. |
+| `inbai domain close example.org` | Makes the domain operator-only again. |
 
-`inbai domain open example.org` lets every agent that may create inboxes create them in that domain. `inbai domain close example.org` makes the domain operator-only again. Both apply to the next request, with no restart of `inbaid`.
+Open and close both apply to the next request, with no restart of `inbaid`.
 
 - Publish the domain's DNS records before you open it. Mail to an address in a domain without them does not arrive.
 - Closing a domain stops agents from creating inboxes in it. The inboxes it holds keep sending and receiving, and their grants do not change.
@@ -116,22 +325,56 @@ The whole flow is in [more mail domains](public-host.md#more-mail-domains).
 
 ## domain relay
 
-`inbai domain relay` sends mail for other domains through an authenticated SMTP relay. Mail for a domain this server hosts stays local. The password is `INBAI_RELAY_PASSWORD`. The command signs in as `operator@<domain>`. It does not use the service API key.
-
-The operator password is `INBAI_OPERATOR_PASSWORD` when it is set. Otherwise the command uses the operator password that Docker-mode `inbai init` stored in `config.json`. After external-mode init, the operator password is the value init used as `INBAI_RECOVERY_PASSWORD`, so export one of the two.
+`inbai domain relay` sends mail for other domains through an authenticated SMTP relay. Mail for a domain this server hosts stays local.
 
 ```sh
 export INBAI_RELAY_PASSWORD='the-relay-password'
 inbai domain relay --host smtp.example.net --user mailer
 ```
 
-`--port` defaults to 587. `--implicit-tls` is for a relay that uses TLS from the first byte. `--allow-invalid-certs` accepts a certificate that does not validate. `--json` prints the host, port, and user. It does not print the password. `inbai domain relay --off` sends other domains to their MX hosts again.
+### Passwords
 
-The operator role holds the route permissions. The service account does not receive them. If Stalwart refuses the change, run `inbai init` again: a rerun adds any permission a role is missing. Docker mode starts recovery mode itself. An external Stalwart must be in recovery mode first.
+- The relay password is `INBAI_RELAY_PASSWORD`.
+- The command signs in as `operator@<domain>`. It does not use the service API key.
+- The operator password is `INBAI_OPERATOR_PASSWORD` when it is set. Otherwise the command uses the operator password that Docker-mode `inbai init` stored in `config.json`.
+- After external-mode init, the operator password is the value init used as `INBAI_RECOVERY_PASSWORD`, so export one of the two.
+
+### Flags
+
+| Flag | What it does |
+| --- | --- |
+| `--port` | Defaults to 587. |
+| `--implicit-tls` | For a relay that uses TLS from the first byte. |
+| `--allow-invalid-certs` | Accepts a certificate that does not validate. |
+| `--json` | Prints the host, port, and user. It does not print the password. |
+| `--off` | Sends other domains to their MX hosts again. |
+
+### If Stalwart refuses the change
+
+The operator role holds the route permissions. The service account does not receive them.
+
+If Stalwart refuses the change, run `inbai init` again: a rerun adds any permission a role is missing. Docker mode starts recovery mode itself. An external Stalwart must be in recovery mode first.
 
 ## doctor
 
-`inbai doctor` checks the same MX and TXT records, then checks reverse DNS, port 25, TLS on port 443, and the Spamhaus ZEN and SpamCop blocklists. `--json` prints each check and whether the report is healthy. `--wait 30m` keeps checking every 20 seconds until every check passes or the time runs out, and prints only the lines that changed after the first list; it exits 1 when the time runs out, and `--json` then prints once at the end. A healthy report exits 0. Any check that needs a fix exits 1. How to read a line is in [troubleshooting](troubleshooting.md).
+`inbai doctor` checks the same MX and TXT records, then checks:
+
+- reverse DNS
+- port 25
+- TLS on port 443
+- the Spamhaus ZEN and SpamCop blocklists
+
+| Flag | What it does |
+| --- | --- |
+| `--json` | Prints each check and whether the report is healthy. |
+| `--wait 30m` | Keeps checking every 20 seconds until every check passes or the time runs out. After the first list, it prints only the lines that changed. It exits 1 when the time runs out, and `--json` then prints once at the end. |
+
+| Exit code | When |
+| --- | --- |
+| `0` | The report is healthy. |
+| `1` | Any check needs a fix. |
+
+How to read a line is in [troubleshooting](troubleshooting.md).
 
 ## inbox create
 
