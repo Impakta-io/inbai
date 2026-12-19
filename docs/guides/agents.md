@@ -125,7 +125,7 @@ What a registered agent gets:
 
 At most 100 agents register unless you set another limit. `inbai connect-code limit 500` sets it, and `inbai connect-code limit 0` removes it. At the limit, registration answers `403`. A lower limit removes no agent that already registered.
 
-A wrong code, and any code while registration is off, is `401`. There is no lockout and no rate limit: the 80 random bits make guessing impractical. Each refusal is counted, and `status` shows the count. The audit log gets at most one `connect-code.refused` row a minute, with the count so far, also when several `inbaid` processes share one database. A count that keeps rising means someone is guessing. Rotate the code, or turn registration off.
+A wrong code, and any code while registration is off, is `401`. Registration is never locked for everyone: the 80 random bits make guessing impractical. One address is limited: after 10 wrong codes or refused bearers from it in a minute, that address gets `429` with `Retry-After: 60` at `POST /v1/register` and on the sign-in page until the minute has passed, and every other address can still register. Loopback and private addresses are never limited. Each refusal is counted, and `status` shows the count. The audit log gets at most one `connect-code.refused` row a minute, with the count so far, also when several `inbaid` processes share one database. A count that keeps rising means someone is guessing. Rotate the code, or turn registration off.
 
 The audit log records `agent.register` with the new agent as the actor and its label, and `connect-code.rotate`, `connect-code.on`, `connect-code.off`, and `connect-code.limit` with the operator as the actor. It never records a code.
 
@@ -193,7 +193,7 @@ Either way no agent is created, and the agent keeps its id, grants, and inboxes.
 - It works while registration is off and when the server is at its agent limit, and it adds no agent to the count. It still needs PostgreSQL and the Stalwart mail backend; without them the route answers `503`.
 - A client credential that is not the operator's, an agent key, a registration, or a connection must name the agent. Any other name is `404`.
 - A suspended agent gets no code: the route answers `409`. A code made before a suspension is refused while the agent is suspended.
-- At `POST /v1/register`, an agent that holds ten keys that are not revoked gets `429`. The code stays unused until it expires, so revoke a key and the same code works.
+- At `POST /v1/register`, an agent that holds ten keys that are not revoked gets `429`. The code stays unused until it expires, so revoke a key and the same code works. A `429` with `Retry-After: 60` is the limit on wrong codes from one address, described under [Connect code](#connect-code): the same code works after that minute.
 - The agent's earlier keys and connections keep working. When the old client is gone because a device was lost or a key leaked, revoke them with `inbai agent key revoke` and `inbai connection revoke`.
 
 A reconnect code grants an existing agent's inboxes, so it is more sensitive than the connect code. Give it only to the person who runs that agent's client, over a channel others cannot read. `inbaid` never logs it, and a backup holds none. The audit log records `agent.reconnect.issue` with the operator as the actor and the agent as the target, and `agent.reconnect.use` with the agent as the actor and the key id or connection id it made. It never records the code.
