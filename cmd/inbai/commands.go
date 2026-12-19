@@ -39,9 +39,11 @@ var commands = []cli.Command{
 		Summary: "Set up Stalwart, PostgreSQL, the domain, and config.json",
 		Usage:   []string{"inbai init --domain name [--public [--api-host name] [--skip-preflight] [--no-service] | --local] [--no-docker] [--url url] [--api-url url] [--hostname name] [--stalwart-url url] [--stack-dir dir] [--config path] [--json]"},
 		Description: "With Docker Compose, init writes a stack into <config-dir>/stack, starts PostgreSQL and Stalwart, " +
-			"bootstraps the domain, and writes config.json with mode 0600. Ports bind to loopback unless --public is given.\n\n" +
+			"bootstraps the domain, and writes config.json with mode 0600. Ports bind to loopback unless --public is given. " +
+			"A rerun keeps the mail host name, the API host name and the ports it stored. A flag you leave out keeps its stored value. " +
+			"A flag you give changes it, and init prints one line that says what changes.\n\n" +
 			"--public publishes SMTP on port 25 and adds a Caddy container on ports 80 and 443 that obtains a certificate for " +
-			"--api-host (default api.<domain>) and proxies it to inbaid on 127.0.0.1:8787. Stalwart's HTTPS stays on loopback. " +
+			"--api-host (default api.<domain>, or on a rerun the host it stored) and proxies it to inbaid on 127.0.0.1:8787. Stalwart's HTTPS stays on loopback. " +
 			"init writes publicUrl https://<api-host> and prints the A record to publish. Public mode needs a Linux host. " +
 			"Before it writes anything, --public checks that ports 25, 80 and 443 are free (an error), that outbound port 25 is open, " +
 			"and that the mail host's reverse DNS matches (warnings); --skip-preflight skips these checks. " +

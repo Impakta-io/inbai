@@ -159,7 +159,7 @@ Read the **Upgrade:** lines in the [changelog](../../CHANGELOG.md) for every ver
 
 1. Back up first. See [Back up an install made by `inbai init`](backup.md#back-up-an-install-made-by-inbai-init).
 2. Install the newer programs the same way you installed the old ones. The install script replaces both in place.
-3. Run `inbai init` again with the same domain and the same flags. It keeps your domain, accounts, passwords, operator token, and retention period, and it adds any Stalwart permission or setting that the new version needs.
+3. Run `inbai init` again with the same domain. It keeps your domain, accounts, passwords, operator token, and retention period, and it adds any Stalwart permission or setting that the new version needs. A flag you leave out keeps its stored value, such as the mail host name, the API host name, or a port. A flag you give changes it, and `init` prints one line that says what changes.
 4. Restart `inbaid`: `sudo systemctl restart inbaid`, or stop `inbaid serve` and start it again.
 
 If the new version does not work, see [Roll back an upgrade](backup.md#roll-back-an-upgrade).

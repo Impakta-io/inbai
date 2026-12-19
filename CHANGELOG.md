@@ -21,6 +21,7 @@ Changes since `v0.1.0-alpha.8`. No upgrade steps.
 
 ### Fixed
 
+- A rerun of `inbai init` without `--hostname`, `--api-host`, `--pg-port`, `--https-port`, `--smtp-port`, or `--recovery-port` keeps the value the first run stored. It used to go back to the default, such as `mail.<domain>` or `api.<domain>`. A flag you give still changes the value, and `init` prints one line that says what changes. The SMTP port still moves to 25 with a first `--public` and back with `--local`.
 - `inbai init --public` no longer shows a carrier-grade NAT or reserved address (such as one in `100.64.0.0/10`) as the value of the API `A` record. It shows the placeholder, as it does for a private address.
 
 ## v0.1.0-alpha.8 (2026-12-18)
