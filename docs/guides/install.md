@@ -111,7 +111,7 @@ inbai service install
 `inbai service install` does the following:
 
 - Installs the unit file `packaging/systemd/inbaid.service` unchanged.
-- Always writes a drop-in that sets `User=` and `INBAI_CONFIG`. It adds `ExecStart=` when `inbaid` is not at `/usr/local/bin/inbaid` or the `apiUrl` in `config.json` is an `http` loopback address with a port other than `127.0.0.1:8787` (it then adds `--addr` with that address, which is also where `init --public` points Caddy).
+- Always writes a drop-in that sets `User=` and `INBAI_CONFIG`. It adds `ExecStart=` when `inbaid` is not at `/usr/local/bin/inbaid` or the `apiUrl` in `config.json` is an `http` loopback address with a port, other than `http://127.0.0.1:8787` (it then adds `--addr` with that address, which is also where `init --public` points Caddy).
 - Runs `systemctl daemon-reload` and `systemctl enable --now inbaid`.
 - Waits up to 30 seconds for `inbaid` to answer on `/healthz`.
 
