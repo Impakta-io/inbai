@@ -412,7 +412,7 @@ func openAPI(configPath *string, stderr io.Writer, getenv func(string) string) (
 }
 
 func resolveAPIToken(base string, cfg config.File, stderr io.Writer, getenv func(string) string) (string, int) {
-	token, code, problem := lookupAPIToken(base, cfg, getenv)
+	token, code, problem := lookupAPIToken(context.Background(), base, cfg, getenv)
 	if code != 0 {
 		writef(stderr, "%s\n", problem)
 	}
@@ -420,8 +420,9 @@ func resolveAPIToken(base string, cfg config.File, stderr io.Writer, getenv func
 }
 
 // lookupAPIToken finds the bearer token in the same order as resolveAPIToken, and writes
-// nothing. On failure it returns the exit code and the message resolveAPIToken prints.
-func lookupAPIToken(base string, cfg config.File, getenv func(string) string) (string, int, string) {
+// nothing. On failure it returns the exit code and the message resolveAPIToken prints. A
+// token exchange ends after 30 seconds, or earlier when ctx ends.
+func lookupAPIToken(ctx context.Context, base string, cfg config.File, getenv func(string) string) (string, int, string) {
 	if getenv != nil {
 		if token := getenv("INBAI_OPERATOR_TOKEN"); token != "" {
 			return token, 0, ""
@@ -432,7 +433,7 @@ func lookupAPIToken(base string, cfg config.File, getenv func(string) string) (s
 			if id == "" || secret == "" {
 				return "", 2, "INBAI_CLIENT_ID and INBAI_CLIENT_SECRET must both be set."
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 			defer cancel()
 			token, err := exchangeToken(ctx, base, id, secret)
 			if err != nil {
@@ -442,7 +443,7 @@ func lookupAPIToken(base string, cfg config.File, getenv func(string) string) (s
 		}
 	}
 	if cfg.ClientID != "" && cfg.ClientSecret != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		token, err := exchangeToken(ctx, base, cfg.ClientID, cfg.ClientSecret)
 		if err != nil {

@@ -122,9 +122,9 @@ type doctorAPI struct {
 	getenv func(string) string
 }
 
-// doctorRegistrationTimeout bounds the call to inbaid, so a server that hangs does not
-// hold up the other checks.
-const doctorRegistrationTimeout = 10 * time.Second
+// doctorRegistrationTimeout bounds the token exchange and the call to inbaid together, so
+// a server that hangs does not hold up the other checks. Tests shorten it.
+var doctorRegistrationTimeout = 10 * time.Second
 
 // doctorRound runs every check once. An error means the checks could not run at all.
 func doctorRound(ctx context.Context, client *stalwart.Client, cfg config.File, name string, api doctorAPI) ([]doctor.Line, error) {
@@ -156,7 +156,7 @@ func registrationLine(ctx context.Context, cfg config.File, api doctorAPI) docto
 	}
 	ctx, cancel := context.WithTimeout(ctx, doctorRegistrationTimeout)
 	defer cancel()
-	token, code, _ := lookupAPIToken(api.base, cfg, api.getenv)
+	token, code, _ := lookupAPIToken(ctx, api.base, cfg, api.getenv)
 	switch code {
 	case 0:
 	case 2:

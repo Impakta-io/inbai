@@ -115,7 +115,7 @@ Do these steps after step 6 when remote agents, or a hosted MCP client that sign
 
 Stalwart's own HTTPS stays on `127.0.0.1:8443` (`HTTPS_BIND`) in both cases, so its JMAP and management API are never public. Do not set `HTTPS_BIND` to a public address.
 
-With Caddy started, every `/v1/*` route answers from the internet, operator routes included, and the operator token and the connect code are what guard them. See [What public mode puts on the internet](../../docs/guides/public-host.md#what-public-mode-puts-on-the-internet).
+With Caddy started, every `/v1/*` route except `/v1/hooks/ingest` answers from the internet, operator routes included, and the operator token and the connect code are what guard them. See [What public mode puts on the internet](../../docs/guides/public-host.md#what-public-mode-puts-on-the-internet).
 
 ### 7. Point a DNS name at the server
 

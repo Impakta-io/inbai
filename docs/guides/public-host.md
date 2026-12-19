@@ -275,9 +275,11 @@ TLS api.agents.example.com:443: ok
 Registration: on. Anyone with the connect code can register an agent (0 of 100 registered). Turn it off with: inbai connect-code off
 ```
 
-The `Registration` line says whether agents can register with the connect code. It is never a fix and does not change the exit code. When `doctor` cannot ask `inbaid`, it says `Registration: not checked` and why.
+The `Registration` line says whether agents can register with the connect code. It is not a check: it is neither `ok` nor `fix:`, and it changes neither the exit code nor what `--wait` waits for. When `doctor` cannot ask `inbaid`, it says `Registration: not checked` and why.
 
-The command exits 0 only when every line is `ok`. A line that is not `ok` ends in `fix:` and says what to change. [Troubleshooting](troubleshooting.md#inbai-doctor) explains each kind of line. DNS and reverse DNS changes can take a while to spread, so `--wait 30m` keeps checking. It prints every line once, then checks again every 20 seconds and prints only the lines that changed, for example a `fix:` line that turns `ok`. When every line is `ok` it prints one summary line and exits 0. If 30 minutes pass first, it prints the lines that are still open and exits 1. Press Ctrl-C to stop earlier.
+The command exits 0 only when every check line is `ok`. A check line that is not `ok` ends in `fix:` and says what to change. [Troubleshooting](troubleshooting.md#inbai-doctor) explains each kind of line.
+
+DNS and reverse DNS changes can take a while to spread, so `--wait 30m` keeps checking. It prints every line once, then checks again every 20 seconds and prints only the lines that changed, for example a `fix:` line that turns `ok`. When every check line is `ok` it prints one summary line and exits 0. If 30 minutes pass first, it prints the lines that are still open and exits 1. Press Ctrl-C to stop earlier.
 
 `doctor` runs on the machine where you start it, so run it on the server. Its port 25 check does not prove that the internet can reach the port. Use the `nc` test from step 4 for that.
 
