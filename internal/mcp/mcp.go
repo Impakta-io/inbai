@@ -220,6 +220,9 @@ func callTool(ctx context.Context, box Box, params json.RawMessage) (map[string]
 	if box == nil {
 		return nil, fmt.Errorf("mail is not configured")
 	}
+	if err := unknownArgument(call.Name, call.Arguments); err != nil {
+		return nil, err
+	}
 	switch call.Name {
 	case "list_messages":
 		inbox, err := strArg(call.Arguments, "inbox")
@@ -423,6 +426,46 @@ func callInboxTool(ctx context.Context, box Box, name string, args map[string]an
 	default:
 		return nil, fmt.Errorf("unknown tool %s", name)
 	}
+}
+
+// toolArguments is the argument names each tool declares in its input schema.
+// The schema is the one list: a tool takes no argument it does not declare.
+var toolArguments = declaredArguments()
+
+func declaredArguments() map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	for _, def := range toolDefs() {
+		name, _ := def["name"].(string)
+		schema, _ := def["inputSchema"].(map[string]any)
+		properties, _ := schema["properties"].(map[string]any)
+		known := make(map[string]bool, len(properties))
+		for argument := range properties {
+			known[argument] = true
+		}
+		out[name] = known
+	}
+	return out
+}
+
+// unknownArgument refuses an argument the named tool does not declare, and names
+// it. With several, it names the first in sorted order. A tool this server does
+// not have is left to the caller, which answers unknown tool.
+func unknownArgument(tool string, args map[string]any) error {
+	known, ok := toolArguments[tool]
+	if !ok {
+		return nil
+	}
+	var unknown []string
+	for argument := range args {
+		if !known[argument] {
+			unknown = append(unknown, argument)
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	slices.Sort(unknown)
+	return fmt.Errorf("unknown argument %q", unknown[0])
 }
 
 func allowlistResult(senders []string, set bool) map[string]any {

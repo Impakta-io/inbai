@@ -70,6 +70,7 @@ func (s *Server) oauthRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	var req auth.ClientRequest
 	r.Body = http.MaxBytesReader(w, r.Body, clientBodyLimit)
+	// RFC 7591 section 2 tells a server to ignore client metadata it does not know, so unknown fields are not refused.
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
