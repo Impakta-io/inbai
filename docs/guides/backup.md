@@ -242,7 +242,29 @@ The test run rolled back from this version to `0.1.0-alpha.7` both ways. Both ve
 
 ## What a backup holds
 
-The inbAI database holds inbox cursors, the event feed, webhook subscriptions and their secrets, webhook deliveries, the job queue, the suppression list, grants, client credentials, agent key hashes, agent registrations, the connect code hash and its settings, the OAuth clients that registered for sign-in, the connections sign-in made, send quotas, idempotency keys, bulk jobs, the audit log, retention periods, sender allowlists, the mail domain list, and the signing key.
+The inbAI database holds:
+
+- inbox cursors
+- the event feed
+- webhook subscriptions and their secrets
+- webhook deliveries
+- the job queue
+- the suppression list
+- grants
+- client credentials
+- agent key hashes
+- agent registrations
+- the connect code hash and its settings
+- the OAuth clients that registered for sign-in
+- the connections sign-in made
+- send quotas
+- idempotency keys
+- bulk jobs
+- the audit log
+- retention periods
+- sender allowlists
+- the mail domain list
+- the signing key
 
 `inbai backup` writes those tables to one file. The file does not contain message bodies. Rows the hourly prune deleted are not in the file. The file records when each event was logged and the last event id, so a restore keeps both.
 
