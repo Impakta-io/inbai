@@ -349,7 +349,7 @@ var commands = []cli.Command{
 		Name:        "agent create",
 		Summary:     "Create an agent and print its secret once",
 		Usage:       []string{"inbai agent create <name>"},
-		Description: "The name operator and names that start with agent- are refused: agent- is the prefix of the ids the server gives agents that register.",
+		Description: "The names operator and anonymous, and names that start with agent-, are refused: the audit log uses operator and anonymous, and agent- is the prefix of the ids the server gives agents that register.",
 		Examples:    []string{"inbai agent create ada", "inbai agent create --json ada"},
 		Positional:  true,
 		Run:         agentCreate,
@@ -358,7 +358,7 @@ var commands = []cli.Command{
 		Name:    "agent list",
 		Summary: "List agents, their labels, state, and inboxes owned",
 		Usage:   []string{"inbai agent list [--limit n] [--cursor token] [--config path] [--json]"},
-		Description: "The list holds every agent a client credential, an agent key, or a registration names. " +
+		Description: "The list holds every agent a client credential, an agent key, a registration, or a sign-in connection names. " +
 			"CREATED and LABEL are set for an agent that registered with the connect code. The label is text the agent chose; " +
 			"a label with characters that do not print is shown quoted. A line that starts with next is the cursor for the next page. " +
 			"The list needs PostgreSQL.",

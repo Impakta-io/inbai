@@ -908,7 +908,7 @@ Create an agent and print its secret once.
 inbai agent create <name>
 ```
 
-The name operator and names that start with agent- are refused: agent- is the prefix of the ids the server gives agents that register.
+The names operator and anonymous, and names that start with agent-, are refused: the audit log uses operator and anonymous, and agent- is the prefix of the ids the server gives agents that register.
 
 Flags:
 
@@ -936,7 +936,7 @@ List agents, their labels, state, and inboxes owned.
 inbai agent list [--limit n] [--cursor token] [--config path] [--json]
 ```
 
-The list holds every agent a client credential, an agent key, or a registration names. CREATED and LABEL are set for an agent that registered with the connect code. The label is text the agent chose; a label with characters that do not print is shown quoted. A line that starts with next is the cursor for the next page. The list needs PostgreSQL.
+The list holds every agent a client credential, an agent key, a registration, or a sign-in connection names. CREATED and LABEL are set for an agent that registered with the connect code. The label is text the agent chose; a label with characters that do not print is shown quoted. A line that starts with next is the cursor for the next page. The list needs PostgreSQL.
 
 Flags:
 
