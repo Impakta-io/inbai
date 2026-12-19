@@ -29,7 +29,11 @@ Install, the public host guide, domain setup, the CLI, agent credentials, troubl
 
 ## Agents that use inbAI
 
-These pages are written for the agent. The agent overview states the rules: use the credential the operator issued, and never read config files or use the operator token. The REST guide, the agent overview, the MCP guide, and the events guide describe the routes, client credentials, tools, and feed that exist. Untrusted mail describes the external-content marker and the authentication fields a message read returns.
+These pages are written for the agent. The agent overview states the rules: use the credential the operator issued, and never read config files or use the operator token.
+
+The REST guide, the agent overview, the MCP guide, and the events guide describe the routes, client credentials, tools, and feed that exist.
+
+Untrusted mail describes the external-content marker and the authentication fields a message read returns.
 
 - [Overview](agents/overview.md)
 - [MCP](agents/mcp.md)
