@@ -6,7 +6,7 @@ package main
 import (
 	"context"
 
-	"github.com/Impakta-io/inbai/internal/store"
+	"github.com/keystonelabs-hub/inbai/internal/store"
 )
 
 const ephemeralKeyNotice = "No database and no INBAI_SIGNING_KEY: the signing key lives only in this process, so access tokens stop working when it restarts. Set INBAI_SIGNING_KEY to at least 32 bytes to keep them."

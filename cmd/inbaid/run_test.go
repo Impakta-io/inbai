@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/config"
-	"github.com/Impakta-io/inbai/internal/version"
+	"github.com/keystonelabs-hub/inbai/internal/config"
+	"github.com/keystonelabs-hub/inbai/internal/version"
 )
 
 func TestRunPrintsVersion(t *testing.T) {

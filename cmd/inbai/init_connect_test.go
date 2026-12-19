@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/mailbackend/stalwart"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend/stalwart"
 )
 
 // TestMain keeps init from opening a database at the URL a test's config names. A test that

@@ -13,9 +13,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Impakta-io/inbai/internal/auth"
-	"github.com/Impakta-io/inbai/internal/mailbackend"
-	"github.com/Impakta-io/inbai/internal/store"
+	"github.com/keystonelabs-hub/inbai/internal/auth"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend"
+	"github.com/keystonelabs-hub/inbai/internal/store"
 )
 
 // DefaultAgentLimit is how many agents may register with the connect code unless the

@@ -8,8 +8,8 @@ import (
 	"io"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/auth"
-	"github.com/Impakta-io/inbai/internal/store"
+	"github.com/keystonelabs-hub/inbai/internal/auth"
+	"github.com/keystonelabs-hub/inbai/internal/store"
 )
 
 // rotateCommand is the command that makes a connect code when init could not.

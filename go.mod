@@ -1,4 +1,4 @@
-module github.com/Impakta-io/inbai
+module github.com/keystonelabs-hub/inbai
 
 go 1.27.4
 

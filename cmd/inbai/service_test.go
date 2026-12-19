@@ -19,8 +19,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/config"
-	"github.com/Impakta-io/inbai/packaging/systemd"
+	"github.com/keystonelabs-hub/inbai/internal/config"
+	"github.com/keystonelabs-hub/inbai/packaging/systemd"
 )
 
 const (

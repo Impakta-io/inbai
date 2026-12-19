@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Impakta-io/inbai/internal/service"
+	"github.com/keystonelabs-hub/inbai/internal/service"
 )
 
 func applySendLimits(svc *service.Service, getenv func(string) string) error {

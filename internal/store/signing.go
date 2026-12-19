@@ -12,7 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/Impakta-io/inbai/internal/config"
+	"github.com/keystonelabs-hub/inbai/internal/config"
 )
 
 // ErrShortSigningKey is returned when the stored signing key is shorter than

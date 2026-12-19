@@ -14,7 +14,7 @@ import (
 	"net/textproto"
 	"strings"
 
-	"github.com/Impakta-io/inbai/internal/mailbackend"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend"
 )
 
 // Security is how a connection to the IMAP or SMTP server is protected.

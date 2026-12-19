@@ -18,7 +18,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/Impakta-io/inbai/internal/store"
+	"github.com/keystonelabs-hub/inbai/internal/store"
 )
 
 func backupCmd(args []string, stdout, stderr io.Writer, getenv func(string) string) int {

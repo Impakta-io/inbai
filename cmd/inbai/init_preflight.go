@@ -15,8 +15,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/config"
-	"github.com/Impakta-io/inbai/internal/doctor"
+	"github.com/keystonelabs-hub/inbai/internal/config"
+	"github.com/keystonelabs-hub/inbai/internal/doctor"
 )
 
 // Preflight statuses in the init --json payload.

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/events"
-	"github.com/Impakta-io/inbai/internal/store"
+	"github.com/keystonelabs-hub/inbai/internal/events"
+	"github.com/keystonelabs-hub/inbai/internal/store"
 )
 
 func TestWebhookPolicyDefaultsToPublicOnly(t *testing.T) {

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Impakta-io/inbai/internal/config"
+	"github.com/keystonelabs-hub/inbai/internal/config"
 )
 
 const refusal = "init: this host is a public install; add --public to keep it, or --local to switch it back to a local trial.\nNothing was written or changed.\n"

@@ -17,6 +17,7 @@ Changes since `v0.1.0-alpha.8`. No upgrade steps.
 - The install script, the Homebrew formula and the help text now use the new GitHub organisation `keystonelabs-hub`. The documented brew command is now `brew install keystonelabs-hub/tap/inbai`. Existing installs need no step, and the old tap name keeps working through GitHub's redirect.
 - `inbai backup` and `inbai restore` read `databaseUrl` from the config file when `INBAI_DATABASE_URL` is not set, so after Docker-mode `inbai init` they need no variable. The variable still wins. Both take `--config`, and neither prints the database address, not in an error either. The [backup guide](docs/guides/backup.md) now starts with an install made by `inbai init` and has a section on rolling back an upgrade.
 - The docs and the `inbaid` help text now label IMAP mode, sign-in by URL, and running several `inbaid` replicas as experimental. What that means is in [What beta promises](docs/contributing/releasing.md#what-beta-promises).
+- The Go module path is now `github.com/keystonelabs-hub/inbai`. Nothing changes for installs; only people who build from source with their own tooling notice.
 
 ### Fixed
 

@@ -14,7 +14,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/Impakta-io/inbai/internal/mailbackend"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend"
 )
 
 // partial is the <offset.count> range of a partial BODY[TEXT] fetch.

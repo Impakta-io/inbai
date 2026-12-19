@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/auth"
-	"github.com/Impakta-io/inbai/internal/mailbackend"
+	"github.com/keystonelabs-hub/inbai/internal/auth"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend"
 )
 
 func (e registerEnv) reconnect(t *testing.T, agent string) string {

@@ -18,7 +18,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Impakta-io/inbai/internal/mailbackend"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend"
 )
 
 // testTLS returns a server config with the httptest certificate, which is

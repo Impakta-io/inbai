@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Impakta-io/inbai/internal/version"
+	"github.com/keystonelabs-hub/inbai/internal/version"
 )
 
 func noEnvironment(string) string { return "" }

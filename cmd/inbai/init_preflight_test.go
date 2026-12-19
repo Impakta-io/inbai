@@ -18,8 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/config"
-	"github.com/Impakta-io/inbai/internal/doctor"
+	"github.com/keystonelabs-hub/inbai/internal/config"
+	"github.com/keystonelabs-hub/inbai/internal/doctor"
 )
 
 // preflightFakes replaces every network access of the preflight checks. The

@@ -8,7 +8,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/Impakta-io/inbai/internal/service"
+	"github.com/keystonelabs-hub/inbai/internal/service"
 )
 
 // registerBodyLimit bounds the POST /v1/register body, a code and a label. The route is

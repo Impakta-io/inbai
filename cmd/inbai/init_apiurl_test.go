@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Impakta-io/inbai/internal/config"
+	"github.com/keystonelabs-hub/inbai/internal/config"
 )
 
 func initWithRecovery(t *testing.T, cfgPath string, extra ...string) (int, string) {

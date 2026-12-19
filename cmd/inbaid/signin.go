@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/auth"
-	"github.com/Impakta-io/inbai/internal/events"
-	"github.com/Impakta-io/inbai/internal/store"
+	"github.com/keystonelabs-hub/inbai/internal/auth"
+	"github.com/keystonelabs-hub/inbai/internal/events"
+	"github.com/keystonelabs-hub/inbai/internal/store"
 )
 
 // documentFetchTimeout bounds one client metadata document fetch, connection included.

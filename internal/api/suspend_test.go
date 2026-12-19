@@ -16,10 +16,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/auth"
-	"github.com/Impakta-io/inbai/internal/mailbackend"
-	"github.com/Impakta-io/inbai/internal/service"
-	"github.com/Impakta-io/inbai/internal/store"
+	"github.com/keystonelabs-hub/inbai/internal/auth"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend"
+	"github.com/keystonelabs-hub/inbai/internal/service"
+	"github.com/keystonelabs-hub/inbai/internal/store"
 )
 
 const mcpList = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_messages","arguments":{"inbox":"inbox-a"}}}`

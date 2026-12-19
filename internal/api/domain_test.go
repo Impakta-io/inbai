@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Impakta-io/inbai/internal/auth"
-	"github.com/Impakta-io/inbai/internal/mailbackend"
-	"github.com/Impakta-io/inbai/internal/service"
-	"github.com/Impakta-io/inbai/internal/store"
+	"github.com/keystonelabs-hub/inbai/internal/auth"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend"
+	"github.com/keystonelabs-hub/inbai/internal/service"
+	"github.com/keystonelabs-hub/inbai/internal/store"
 )
 
 // domainMail is fakeMail that keeps the spec of every inbox it is asked to create.

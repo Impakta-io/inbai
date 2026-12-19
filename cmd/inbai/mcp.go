@@ -17,10 +17,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/config"
-	"github.com/Impakta-io/inbai/internal/mailbackend"
-	"github.com/Impakta-io/inbai/internal/mcp"
-	"github.com/Impakta-io/inbai/internal/service"
+	"github.com/keystonelabs-hub/inbai/internal/config"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend"
+	"github.com/keystonelabs-hub/inbai/internal/mcp"
+	"github.com/keystonelabs-hub/inbai/internal/service"
 )
 
 func mcpCmd(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string) int {

@@ -15,12 +15,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/api"
-	"github.com/Impakta-io/inbai/internal/events"
-	"github.com/Impakta-io/inbai/internal/mailbackend"
-	"github.com/Impakta-io/inbai/internal/mcp"
-	"github.com/Impakta-io/inbai/internal/service"
-	"github.com/Impakta-io/inbai/internal/store"
+	"github.com/keystonelabs-hub/inbai/internal/api"
+	"github.com/keystonelabs-hub/inbai/internal/events"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend"
+	"github.com/keystonelabs-hub/inbai/internal/mcp"
+	"github.com/keystonelabs-hub/inbai/internal/service"
+	"github.com/keystonelabs-hub/inbai/internal/store"
 )
 
 func TestMCPServeExchangesAClientCredential(t *testing.T) {

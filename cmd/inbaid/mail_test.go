@@ -10,10 +10,10 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/Impakta-io/inbai/internal/config"
-	"github.com/Impakta-io/inbai/internal/mailbackend"
-	"github.com/Impakta-io/inbai/internal/mailbackend/stalwart"
-	"github.com/Impakta-io/inbai/internal/service"
+	"github.com/keystonelabs-hub/inbai/internal/config"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend/stalwart"
+	"github.com/keystonelabs-hub/inbai/internal/service"
 )
 
 func TestServeReservesTheAccountsInitCreated(t *testing.T) {

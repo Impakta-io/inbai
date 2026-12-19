@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/events"
-	"github.com/Impakta-io/inbai/internal/mailbackend"
-	"github.com/Impakta-io/inbai/internal/store"
+	"github.com/keystonelabs-hub/inbai/internal/events"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend"
+	"github.com/keystonelabs-hub/inbai/internal/store"
 )
 
 func TestAgentCannotGrantItself(t *testing.T) {

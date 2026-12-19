@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/store"
+	"github.com/keystonelabs-hub/inbai/internal/store"
 )
 
 // runWebhooks starts the delivery loop and returns a stop that waits for it to return.

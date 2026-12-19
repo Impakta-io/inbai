@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/config"
+	"github.com/keystonelabs-hub/inbai/internal/config"
 )
 
 func inboxCreate(args []string, stdout, stderr io.Writer, getenv func(string) string) int {

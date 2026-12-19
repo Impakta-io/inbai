@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/Impakta-io/inbai/internal/auth"
+	"github.com/keystonelabs-hub/inbai/internal/auth"
 )
 
 func TestRedirectHosts(t *testing.T) {

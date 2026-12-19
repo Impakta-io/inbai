@@ -14,9 +14,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/mailbackend"
-	"github.com/Impakta-io/inbai/internal/service"
-	"github.com/Impakta-io/inbai/internal/version"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend"
+	"github.com/keystonelabs-hub/inbai/internal/service"
+	"github.com/keystonelabs-hub/inbai/internal/version"
 )
 
 // ProtocolVersions are the Model Context Protocol revisions this server speaks, newest first.

@@ -15,9 +15,9 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/config"
-	"github.com/Impakta-io/inbai/internal/doctor"
-	"github.com/Impakta-io/inbai/internal/mailbackend/stalwart"
+	"github.com/keystonelabs-hub/inbai/internal/config"
+	"github.com/keystonelabs-hub/inbai/internal/doctor"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend/stalwart"
 )
 
 // doctorProbe is the network access inbai doctor uses. Tests replace it.

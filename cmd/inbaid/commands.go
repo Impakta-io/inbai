@@ -6,8 +6,8 @@ package main
 import (
 	"io"
 
-	"github.com/Impakta-io/inbai/cmd/internal/cli"
-	"github.com/Impakta-io/inbai/internal/version"
+	"github.com/keystonelabs-hub/inbai/cmd/internal/cli"
+	"github.com/keystonelabs-hub/inbai/internal/version"
 )
 
 // program is the inbaid command table. Dispatch, help, and

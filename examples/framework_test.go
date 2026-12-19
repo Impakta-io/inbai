@@ -13,9 +13,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Impakta-io/inbai/internal/api"
-	"github.com/Impakta-io/inbai/internal/mailbackend"
-	"github.com/Impakta-io/inbai/internal/service"
+	"github.com/keystonelabs-hub/inbai/internal/api"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend"
+	"github.com/keystonelabs-hub/inbai/internal/service"
 )
 
 func TestFrameworkConfigsCallInbai(t *testing.T) {

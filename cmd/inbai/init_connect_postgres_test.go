@@ -11,7 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/Impakta-io/inbai/internal/auth"
+	"github.com/keystonelabs-hub/inbai/internal/auth"
 )
 
 // TestInitStoresOnlyTheHashOfItsConnectCode runs the database half of init against

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Impakta-io/inbai/internal/version"
+	"github.com/keystonelabs-hub/inbai/internal/version"
 )
 
 func TestInitializeNegotiatesTheRevision(t *testing.T) {

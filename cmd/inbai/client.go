@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Impakta-io/inbai/internal/mailbackend"
-	"github.com/Impakta-io/inbai/internal/mcp"
+	"github.com/keystonelabs-hub/inbai/internal/mailbackend"
+	"github.com/keystonelabs-hub/inbai/internal/mcp"
 )
 
 // apiClient is the operator CLI's handwritten client for the inbaid HTTP API.
