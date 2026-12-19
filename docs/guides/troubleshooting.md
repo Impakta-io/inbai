@@ -18,7 +18,8 @@ Each check line is `ok` or `fix`. The command exits 0 only when every check line
 | `PTR` | Ask the host's IP provider to set reverse DNS to the mail hostname. |
 | `Port 25` | Allow inbound TCP 25 from the internet to the mail host. |
 | `API address` | Shown when `config.json` has `publicUrl`. Publish an `A` record for the API host name with the server's public IPv4 address. Remote MCP clients need IPv4. |
-| `TLS` | With `publicUrl`, the API host name must present a certificate public clients trust. After `inbai init --public`, Caddy obtains one once the `A` record resolves and inbound TCP 80 and 443 reach the host; `docker compose -f <config-dir>/stack/compose.yaml logs caddy` shows why it has not. Without `publicUrl`, the check is on port 443 of the mail host, and the certificate Stalwart generates does not pass. A local trial keeps this line as a fix. |
+| `TLS`, with `publicUrl` | The API host name must present a certificate public clients trust. After `inbai init --public`, Caddy obtains one once the `A` record resolves and inbound TCP 80 and 443 reach the host. `docker compose -f <config-dir>/stack/compose.yaml logs caddy` shows why it has not. |
+| `TLS`, without `publicUrl` | The check is on port 443 of the mail host, and the certificate Stalwart generates does not pass. A local trial keeps this line as a fix. |
 | `Blocklist` | The address is listed, or the list refused the query. Request removal before sending mail. |
 | `Registration` | Not a check: never a fix, and it does not change the exit code or what `--wait` waits for. It says whether anyone with the connect code can register an agent. Run `inbai connect-code off` once your agents are connected. `not checked` says why, for example no token, or no answer from `inbaid` at the API URL. |
 
@@ -30,7 +31,13 @@ When nothing answers at Stalwart's URL after a Docker-mode `init`, `doctor` prin
 
 ## Request logs
 
-`inbaid` writes one JSON object per request to standard error. The fields are `time`, `requestId`, `client`, `method`, `path`, `status`, and `durationMs`. `client` is the IP address of the caller, so the log holds personal data. It is the peer address, or the right-most `X-Forwarded-For` entry when the peer is loopback, such as the Caddy proxy. When a proxy on another machine or in a container sits in front of `inbaid`, as in `deploy/compose`, `client` is that proxy's address, and the proxy's own access log has the caller. When that proxy has a public address, every caller behind it shares that address and one count of failed credentials, so 10 failures in a minute give all of them `429` until the minute has passed. The path has no query string. Headers and bodies are not written, so a token in `Authorization` does not appear.
+`inbaid` writes one JSON object per request to standard error. The fields are `time`, `requestId`, `client`, `method`, `path`, `status`, and `durationMs`.
+
+`client` is the IP address of the caller, so the log holds personal data. It is the peer address, or the right-most `X-Forwarded-For` entry when the peer is loopback, such as the Caddy proxy.
+
+When a proxy on another machine or in a container sits in front of `inbaid`, as in `deploy/compose`, `client` is that proxy's address, and the proxy's own access log has the caller. When that proxy has a public address, every caller behind it shares that address and one count of failed credentials, so 10 failures in a minute give all of them `429` until the minute has passed.
+
+The path has no query string. Headers and bodies are not written, so a token in `Authorization` does not appear.
 
 The response header `X-Request-Id` is the same value. Send that header when you want to choose the ID. Use letters, digits, `.`, `_`, and `-`, up to 64 characters. Quote `requestId` when you report a failed call.
 
@@ -46,7 +53,18 @@ The response header `X-Request-Id` is the same value. Send that header when you 
 
 ## Init says port 25, 80, or 443 is in use
 
-`inbai init --public` connects to the port on `127.0.0.1` and on each address of the host's network interfaces (IPv4, and IPv6 other than link-local) before it writes anything. If something answers, it stops with `port 25 is already in use on this host`, names the address that answered, and prints a command such as `sudo ss -ltnp 'sport = :25'`. Run that command to see the process, stop it (often a system mail server such as Postfix, or a web server on 80 or 443), and run `init` again. Nothing was written, so a rerun is safe. Port 25 can move with `--smtp-port`, but 80 and 443 cannot, because Caddy needs them. A rerun on a host that already has a public install skips this check. `--skip-preflight` skips it too, and Docker then fails on the port instead.
+`inbai init --public` connects to the port on `127.0.0.1` and on each address of the host's network interfaces (IPv4, and IPv6 other than link-local) before it writes anything. If something answers, it stops with `port 25 is already in use on this host`, names the address that answered, and prints a command such as `sudo ss -ltnp 'sport = :25'`.
+
+To fix it:
+
+1. Run that command to see the process.
+2. Stop it. It is often a system mail server such as Postfix, or a web server on 80 or 443.
+3. Run `init` again.
+
+Nothing was written, so a rerun is safe.
+
+- Port 25 can move with `--smtp-port`, but 80 and 443 cannot, because Caddy needs them.
+- A rerun on a host that already has a public install skips this check. `--skip-preflight` skips it too, and Docker then fails on the port instead.
 
 ## Init says this host is a public install
 
@@ -57,7 +75,16 @@ init: this host is a public install; add --public to keep it, or --local to swit
 Nothing was written or changed.
 ```
 
-Nothing was written, started, or stopped. To upgrade or repair the public host, run the same command again with `--public`. To turn the host into a local trial on purpose, add `--local` instead: SMTP goes back to loopback, so outside mail stops arriving, and Caddy is removed, so the API host stops answering. See [Switch back to a local trial](public-host.md#switch-back-to-a-local-trial). If you set `publicUrl` by hand for your own reverse proxy on a local install, `init` does not count that as public.
+Nothing was written, started, or stopped. To upgrade or repair the public host, run the same command again with `--public`.
+
+To turn the host into a local trial on purpose, add `--local` instead:
+
+- SMTP goes back to loopback, so outside mail stops arriving.
+- Caddy is removed, so the API host stops answering.
+
+See [Switch back to a local trial](public-host.md#switch-back-to-a-local-trial).
+
+If you set `publicUrl` by hand for your own reverse proxy on a local install, `init` does not count that as public.
 
 ## Init times out
 
@@ -88,7 +115,9 @@ In every case, run `inbai init` again with the same domain and flags. It starts 
 
 ## Everything stopped after a reboot
 
-The stack that `inbai init` writes sets `restart: unless-stopped`, so Docker starts its containers again after a reboot. A stack from an older `inbai` has no policy; run `inbai init` again with the same domain to add it. Containers stopped with `docker compose stop` or `down` stay stopped. So does a Stalwart container that an interrupted `init` left in recovery mode; see [Init was interrupted](#init-was-interrupted). See [After a reboot](public-host.md#after-a-reboot) for what to check.
+The stack that `inbai init` writes sets `restart: unless-stopped`, so Docker starts its containers again after a reboot. A stack from an older `inbai` has no policy; run `inbai init` again with the same domain to add it.
+
+Containers stopped with `docker compose stop` or `down` stay stopped. So does a Stalwart container that an interrupted `init` left in recovery mode; see [Init was interrupted](#init-was-interrupted). See [After a reboot](public-host.md#after-a-reboot) for what to check.
 
 ## `inbai` gets 401 from `inbaid`
 
@@ -96,7 +125,14 @@ An exported `INBAI_OPERATOR_TOKEN` comes before `operatorToken` in `config.json`
 
 ## `/mcp` answers 403 Forbidden
 
-`inbaid` checks the `Origin` header on `/mcp`, as MCP requires against DNS rebinding. A request with an `Origin` that is neither the origin of the public URL (`publicUrl` or `INBAI_PUBLIC_URL`) nor a loopback origin (`localhost`, `127.0.0.1`, or `[::1]`, any port) is `403` before its token is read. A request without `Origin` is not affected. A browser-based MCP client sends `Origin`: open it on `localhost`, or reach `inbaid` through the public URL. When neither is set, the public URL is `http://` followed by the listen address. See [MCP](../agents/mcp.md).
+`inbaid` checks the `Origin` header on `/mcp`, as MCP requires against DNS rebinding. A request is `403` before its token is read when its `Origin` is neither:
+
+- the origin of the public URL (`publicUrl` or `INBAI_PUBLIC_URL`), nor
+- a loopback origin (`localhost`, `127.0.0.1`, or `[::1]`, any port).
+
+A request without `Origin` is not affected. A browser-based MCP client sends `Origin`: open it on `localhost`, or reach `inbaid` through the public URL.
+
+When neither is set, the public URL is `http://` followed by the listen address. See [MCP](../agents/mcp.md).
 
 ## Requests fail with 401 after `docker compose down -v`
 
@@ -104,10 +140,28 @@ The service API key in `config.json` belonged to the deleted Stalwart database. 
 
 ## Secret too short on startup
 
-`inbaid serve` exits with code 2 when `INBAI_SIGNING_KEY` is shorter than 32 bytes or the operator token (`INBAI_OPERATOR_TOKEN`, or `operatorToken` in the config file) is shorter than 32 characters. A short signing key lets any agent holding an access token search for the key offline and then mint operator tokens. A short operator token can be guessed over the network. Generate a value that passes with `openssl rand -hex 32`. `inbai init` and `inbai login` refuse a shorter `INBAI_OPERATOR_TOKEN` for the same reason. Values that `inbai init` and `inbaid` generate are long enough.
+`inbaid serve` exits with code 2 when either of these is too short:
 
-When the database already holds a signing key shorter than 32 bytes, because an older version stored a short `INBAI_SIGNING_KEY`, `inbaid` refuses to start and says so. Stop every `inbaid` process, then run `DELETE FROM signing_key;` in the `inbai` database and start again. `inbaid` stores a new random key, or the `INBAI_SIGNING_KEY` you set if it is at least 32 bytes. Access tokens issued before that stop working, and each agent gets a new one by exchanging its client secret.
+- **`INBAI_SIGNING_KEY` is shorter than 32 bytes.** A short signing key lets any agent holding an access token search for the key offline and then mint operator tokens.
+- **The operator token is shorter than 32 characters.** The token is `INBAI_OPERATOR_TOKEN`, or `operatorToken` in the config file. A short operator token can be guessed over the network.
+
+Generate a value that passes with `openssl rand -hex 32`. `inbai init` and `inbai login` refuse a shorter `INBAI_OPERATOR_TOKEN` for the same reason. Values that `inbai init` and `inbaid` generate are long enough.
+
+When the database already holds a signing key shorter than 32 bytes, because an older version stored a short `INBAI_SIGNING_KEY`, `inbaid` refuses to start and says so. To fix it:
+
+1. Stop every `inbaid` process.
+2. Run `DELETE FROM signing_key;` in the `inbai` database.
+3. Start again.
+
+`inbaid` stores a new random key, or the `INBAI_SIGNING_KEY` you set if it is at least 32 bytes. Access tokens issued before that stop working, and each agent gets a new one by exchanging its client secret.
 
 ## Signing key mismatch on startup
 
 When `inbaid` has a database (`databaseUrl` in `config.json`, or `INBAI_DATABASE_URL`), it stores the access-token signing key in PostgreSQL. If you also set `INBAI_SIGNING_KEY`, it must match the stored key. A different value stops startup with `signing key does not match the database`. Unset `INBAI_SIGNING_KEY` to adopt the stored key, or set the same value on every replica.
+
+## Next steps
+
+- [Run inbAI on a public host](public-host.md)
+- [After a reboot](public-host.md#after-a-reboot)
+- [Switch back to a local trial](public-host.md#switch-back-to-a-local-trial)
+- [MCP](../agents/mcp.md)
