@@ -2,7 +2,9 @@ Status: current
 
 # Documentation
 
-The operator CLI calls `inbaid` for inbox, message, agent, audit, and retention commands. `init`, `domain add`, `domain relay`, and `doctor` talk to Stalwart. `backup` and `restore` open the inbAI database. Pages marked `Status: planned` name the work that will fill them in. Pages marked `Status: current` describe the repository as it is, or a rule that is already in force.
+The operator CLI calls `inbaid` for inbox, message, agent, connect-code, connection, audit, and retention commands, and for `domain list`, `domain open`, and `domain close`. `init`, `domain add`, `domain relay`, and `doctor` talk to Stalwart. `backup` and `restore` open the inbAI database.
+
+Pages marked `Status: planned` name the work that will fill them in. Pages marked `Status: current` describe the repository as it is, or a rule that is already in force. Pages marked `Status: partial` describe what works today, and their status line says what is not proven yet.
 
 ## Use cases
 
