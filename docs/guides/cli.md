@@ -378,25 +378,65 @@ How to read a line is in [troubleshooting](troubleshooting.md).
 
 ## inbox create
 
-`inbai inbox create <local-part>` asks `inbaid` to create one address. It uses the operator token from the config file, or `INBAI_OPERATOR_TOKEN` when that is set, and `apiUrl` from the config file, or `http://127.0.0.1:8787`. `--quota-bytes` sets the inbox's storage cap. The address and account id are written into the config file. `--json` prints the API response instead of a sentence.
+`inbai inbox create <local-part>` asks `inbaid` to create one address. It uses the operator token from the config file, or `INBAI_OPERATOR_TOKEN` when that is set, and `apiUrl` from the config file, or `http://127.0.0.1:8787`.
 
 ```sh
 inbai inbox create alice
 ```
 
-That creates `alice@example.com` when the config domain is `example.com`. `inbai inbox create --domain example.org hello` creates `hello@example.org`, in a domain that `inbai domain add --domain` added. When an account already has that address, the command fails with a conflict and changes nothing. `operator` and `service` are refused the same way: `inbai init` created those accounts for itself, and they are not inboxes.
+That creates `alice@example.com` when the config domain is `example.com`. The address and account id are written into the config file.
 
-`inbai inbox list` prints each address and account id, separated by a tab. The account id is the `<inbox-id>` the commands below take, and the `ACCOUNT_ID` in the agent guides. It leaves out the operator and service accounts. `--limit` sets the page size and `--cursor` asks for the next page. A line that starts with `next` is the cursor to pass back. `--json` prints the API response. `inbai inbox delete alice@example.com` removes that account and the address from the config file. The server refuses to delete the operator or service account, and the config file is not changed. Both commands use the operator token.
+| Flag | What it does |
+| --- | --- |
+| `--quota-bytes` | Sets the inbox's storage cap. |
+| `--domain` | `inbai inbox create --domain example.org hello` creates `hello@example.org`, in a domain that `inbai domain add --domain` added. |
+| `--json` | Prints the API response instead of a sentence. |
 
-`inbai inbox generate --count 10` asks `inbaid` to create `u00000@example.com` through `u00009@example.com`. `--prefix` changes the local-part prefix, and `--domain` names another domain that `inbai domain add --domain` added. When the server returns a job, the command polls it and prints progress. It records every address it created in the config file, and reports any it skipped because they already exist (`--json` lists them under `existing`). If every address already exists, the command fails.
+When an account already has that address, the command fails with a conflict and changes nothing. `operator` and `service` are refused the same way: `inbai init` created those accounts for itself, and they are not inboxes.
 
-`inbai inbox allowlist set <inbox-id> ada@example.com example.com` stores a sender allowlist. An entry is one address or one domain. The list holds at most 100 entries. `inbai inbox allowlist get <inbox-id>` prints it. `inbai inbox allowlist clear <inbox-id>` removes it. An operator can do this, and so can an agent with `manage` on that inbox. The list does not stop mail from arriving. A later message read reports whether the sender matched.
+### inbox list and delete
 
-`inbai inbox quota get <inbox-id>` prints the disk storage quota and current usage in bytes. `inbai inbox quota set <inbox-id> <limit-bytes>` sets the storage cap (`0` clears the cap). New inboxes receive the server's product default of 100 MiB unless `--quota-bytes` is passed to `inbai inbox create` or `INBAI_STORAGE_QUOTA_BYTES` is changed on `inbaid`. An operator or an agent with `manage` on that inbox may change the quota.
+`inbai inbox list` prints each address and account id, separated by a tab. It leaves out the operator and service accounts.
+
+- The account id is the `<inbox-id>` the commands below take, and the `ACCOUNT_ID` in the agent guides.
+- `--limit` sets the page size and `--cursor` asks for the next page. A line that starts with `next` is the cursor to pass back.
+- `--json` prints the API response.
+
+`inbai inbox delete alice@example.com` removes that account and the address from the config file. The server refuses to delete the operator or service account, and the config file is not changed.
+
+Both commands use the operator token.
+
+### inbox generate
+
+`inbai inbox generate --count 10` asks `inbaid` to create `u00000@example.com` through `u00009@example.com`.
+
+- `--prefix` changes the local-part prefix.
+- `--domain` names another domain that `inbai domain add --domain` added.
+
+When the server returns a job, the command polls it and prints progress. It records every address it created in the config file. It reports any it skipped because they already exist (`--json` lists them under `existing`). If every address already exists, the command fails.
+
+### inbox allowlist
+
+`inbai inbox allowlist set <inbox-id> ada@example.com example.com` stores a sender allowlist. An entry is one address or one domain. The list holds at most 100 entries.
+
+- `inbai inbox allowlist get <inbox-id>` prints it.
+- `inbai inbox allowlist clear <inbox-id>` removes it.
+
+An operator can do this, and so can an agent with `manage` on that inbox.
+
+> [!NOTE]
+> The list does not stop mail from arriving. A later message read reports whether the sender matched.
+
+### inbox quota
+
+- `inbai inbox quota get <inbox-id>` prints the disk storage quota and current usage in bytes.
+- `inbai inbox quota set <inbox-id> <limit-bytes>` sets the storage cap (`0` clears the cap).
+
+New inboxes receive the server's product default of 100 MiB unless `--quota-bytes` is passed to `inbai inbox create` or `INBAI_STORAGE_QUOTA_BYTES` is changed on `inbaid`. An operator or an agent with `manage` on that inbox may change the quota.
 
 ## message send and message list
 
-`inbai message send` submits one plain-text message as an address created with `inbox create`. The message commands look the address up in the `inboxes` map of the config file, which `inbox create` and `inbox generate` fill. A bare local part such as `alice` stands for `alice@` and the config domain, the way `inbox create` reads it, so `inbai message list alice` and `inbai message list alice@example.com` are the same. `inbox delete` and `inbox quota` take it too. Any other address fails with `is not in the config`, and the error names the full address. `inbox allowlist` takes the account id only. `--attach` adds one file. `inbai message list` prints the subject and preview. `--query` searches message text. `--limit` and `--cursor` page the result. `inbai message get` prints one message and each attachment as `blobId` and name. `inbai message attachment --output note.txt alice@example.com <message-id> <blob-id>` writes that file. `inbai message reply` answers a message, and `inbai message delete` removes it. `--json` prints the API document.
+`inbai message send` submits one plain-text message as an address created with `inbox create`. `inbaid serve` must be running.
 
 ```sh
 inbai message send --from alice@example.com --to bob@example.com --subject hello --body 'hello'
@@ -404,38 +444,185 @@ inbai message list alice@example.com
 inbai message get alice@example.com <message-id>
 ```
 
-Delivery to another server still depends on the DNS records from `domain add` and on Stalwart accepting the message. `inbaid serve` must be running.
+Delivery to another server still depends on the DNS records from `domain add` and on Stalwart accepting the message.
+
+### Which address you can use
+
+The message commands look the address up in the `inboxes` map of the config file, which `inbox create` and `inbox generate` fill.
+
+- A bare local part such as `alice` stands for `alice@` and the config domain, the way `inbox create` reads it. So `inbai message list alice` and `inbai message list alice@example.com` are the same.
+- `inbox delete` and `inbox quota` take it too.
+- Any other address fails with `is not in the config`, and the error names the full address.
+- `inbox allowlist` takes the account id only.
+
+### Commands and flags
+
+| Command or flag | What it does |
+| --- | --- |
+| `--attach` | Adds one file. |
+| `inbai message list` | Prints the subject and preview. |
+| `--query` | Searches message text. |
+| `--limit` and `--cursor` | Page the result. |
+| `inbai message get` | Prints one message and each attachment as `blobId` and name. |
+| `inbai message attachment --output note.txt alice@example.com <message-id> <blob-id>` | Writes that file. |
+| `inbai message reply` | Answers a message. |
+| `inbai message delete` | Removes a message. |
+| `--json` | Prints the API document. |
 
 ## agent
 
-`inbai agent create ada` asks `inbaid` for a client id and a secret. The secret is shown once. `inbai agent grant ada <inbox-id> read` records one permission. The permissions on an inbox are `read`, `send`, `reply`, `delete`, `manage`, and `owner`. `inbai agent grant ada '*' inbox:create` lets that agent create inboxes it owns, up to its limit. `inbai agent grant ada '*' inbox:provision` lets that agent create inboxes and generate them in bulk. The inbox id for that permission is `*`. A read grant does not include it. `inbai agent revoke ada <inbox-id> read` removes one permission. `inbai agent suspend ada` stops that agent from exchanging a secret or using an access token. `inbai agent resume ada` lifts the suspension: the agent's secret works again, and so does an access token it got before the suspension, until that token expires. Grants are unchanged. A webhook the suspension disabled stays disabled, and the agent creates a new one. Resuming an agent that is not suspended succeeds. `--json` prints the result. All five commands use the operator token.
+`inbai agent` creates agents, grants them permissions, and manages their keys. The permissions on an inbox are `read`, `send`, `reply`, `delete`, `manage`, and `owner`.
 
-`inbai agent key create ada` issues an agent key for a client that cannot exchange a secret and prints it once. `--label` adds display text. `inbai agent key list ada` prints each key's id, creation time, last use, state, and label, never the key. `inbai agent key revoke <key-id>` revokes one key; the next request with it is refused. An agent holds at most ten keys that are not revoked. The key commands need `inbaid` to have a database and use the operator token. The REST equivalents, and how to hand the credential to an agent without giving it the operator token, are in [Agent credentials](agents.md).
+### Create, grant, and suspend
 
-`inbai agent reconnect <agent>` prints a reconnect code once. Entered where the connect code goes, it gives that existing agent a new key or connection and makes no agent. It works once, for 15 minutes, also while registration is off. `--json` prints the API response. The command uses the operator token and needs what registration needs. When to use it is in [Agent credentials](agents.md#reconnect-an-agent).
+| Command | What it does |
+| --- | --- |
+| `inbai agent create ada` | Asks `inbaid` for a client id and a secret. The secret is shown once. |
+| `inbai agent grant ada <inbox-id> read` | Records one permission. |
+| `inbai agent grant ada '*' inbox:create` | Lets that agent create inboxes it owns, up to its limit. |
+| `inbai agent grant ada '*' inbox:provision` | Lets that agent create inboxes and generate them in bulk. |
+| `inbai agent revoke ada <inbox-id> read` | Removes one permission. |
+| `inbai agent suspend ada` | Stops that agent from exchanging a secret or using an access token. |
+| `inbai agent resume ada` | Lifts the suspension. |
 
-`inbai agent list` prints each agent's id, registration time, state, number of owned inboxes, and label, one per line. It lists agents with a client credential, a key, or a registration, and leaves out the operator. A label or id with a control character is printed quoted and escaped. `--limit` and `--cursor` page the list, and a line that starts with `next` is the cursor to pass back. It needs `inbaid` to have a database. `inbai agent create` refuses the names `operator` and those that start with `agent-`, which registration uses.
+The inbox id for `inbox:provision` is `*`. A read grant does not include it.
+
+After `inbai agent resume ada`:
+
+- The agent's secret works again, and so does an access token it got before the suspension, until that token expires.
+- Grants are unchanged.
+- A webhook the suspension disabled stays disabled, and the agent creates a new one.
+
+Resuming an agent that is not suspended succeeds. `--json` prints the result. All five commands use the operator token.
+
+`inbai agent create` refuses the names `operator` and those that start with `agent-`, which registration uses.
+
+### Agent keys
+
+`inbai agent key create ada` issues an agent key for a client that cannot exchange a secret and prints it once. `--label` adds display text.
+
+- `inbai agent key list ada` prints each key's id, creation time, last use, state, and label, never the key.
+- `inbai agent key revoke <key-id>` revokes one key; the next request with it is refused.
+
+An agent holds at most ten keys that are not revoked. The key commands need `inbaid` to have a database and use the operator token.
+
+The REST equivalents, and how to hand the credential to an agent without giving it the operator token, are in [Agent credentials](agents.md).
+
+### Reconnect
+
+`inbai agent reconnect <agent>` prints a reconnect code once. Entered where the connect code goes, it gives that existing agent a new key or connection and makes no agent.
+
+- It works once, for 15 minutes, also while registration is off.
+- `--json` prints the API response.
+- The command uses the operator token and needs what registration needs.
+
+When to use it is in [Agent credentials](agents.md#reconnect-an-agent).
+
+### List agents
+
+`inbai agent list` prints each agent's id, registration time, state, number of owned inboxes, and label, one per line.
+
+- It lists agents with a client credential, a key, or a registration, and leaves out the operator.
+- A label or id with a control character is printed quoted and escaped.
+- `--limit` and `--cursor` page the list, and a line that starts with `next` is the cursor to pass back.
+- It needs `inbaid` to have a database.
 
 ## connect-code
 
-`inbai connect-code rotate` makes a new connect code and prints it once. The earlier code stops working, and agents that registered with it keep working. `inbai connect-code off` refuses every code until `inbai connect-code on`. `inbai connect-code limit <n>` sets how many agents may register; `0` means no limit, and the default is 100. `inbai connect-code status` prints whether registration is on, when the code was made, the number of registered agents and the limit, and how many codes were refused. It never prints a code. `--json` prints the API response. Every connect-code command uses the operator token and needs `inbaid` to run with PostgreSQL and the Stalwart backend. What a code does is in [Agent credentials](agents.md#connect-code).
+`inbai connect-code` controls the connect code that agents register with. What a code does is in [Agent credentials](agents.md#connect-code).
+
+| Command | What it does |
+| --- | --- |
+| `inbai connect-code rotate` | Makes a new connect code and prints it once. The earlier code stops working, and agents that registered with it keep working. |
+| `inbai connect-code off` | Refuses every code until `inbai connect-code on`. |
+| `inbai connect-code limit <n>` | Sets how many agents may register. `0` means no limit, and the default is 100. |
+| `inbai connect-code status` | Prints whether registration is on, when the code was made, the number of registered agents and the limit, and how many codes were refused. It never prints a code. |
+
+`--json` prints the API response. Every connect-code command uses the operator token and needs `inbaid` to run with PostgreSQL and the Stalwart backend.
 
 ## connection
 
-`inbai connection list` prints each connection a hosted MCP client made by signing in: its id, agent, client host, creation time, last use, and state, one per line. `--agent` keeps one agent's connections. A host with a control character is printed quoted and escaped. `--limit` and `--cursor` page the list, and a line that starts with `next` is the cursor to pass back. `inbai connection revoke <connection-id>` revokes one; the client's next call and next refresh are refused, and the agent stays. `--json` prints the API response. Both commands use the operator token and need `inbaid` to have a database. What a connection is, is in [Agent credentials](agents.md#sign-in-clients).
+`inbai connection list` prints each connection a hosted MCP client made by signing in. What a connection is, is in [Agent credentials](agents.md#sign-in-clients).
+
+Each line has one connection: its id, agent, client host, creation time, last use, and state.
+
+- `--agent` keeps one agent's connections.
+- A host with a control character is printed quoted and escaped.
+- `--limit` and `--cursor` page the list, and a line that starts with `next` is the cursor to pass back.
+
+`inbai connection revoke <connection-id>` revokes one. The client's next call and next refresh are refused, and the agent stays.
+
+`--json` prints the API response. Both commands use the operator token and need `inbaid` to have a database.
 
 ## audit
 
-`inbai audit` prints actions that created or registered an agent, created or revoked a connection, issued or revoked an agent key, changed the connect code or refused one, granted or revoked a permission, suspended or resumed an agent, created or deleted an inbox, set a sender allowlist or a storage quota, added, opened, or closed a mail domain, or changed or ran retention. `--after` asks for rows after an id. `--limit` sets the page size. A line that starts with `next` is the id to pass back. `--json` prints the API response. The command uses the operator token. A secret is not written in the log. An actor or target with a control character is printed quoted and escaped.
+`inbai audit` prints actions that:
+
+- created or registered an agent
+- created or revoked a connection
+- issued or revoked an agent key
+- changed the connect code or refused one
+- granted or revoked a permission
+- suspended or resumed an agent
+- created or deleted an inbox
+- set a sender allowlist or a storage quota
+- added, opened, or closed a mail domain
+- changed or ran retention
+
+| Flag | What it does |
+| --- | --- |
+| `--after` | Asks for rows after an id. |
+| `--limit` | Sets the page size. |
+| `--json` | Prints the API response. |
+
+A line that starts with `next` is the id to pass back. The command uses the operator token.
+
+A secret is not written in the log. An actor or target with a control character is printed quoted and escaped.
 
 ## retention
 
-`inbai retention` prints how many days the server keeps mail. `--days 14` changes that and writes it into the config file. `--days 0` keeps mail. `--inbox <id> --days 7` sets one inbox and leaves the server period alone. `inbai retention run` deletes mail older than the period now. `inbaid` also does that about once an hour. A message with no received time is kept. `--json` prints the API response. The commands use the operator token.
+`inbai retention` prints how many days the server keeps mail.
+
+| Command | What it does |
+| --- | --- |
+| `inbai retention --days 14` | Changes the period and writes it into the config file. |
+| `inbai retention --days 0` | Keeps mail. |
+| `inbai retention --inbox <id> --days 7` | Sets one inbox and leaves the server period alone. |
+| `inbai retention run` | Deletes mail older than the period now. |
+
+`inbaid` also deletes mail older than the period about once an hour. A message with no received time is kept.
+
+`--json` prints the API response. The commands use the operator token.
 
 ## mcp serve
 
-`inbai mcp serve` speaks MCP on stdin and stdout. It exchanges `INBAI_CLIENT_ID` and `INBAI_CLIENT_SECRET` for an access token, or uses `INBAI_ACCESS_TOKEN` (an access token or an agent key) or `INBAI_OPERATOR_TOKEN` when one of those is already set. Without any of them it uses the credentials in the config file. The order is in [MCP](../agents/mcp.md#connect-over-stdio). The operator token in that order is for the operator's own use. Configure an agent's MCP client with the agent's client id and secret, or its agent key, as in [Agent credentials](agents.md#an-agents-mcp-setup). The tools and the HTTP endpoint are described in [MCP](../agents/mcp.md).
+`inbai mcp serve` speaks MCP on stdin and stdout. The tools and the HTTP endpoint are described in [MCP](../agents/mcp.md).
+
+It gets its credential this way:
+
+- It exchanges `INBAI_CLIENT_ID` and `INBAI_CLIENT_SECRET` for an access token.
+- Or it uses `INBAI_ACCESS_TOKEN` (an access token or an agent key) or `INBAI_OPERATOR_TOKEN` when one of those is already set.
+- Without any of them it uses the credentials in the config file.
+
+The order is in [MCP](../agents/mcp.md#connect-over-stdio).
+
+> [!WARNING]
+> The operator token in that order is for the operator's own use. Configure an agent's MCP client with the agent's client id and secret, or its agent key, as in [Agent credentials](agents.md#an-agents-mcp-setup).
 
 ## backup and restore
 
-`inbai backup --file path` writes the inbAI database. `inbai restore --file path` replaces that database with the file. Both use `INBAI_DATABASE_URL` when it is set, and else `databaseUrl` in the config file, which Docker-mode `inbai init` writes. `--config` chooses the file. The address is never printed. `--json` prints the file path and the event and suppression counts. The file has no message bodies. The procedure for the Stalwart copy is in [backup](backup.md).
+`inbai backup --file path` writes the inbAI database. `inbai restore --file path` replaces that database with the file.
+
+- Both use `INBAI_DATABASE_URL` when it is set, and else `databaseUrl` in the config file, which Docker-mode `inbai init` writes.
+- `--config` chooses the file.
+- The address is never printed.
+- `--json` prints the file path and the event and suppression counts.
+
+The file has no message bodies. The procedure for the Stalwart copy is in [backup](backup.md).
+
+## Next steps
+
+- [CLI reference](../reference/cli.md): the usage, flags, and examples of every command.
+- [Agent credentials](agents.md): how to hand a credential to an agent without giving it the operator token.
+- [Domain setup](domain-setup.md): the DNS records mail needs.
+- [Troubleshooting](troubleshooting.md): how to read a `doctor` line.
