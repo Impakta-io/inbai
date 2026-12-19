@@ -205,11 +205,13 @@ func (b *Backend) Search(ctx context.Context, account, query string, page mailba
 	return b.fetchSearch(ctx, account, "TEXT "+quoted, page)
 }
 
-// Get reads one message body. The id is the IMAP UID.
+// Get reads one message body. The id is the IMAP UID. An id that is not a
+// number, or a UID the mailbox does not have, is mailbackend.ErrNotFound.
 func (b *Backend) Get(ctx context.Context, account, messageID string) (mailbackend.Message, error) {
 	uid, err := strconv.Atoi(messageID)
 	if err != nil {
-		return mailbackend.Message{}, fmt.Errorf("imap: message id is a uid")
+		// A UID is a number, so no message has this id.
+		return mailbackend.Message{}, fmt.Errorf("%w: %s", mailbackend.ErrNotFound, messageID)
 	}
 	var message mailbackend.Message
 	err = b.with(ctx, account, func(s *session) error {
@@ -222,7 +224,7 @@ func (b *Backend) Get(ctx context.Context, account, messageID string) (mailbacke
 		}
 		got, ok := fetched(items)[uid]
 		if !ok || len(got.literals) == 0 {
-			return fmt.Errorf("imap: message %s was not found", messageID)
+			return fmt.Errorf("%w: %s", mailbackend.ErrNotFound, messageID)
 		}
 		text, truncated := capText(got.literals[0])
 		// The whole header, not only the fields read here: AuthenticationOf

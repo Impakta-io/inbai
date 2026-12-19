@@ -133,11 +133,22 @@ func registerAgent(t *testing.T, base, body string) registered {
 	return got
 }
 
-func TestRegisterOverRESTIgnoresIDFieldsAndReturnsTheMCPURL(t *testing.T) {
+func TestRegisterOverRESTRefusesIDFieldsAndReturnsTheMCPURL(t *testing.T) {
 	var logs bytes.Buffer
 	srv := registerServer(t, openRegisterDB(t), &logs)
 	code := rotateCode(t, srv.URL)
-	got := registerAgent(t, srv.URL, `{"code":"`+code+`","label":"laptop","name":"ada","agent":"operator","id":"bob","sub":"ada"}`)
+	// A body that tries to name the agent is refused, and it registers nobody.
+	for _, field := range []string{"name", "agent", "id", "sub"} {
+		res := postRegister(t, srv.URL, `{"code":"`+code+`","label":"laptop","`+field+`":"ada"}`)
+		body := readBody(t, res)
+		if res.StatusCode != http.StatusBadRequest || !strings.Contains(body, `unknown field \"`+field+`\"`) {
+			t.Fatalf("%s: %d %s", field, res.StatusCode, body)
+		}
+	}
+	if agents := readBody(t, agentGet(t, srv.URL, "operator-token", "/v1/agents")); !strings.Contains(agents, `"agents":[]`) {
+		t.Fatalf("a refused body registered an agent: %s", agents)
+	}
+	got := registerAgent(t, srv.URL, `{"code":"`+code+`","label":"laptop"}`)
 	if !strings.HasPrefix(got.Agent, auth.AgentIDPrefix) || !strings.HasPrefix(got.Key, auth.KeyPrefix) || got.MCPURL != "https://inbai.example.com/mcp" {
 		t.Fatalf("registered %+v", got)
 	}

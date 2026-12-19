@@ -25,6 +25,10 @@ func SearchMessages(ctx context.Context, client *Client, accountID, query string
 const maxBodyValueBytes = mailbackend.MaxTextBytes
 
 // GetMessage returns one message, including its plain-text body and threading headers.
+// A message the account does not have is mailbackend.ErrNotFound: an id Stalwart
+// lists under notFound, and an id that is not a JMAP Id at all, which is refused
+// before any request. A JMAP method error, such as invalidArguments, stays a
+// plain error: it cannot be told apart from a failure of the request itself.
 // authservID is the authserv-id our Stalwart writes in Authentication-Results,
 // which is its hostname. See mailbackend.AuthenticationOf.
 func GetMessage(ctx context.Context, client *Client, accountID, messageID, authservID string) (Message, error) {
@@ -33,6 +37,9 @@ func GetMessage(ctx context.Context, client *Client, accountID, messageID, auths
 	}
 	if accountID == "" || messageID == "" {
 		return Message{}, fmt.Errorf("message needs an account and an id")
+	}
+	if !jmapID(messageID) {
+		return Message{}, fmt.Errorf("%w: %s", mailbackend.ErrNotFound, messageID)
 	}
 	// headers is every header field in message order, top first (RFC 8621
 	// section 4.1.3). AuthenticationOf needs where Authentication-Results sits
@@ -52,11 +59,28 @@ func GetMessage(ctx context.Context, client *Client, accountID, messageID, auths
 		return Message{}, err
 	}
 	if len(list) == 0 {
-		return Message{}, fmt.Errorf("account %s has no message %s", accountID, messageID)
+		return Message{}, fmt.Errorf("%w: %s", mailbackend.ErrNotFound, messageID)
 	}
 	auth := authenticationOf(raw, authservID)
 	list[0].Authentication = &auth
 	return list[0], nil
+}
+
+// jmapID reports whether id can name a JMAP record: 1 to 255 characters from
+// the URL and filename safe base64 alphabet, without padding (RFC 8620
+// section 1.2). No message on any JMAP server has another id.
+func jmapID(id string) bool {
+	if id == "" || len(id) > 255 {
+		return false
+	}
+	for _, c := range []byte(id) {
+		switch {
+		case c >= 'A' && c <= 'Z', c >= 'a' && c <= 'z', c >= '0' && c <= '9', c == '-', c == '_':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // authenticationOf reads the header fields and the junk keyword of the one

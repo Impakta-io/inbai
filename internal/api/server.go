@@ -309,7 +309,7 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
 		Name string `json:"name"`
 	}
 	if err := readJSON(r, &body); err != nil {
-		writeProblem(w, http.StatusBadRequest, "Bad request", "request body is not JSON")
+		writeBodyError(w, err)
 		return
 	}
 	id, secret, err := s.Service.ProvisionAgent(s.requestCaller(r), s.identities(), body.Name)
@@ -355,7 +355,7 @@ func (s *Server) createAgentKey(w http.ResponseWriter, r *http.Request) {
 		Label string `json:"label"`
 	}
 	if err := readJSON(r, &body); err != nil && !errors.Is(err, io.EOF) {
-		writeProblem(w, http.StatusBadRequest, "Bad request", "request body is not JSON")
+		writeBodyError(w, err)
 		return
 	}
 	record, key, err := s.Service.IssueAgentKey(s.requestCaller(r), s.keys(), r.PathValue("name"), body.Label)
@@ -397,7 +397,7 @@ func (s *Server) createGrant(w http.ResponseWriter, r *http.Request) {
 		Permission string `json:"permission"`
 	}
 	if err := readJSON(r, &body); err != nil {
-		writeProblem(w, http.StatusBadRequest, "Bad request", "request body is not JSON")
+		writeBodyError(w, err)
 		return
 	}
 	err := s.Service.Grant(s.requestCaller(r), body.Agent, body.Inbox, service.Permission(body.Permission))
@@ -466,7 +466,11 @@ func (s *Server) putRetention(w http.ResponseWriter, r *http.Request) {
 		Days  *int   `json:"days"`
 		Inbox string `json:"inbox"`
 	}
-	if err := readJSON(r, &body); err != nil || body.Days == nil {
+	if err := readJSON(r, &body); err != nil {
+		writeBodyError(w, err)
+		return
+	}
+	if body.Days == nil {
 		writeProblem(w, http.StatusBadRequest, "Bad request", "days is required")
 		return
 	}
@@ -500,7 +504,7 @@ func (s *Server) putDomain(w http.ResponseWriter, r *http.Request) {
 		Open *bool `json:"open"`
 	}
 	if err := readJSON(r, &body); err != nil {
-		writeProblem(w, http.StatusBadRequest, "Bad request", "request body is not JSON")
+		writeBodyError(w, err)
 		return
 	}
 	domain, err := s.Service.SetDomain(r.Context(), s.requestCaller(r), r.PathValue("name"), body.Open)
@@ -518,7 +522,7 @@ func (s *Server) createInbox(w http.ResponseWriter, r *http.Request) {
 		QuotaBytes int64  `json:"quotaBytes"`
 	}
 	if err := readJSON(r, &body); err != nil {
-		writeProblem(w, http.StatusBadRequest, "Bad request", "request body is not JSON")
+		writeBodyError(w, err)
 		return
 	}
 	inbox, err := s.Service.CreateInbox(r.Context(), s.requestCaller(r), mailbackend.InboxSpec{
@@ -575,7 +579,7 @@ func (s *Server) shareInbox(w http.ResponseWriter, r *http.Request) {
 		Permission string `json:"permission"`
 	}
 	if err := readJSON(r, &body); err != nil {
-		writeProblem(w, http.StatusBadRequest, "Bad request", "request body is not JSON")
+		writeBodyError(w, err)
 		return
 	}
 	inbox := r.PathValue("id")
@@ -618,7 +622,11 @@ func (s *Server) putAllowlist(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Senders *[]string `json:"senders"`
 	}
-	if err := readJSON(r, &body); err != nil || body.Senders == nil {
+	if err := readJSON(r, &body); err != nil {
+		writeBodyError(w, err)
+		return
+	}
+	if body.Senders == nil {
 		writeProblem(w, http.StatusBadRequest, "Bad request", "senders is required")
 		return
 	}
@@ -647,7 +655,11 @@ func (s *Server) putQuota(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		LimitBytes *int64 `json:"limitBytes"`
 	}
-	if err := readJSON(r, &body); err != nil || body.LimitBytes == nil {
+	if err := readJSON(r, &body); err != nil {
+		writeBodyError(w, err)
+		return
+	}
+	if body.LimitBytes == nil {
 		writeProblem(w, http.StatusBadRequest, "Bad request", "limitBytes is required")
 		return
 	}
@@ -743,7 +755,7 @@ func (s *Server) generateInboxes(w http.ResponseWriter, r *http.Request) {
 		Domain string `json:"domain"`
 	}
 	if err := readJSON(r, &body); err != nil {
-		writeProblem(w, http.StatusBadRequest, "Bad request", "request body is not JSON")
+		writeBodyError(w, err)
 		return
 	}
 	result, err := s.Service.Generate(r.Context(), s.requestCaller(r), service.GenerateRequest{
@@ -779,7 +791,7 @@ func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
 func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) {
 	var body sendBody
 	if err := readJSON(r, &body); err != nil {
-		writeProblem(w, http.StatusBadRequest, "Bad request", "request body is not JSON")
+		writeBodyError(w, err)
 		return
 	}
 	err := s.Service.Deliver(r.Context(), s.requestCaller(r), body.outbound(r.PathValue("id")), r.Header.Get("Idempotency-Key"))
@@ -811,7 +823,7 @@ func (s *Server) deleteMessage(w http.ResponseWriter, r *http.Request) {
 func (s *Server) replyMessage(w http.ResponseWriter, r *http.Request) {
 	var body sendBody
 	if err := readJSON(r, &body); err != nil {
-		writeProblem(w, http.StatusBadRequest, "Bad request", "request body is not JSON")
+		writeBodyError(w, err)
 		return
 	}
 	err := s.Service.Reply(r.Context(), s.requestCaller(r), r.PathValue("id"), r.PathValue("messageId"), body.outbound(""), r.Header.Get("Idempotency-Key"))
@@ -910,7 +922,7 @@ func (s *Server) createWebhook(w http.ResponseWriter, r *http.Request) {
 		URL   string `json:"url"`
 	}
 	if err := readJSON(r, &body); err != nil {
-		writeProblem(w, http.StatusBadRequest, "Bad request", "request body is not JSON")
+		writeBodyError(w, err)
 		return
 	}
 	id, secret, err := s.Service.SubscribeWebhook(r.Context(), s.requestCaller(r), body.Inbox, body.URL)
@@ -949,6 +961,7 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, "Bad request", "request body is not JSON")
 		return
 	}
+	// Stalwart writes this body, so fields it adds later are ignored, not refused.
 	var body struct {
 		Events []struct {
 			Type string `json:"type"`
@@ -1020,11 +1033,43 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, s.Service.Metrics())
 }
 
+// unknownFieldError is a JSON body field the route does not take.
+type unknownFieldError struct {
+	Field string
+}
+
+func (e *unknownFieldError) Error() string {
+	return fmt.Sprintf("unknown field %q", e.Field)
+}
+
+// readJSON decodes the request body into dest. A field dest does not have is an
+// *unknownFieldError that names it. writeBodyError answers any error it returns.
 func readJSON(r *http.Request, dest any) error {
 	defer func() { _ = r.Body.Close() }()
 	dec := json.NewDecoder(io.LimitReader(r.Body, 16<<20))
 	dec.DisallowUnknownFields()
-	return dec.Decode(dest)
+	err := dec.Decode(dest)
+	if err == nil {
+		return nil
+	}
+	// The decoder has no typed error for an unknown field, only this text.
+	if quoted, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
+		if field, unquoteErr := strconv.Unquote(quoted); unquoteErr == nil {
+			return &unknownFieldError{Field: field}
+		}
+	}
+	return err
+}
+
+// writeBodyError answers 400 for a body readJSON refused. An unknown field is
+// named. Any other error is a body that is not JSON.
+func writeBodyError(w http.ResponseWriter, err error) {
+	var unknown *unknownFieldError
+	if errors.As(err, &unknown) {
+		writeProblem(w, http.StatusBadRequest, "Bad request", unknown.Error())
+		return
+	}
+	writeProblem(w, http.StatusBadRequest, "Bad request", "request body is not JSON")
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
@@ -1033,8 +1078,9 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 	_ = json.NewEncoder(w).Encode(body)
 }
 
-// serviceProblems maps the service sentinels to a status and title. Their
-// text is written for the caller and is shown as the problem detail.
+// serviceProblems maps the service sentinels, and the mail backend sentinels a
+// caller may see, to a status and title. Their text is written for the caller
+// and is shown as the problem detail.
 var serviceProblems = []struct {
 	err    error
 	status int
@@ -1044,6 +1090,7 @@ var serviceProblems = []struct {
 	{service.ErrQuota, http.StatusTooManyRequests, "Quota exceeded"},
 	{service.ErrInvalid, http.StatusBadRequest, "Bad request"},
 	{service.ErrNotFound, http.StatusNotFound, "Not found"},
+	{mailbackend.ErrNotFound, http.StatusNotFound, "Not found"},
 	{service.ErrUnavailable, http.StatusServiceUnavailable, "Event store unavailable"},
 	{service.ErrSuppressed, http.StatusConflict, "Suppressed"},
 	{service.ErrConflict, http.StatusConflict, "Conflict"},

@@ -144,9 +144,12 @@ Both transports offer the same tools with the same names, arguments, and results
 
 A missing grant returns a tool error and does not read, change, or submit anything.
 
+A tool takes only the arguments its `inputSchema` lists. Any other argument returns the tool error `unknown argument "<name>"`, and the tool does nothing.
+
 A tool error has the same text as the REST problem `detail`:
 
 - A refused send names the mail server's reason.
+- A message id the inbox does not have is `message was not found: <messageId>`.
 - Any other mail or database failure names a request id for the operator's log instead of the error.
 
 `delete_inbox`, `share_inbox`, and `unshare_inbox` answer `deleted`, `shared`, and `unshared`. The other inbox tools answer with JSON in one text block: the same fields as the REST route, and `inboxes` and `next` for `list_inboxes`.
