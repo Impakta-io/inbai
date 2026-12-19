@@ -52,7 +52,7 @@ The stack keeps Stalwart's generated configuration in a temporary filesystem, so
 
 Loopback-only ports (`8443`, `2525`, `5433`, `8080`) are used by default. To change that:
 
-- Pass `--public` on a server to bind ports `25` and `443` on all interfaces.
+- Pass `--public` on a server to bind port `25` on all interfaces and start a Caddy proxy on ports `80` and `443`. Stalwart's HTTPS port stays on loopback.
 - Or override ports with `--pg-port`, `--https-port`, `--smtp-port`, and `--recovery-port`.
 
 The stack publishes no SMTP submission port, because agents send through the API. `--submission-port` is deprecated and ignored. Init prints a notice when it is given.
@@ -65,7 +65,7 @@ With `--public`, init first runs three checks:
 
 | Check | When it fails |
 | --- | --- |
-| Ports 25 (or `--smtp-port`), 80, and 443 are free | A taken port stops init before it writes anything. |
+| Ports 25 (or `--smtp-port`), 80, and 443 are free | A taken port stops init before it writes any file. |
 | Outbound port 25 is open | Init only warns. |
 | The mail host's reverse DNS matches | Init only warns. |
 
@@ -95,7 +95,7 @@ In external mode, `--public`, `--stack-dir`, `--pg-port`, `--https-port`, `--smt
 | Flag | What it does |
 | --- | --- |
 | `--hostname` | The mail host name. It defaults to `mail.<domain>` on a first run. A rerun keeps the stored mail host name unless you pass the flag. |
-| `--stalwart-url` | The HTTPS URL stored for later commands: `https://127.0.0.1:8443` in local Docker mode, `https://127.0.0.1` with `--public` or external mode. |
+| `--stalwart-url` | The HTTPS URL stored for later commands: `https://127.0.0.1:8443` in Docker mode, with or without `--public`, and `https://127.0.0.1` in external mode. |
 | `--api-url` | The address of `inbaid` that every later command uses (`http://127.0.0.1:8787` when you do not set it). It must be an http or https URL with a host. A rerun keeps the stored address unless you pass the flag. |
 | `--config` | Sets the file path. |
 | `--json` | Prints the domain, the operator login, the retention period, the API URL, and the config path. |
@@ -210,7 +210,9 @@ On Linux with systemd, it:
    - the absolute path of `inbaid` comes from `--inbaid`, else the `inbaid` next to `inbai`, else the one on `PATH`
 
    It stops with a message if the config file does not exist or `inbaid` is not found. It refuses a user name or path that has whitespace, `%`, `$`, a quote, or a backslash, because it does not escape them for systemd.
-2. Writes the packaged unit, unchanged, to `/etc/systemd/system/inbaid.service`. It also writes a drop-in, `/etc/systemd/system/inbaid.service.d/10-inbai.conf`, that sets `User=`, `Environment=INBAI_CONFIG=`, and, when `inbaid` is not at `/usr/local/bin/inbaid`, `ExecStart=`.
+2. Writes the packaged unit, unchanged, to `/etc/systemd/system/inbaid.service`. It also writes a drop-in, `/etc/systemd/system/inbaid.service.d/10-inbai.conf`, that always sets `User=` and `Environment=INBAI_CONFIG=`.
+
+   The drop-in adds `ExecStart=` in two cases, both described in [install](install.md#run-inbaid-as-a-service): `inbaid` is not at `/usr/local/bin/inbaid`, or `apiUrl` is an `http` loopback address with a port, other than `http://127.0.0.1:8787`. In the second case `ExecStart=` carries `--addr` with that address.
 3. Runs `systemctl daemon-reload` and `systemctl enable --now inbaid`. When the service was already running, it also runs `systemctl restart inbaid`, so a changed drop-in takes effect.
 4. Waits up to 30 seconds for `GET <apiUrl>/healthz` to answer 200. On a timeout it prints `journalctl -u inbaid -e` and exits 1.
 
@@ -381,7 +383,7 @@ How to read a line is in [troubleshooting](troubleshooting.md).
 
 ## inbox create
 
-`inbai inbox create <local-part>` asks `inbaid` to create one address. It uses the operator token from the config file, or `INBAI_OPERATOR_TOKEN` when that is set, and `apiUrl` from the config file, or `http://127.0.0.1:8787`.
+`inbai inbox create <local-part>` asks `inbaid` to create one address. It finds a token in the order listed at the top of this page: the environment first, then the config file. It uses `apiUrl` from the config file, or `http://127.0.0.1:8787`.
 
 ```sh
 inbai inbox create alice
@@ -437,6 +439,8 @@ An operator can do this, and so can an agent with `manage` on that inbox.
 
 New inboxes receive the server's product default of 100 MiB unless `--quota-bytes` is passed to `inbai inbox create` or `INBAI_STORAGE_QUOTA_BYTES` is changed on `inbaid`. An operator or an agent with `manage` on that inbox may change the quota.
 
+An agent may set it from 1 byte up to the server default and may not clear it. When the server default is `0`, neither limit applies. See [Storage quota](agents.md#storage-quota).
+
 ## message send and message list
 
 `inbai message send` submits one plain-text message as an address created with `inbox create`. `inbaid serve` must be running.
@@ -470,7 +474,7 @@ The message commands look the address up in the `inboxes` map of the config file
 | `inbai message attachment --output note.txt alice@example.com <message-id> <blob-id>` | Writes that file. |
 | `inbai message reply` | Answers a message. |
 | `inbai message delete` | Removes a message. |
-| `--json` | Prints the API document. |
+| `--json` | Prints the API document. `message send` and `message reply` print `{"status":"submitted"}`, and `message delete` prints `{"deleted":"<id>"}`. |
 
 ## agent
 
@@ -525,7 +529,7 @@ When to use it is in [Agent credentials](agents.md#reconnect-an-agent).
 
 `inbai agent list` prints each agent's id, registration time, state, number of owned inboxes, and label, one per line.
 
-- It lists agents with a client credential, a key, or a registration, and leaves out the operator.
+- It lists agents with a client credential, a key, a registration, or a sign-in connection, and leaves out the operator.
 - A label or id with a control character is printed quoted and escaped.
 - `--limit` and `--cursor` page the list, and a line that starts with `next` is the cursor to pass back.
 - It needs `inbaid` to have a database.
@@ -568,6 +572,8 @@ Each line has one connection: its id, agent, client host, creation time, last us
 - granted or revoked a permission
 - suspended or resumed an agent
 - created or deleted an inbox
+- shared an inbox or took a share back
+- issued or used a reconnect code
 - set a sender allowlist or a storage quota
 - added, opened, or closed a mail domain
 - changed or ran retention
