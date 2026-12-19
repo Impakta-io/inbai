@@ -101,9 +101,17 @@ Add `--api-host <name>` for another API host name, or `--hostname <name>` for an
 
 Before it writes or starts anything, `init --public` checks the host and prints one line per check to standard error:
 
-- **Ports 25, 80, and 443 are free.** `init` connects to each port on `127.0.0.1` and on each address of the host's network interfaces (IPv4, and IPv6 other than link-local), so a server bound to one address is found too. If something answers, `init` names the port and the address, prints `sudo ss -ltnp 'sport = :25'` (with that port) so you can see what holds it, and stops without writing anything. With `--smtp-port`, it checks that port instead of 25. A rerun on a host that already runs a public install skips this check, because the stack's own containers hold the ports.
-- **Outbound port 25 is open.** `init` opens a connection to a public mail server on port 25 over IPv4 and closes it at once. It uses IPv4 because the mail server's container sends over IPv4, so an open IPv6 route does not count. If that fails, `init` warns and goes on. Mail to other servers is not delivered until your provider opens the port or you set a relay; see [If outbound port 25 is blocked](#if-outbound-port-25-is-blocked).
-- **Reverse DNS.** `init` looks up the mail host name and the PTR record of its address. A name that does not resolve yet, or a PTR that is missing or is not the mail host name, gives a warning. Receivers such as Gmail reject or junk mail from a host without matching reverse DNS. Fix it at your VPS provider; `inbai doctor` checks it again in step 7.
+- **Ports 25, 80, and 443 are free.**
+  - `init` connects to each port on `127.0.0.1` and on each address of the host's network interfaces (IPv4, and IPv6 other than link-local), so a server bound to one address is found too.
+  - If something answers, `init` names the port and the address. It prints `sudo ss -ltnp 'sport = :25'` (with that port) so you can see what holds it, and stops without writing anything.
+  - With `--smtp-port`, it checks that port instead of 25.
+  - A rerun on a host that already runs a public install skips this check, because the stack's own containers hold the ports.
+- **Outbound port 25 is open.**
+  - `init` opens a connection to a public mail server on port 25 over IPv4 and closes it at once. It uses IPv4 because the mail server's container sends over IPv4, so an open IPv6 route does not count.
+  - If that fails, `init` warns and goes on. Mail to other servers is not delivered until your provider opens the port or you set a relay; see [If outbound port 25 is blocked](#if-outbound-port-25-is-blocked).
+- **Reverse DNS.**
+  - `init` looks up the mail host name and the PTR record of its address. A name that does not resolve yet, or a PTR that is missing or is not the mail host name, gives a warning.
+  - Receivers such as Gmail reject or junk mail from a host without matching reverse DNS. Fix it at your VPS provider; `inbai doctor` checks it again in step 7.
 
 The checks together take at most 15 seconds. Pass `--skip-preflight` to skip them. `--json` adds a `preflight` array to the final output, with `name`, `status` (`ok`, `warning`, or `skipped`), and `detail` for each check.
 
@@ -151,7 +159,11 @@ Server
   Retention: 30 days
 ```
 
-Write the connect code down now. `init` shows it once and stores only its hash. An agent uses it to register itself in [step 9](#9-connect-an-agent). If you lose it, `inbai connect-code rotate` makes a new one once `inbaid` runs. A rerun of `init` keeps the code and does not show it again: it says `Connect code: already set` under `Connect agents` instead. `init` makes the code after the service step, so a Ctrl-C during that step leaves no code behind. Run `init` again to get one.
+Write the connect code down now. `init` shows it once and stores only its hash. An agent uses it to register itself in [step 9](#9-connect-an-agent).
+
+- If you lose it, `inbai connect-code rotate` makes a new one once `inbaid` runs.
+- A rerun of `init` keeps the code and does not show it again. It says `Connect code: already set` under `Connect agents` instead.
+- `init` makes the code after the service step, so a Ctrl-C during that step leaves no code behind. Run `init` again to get one.
 
 Anyone with the code can register an agent. Once your agents are connected, run `inbai connect-code off`. See [What public mode puts on the internet](#what-public-mode-puts-on-the-internet).
 
@@ -161,7 +173,11 @@ Anyone with the code can register an agent. Once your agents are connected, run 
 - If the service was not installed, `Server` says why, and a step says to run `inbai service install`, or `inbaid serve`.
 - If `init` could not reach the inbAI database, there is no `Save now`, and a step says to run `inbai connect-code rotate` after `inbaid` starts.
 
-The `A` record for the API host shows this server's address when `init` is sure of it: the mail host name resolves to exactly one public IPv4 address, and this server has that address on a network interface. Otherwise it shows `<this server's public IPv4 address>`, as it does before DNS is published, on a server behind NAT, and with `--skip-preflight`. Its status is `not checked`: `init` does not look it up. If `init` could not read the mail records yet, `Required DNS records` has only that `A` record and a line that says to run `inbai domain add`.
+The `A` record for the API host shows this server's address when `init` is sure of it. That means two things hold: the mail host name resolves to exactly one public IPv4 address, and this server has that address on a network interface.
+
+Otherwise it shows `<this server's public IPv4 address>`, as it does before DNS is published, on a server behind NAT, and with `--skip-preflight`. Its status is `not checked`: `init` does not look it up.
+
+If `init` could not read the mail records yet, `Required DNS records` has only that `A` record and a line that says to run `inbai domain add`.
 
 If it fails:
 
@@ -190,13 +206,25 @@ Public mode changes which ports the stack publishes. This is the one list of por
 | PostgreSQL | `127.0.0.1:5433` | `127.0.0.1:5433` | The inbAI database and Stalwart's database. |
 | `inbaid` | `127.0.0.1:8787` | `127.0.0.1:8787` | The REST API and MCP. `inbaid serve` runs on the host. In public mode Caddy proxies to it. Another loopback port: see below. |
 
-`--pg-port`, `--https-port`, `--smtp-port`, and `--recovery-port` change the ports in the table. With `--public`, none of them may be 80 or 443. Agents send through the inbAI API, so the stack publishes no SMTP submission port. Stalwart also listens on port 465 inside its container, and that port is not published. `init --public` checks the SMTP port, 80, and 443 before it starts the stack, as described in step 4.
+`--pg-port`, `--https-port`, `--smtp-port`, and `--recovery-port` change the ports in the table. With `--public`, none of them may be 80 or 443.
 
-The `inbaid` row follows the API URL that `init` stores. With `--public`, when that URL is `http`, on a loopback host (`127.0.0.1`, `localhost`, or `[::1]`), with a port, Caddy proxies to that host and port, and `inbai service install` starts `inbaid serve --addr` with the same address. For example, `inbai init --public --domain agents.example.com --api-url http://127.0.0.1:9000` makes Caddy proxy to `127.0.0.1:9000` and the service listen there. Any other API URL (a remote host, `https`, or no port) leaves Caddy on `127.0.0.1:8787`, and `init` prints one line saying so: `inbaid` must listen on `127.0.0.1:8787`. If you start `inbaid` yourself, pass the same address as `--addr`. If you change `apiUrl` later, run `inbai init --public` again with `--api-url` and then `inbai service install`, so Caddy and the service both follow. When a rerun of `inbai init --public` changes the Caddyfile (another API URL or `--api-host`), `init` restarts the Caddy container at the end, because Docker Compose does not restart it for a changed file. If that restart fails, `init` warns and prints the command to run by hand: `docker compose -f compose.yaml restart caddy` in the stack directory.
+Agents send through the inbAI API, so the stack publishes no SMTP submission port. Stalwart also listens on port 465 inside its container, and that port is not published. `init --public` checks the SMTP port, 80, and 443 before it starts the stack, as described in step 4.
+
+The `inbaid` row follows the API URL that `init` stores.
+
+With `--public`, when that URL is `http`, on a loopback host (`127.0.0.1`, `localhost`, or `[::1]`), with a port, Caddy proxies to that host and port. `inbai service install` starts `inbaid serve --addr` with the same address. For example, `inbai init --public --domain agents.example.com --api-url http://127.0.0.1:9000` makes Caddy proxy to `127.0.0.1:9000` and the service listen there.
+
+Any other API URL (a remote host, `https`, or no port) leaves Caddy on `127.0.0.1:8787`, and `init` prints one line saying so: `inbaid` must listen on `127.0.0.1:8787`. If you start `inbaid` yourself, pass the same address as `--addr`.
+
+If you change `apiUrl` later, run `inbai init --public` again with `--api-url` and then `inbai service install`, so Caddy and the service both follow.
+
+When a rerun of `inbai init --public` changes the Caddyfile (another API URL or `--api-host`), `init` restarts the Caddy container at the end, because Docker Compose does not restart it for a changed file. If that restart fails, `init` warns and prints the command to run by hand: `docker compose -f compose.yaml restart caddy` in the stack directory.
 
 Caddy proxies `/mcp`, `/v1/*`, `/oauth/*`, `/.well-known/*`, and `/healthz`, and answers `404` for every other path. That keeps `/metrics`, `/readyz`, and `/v1/hooks/ingest` reachable from the host only. `/healthz` is public and returns a fixed answer. Caddy's admin API is off, so restart the `caddy` container after you edit `<config-dir>/stack/Caddyfile`. A rerun of `init` replaces that file.
 
-Caddy writes an access log line for each request to the container log. Read it with `docker compose -f "<config-dir>/stack/compose.yaml" logs caddy`. Docker keeps at most five files of 10 MB each. Caddy writes the `Authorization` and `Cookie` headers as `REDACTED`. Each line holds the caller's IP address, so the log holds personal data. `inbaid` writes the same address in the `client` field of its [request log](troubleshooting.md#request-logs).
+Caddy writes an access log line for each request to the container log. Read it with `docker compose -f "<config-dir>/stack/compose.yaml" logs caddy`. Docker keeps at most five files of 10 MB each.
+
+Caddy writes the `Authorization` and `Cookie` headers as `REDACTED`. Each line holds the caller's IP address, so the log holds personal data. `inbaid` writes the same address in the `client` field of its [request log](troubleshooting.md#request-logs).
 
 ### What public mode puts on the internet
 
@@ -279,7 +307,12 @@ The `Registration` line says whether agents can register with the connect code. 
 
 The command exits 0 only when every check line is `ok`. A check line that is not `ok` ends in `fix:` and says what to change. [Troubleshooting](troubleshooting.md#inbai-doctor) explains each kind of line.
 
-DNS and reverse DNS changes can take a while to spread, so `--wait 30m` keeps checking. It prints every line once, then checks again every 20 seconds and prints only the lines that changed, for example a `fix:` line that turns `ok`. When every check line is `ok` it prints one summary line and exits 0. If 30 minutes pass first, it prints the lines that are still open and exits 1. Press Ctrl-C to stop earlier.
+DNS and reverse DNS changes can take a while to spread, so `--wait 30m` keeps checking:
+
+- It prints every line once, then checks again every 20 seconds and prints only the lines that changed, for example a `fix:` line that turns `ok`.
+- When every check line is `ok` it prints one summary line and exits 0.
+- If 30 minutes pass first, it prints the lines that are still open and exits 1.
+- Press Ctrl-C to stop earlier.
 
 `doctor` runs on the machine where you start it, so run it on the server. Its port 25 check does not prove that the internet can reach the port. Use the `nc` test from step 4 for that.
 
@@ -337,7 +370,14 @@ Expected: status `201` and a JSON answer with three fields. `agent` is the id th
 
 Each registration, and each sign-in from an app, is a separate agent. It can create and own its own inboxes, 10 unless you set another limit, and it cannot see the inboxes of any other agent, including `support` from step 8. A wrong code is `401`.
 
-On the server, `inbai agent list` shows who registered, and `inbai connect-code status` shows whether registration is on and how many agents registered. `inbai connection list` shows the apps that signed in, and `inbai connection revoke <connection-id>` disconnects one. `inbai connect-code off` stops new registrations. The limits, the audit rows, and how to suspend an agent are in [Agent credentials](agents.md#connect-code). That page also covers the other way, where you create an agent and grant it an inbox yourself.
+On the server, these commands show and control who connected:
+
+- `inbai agent list` shows who registered.
+- `inbai connect-code status` shows whether registration is on and how many agents registered.
+- `inbai connection list` shows the apps that signed in, and `inbai connection revoke <connection-id>` disconnects one.
+- `inbai connect-code off` stops new registrations.
+
+The limits, the audit rows, and how to suspend an agent are in [Agent credentials](agents.md#connect-code). That page also covers the other way, where you create an agent and grant it an inbox yourself.
 
 You are done. To use the CLI from another machine, see [login](cli.md#login). To serve a second domain from this server, see [More mail domains](#more-mail-domains).
 
@@ -391,7 +431,12 @@ Outbound mail can go through an authenticated SMTP relay that your provider allo
 
 ## After a reboot
 
-The Compose file that `init` writes sets `restart: unless-stopped` on PostgreSQL, Stalwart, and Caddy. After a reboot or a Docker restart, Docker starts them again by itself, and `inbaid` starts through its systemd unit (see [Run inbaid as a service](install.md#run-inbaid-as-a-service)). A container you stopped yourself with `docker compose stop` or `docker compose down` stays stopped. So does a Stalwart container that an interrupted `init` left in recovery mode; see [Init was interrupted](troubleshooting.md#init-was-interrupted).
+The Compose file that `init` writes sets `restart: unless-stopped` on PostgreSQL, Stalwart, and Caddy. After a reboot or a Docker restart, Docker starts them again by itself, and `inbaid` starts through its systemd unit (see [Run inbaid as a service](install.md#run-inbaid-as-a-service)).
+
+Two kinds of container stay stopped:
+
+- A container you stopped yourself with `docker compose stop` or `docker compose down`.
+- A Stalwart container that an interrupted `init` left in recovery mode; see [Init was interrupted](troubleshooting.md#init-was-interrupted).
 
 If something is down after a reboot, check these in order:
 
@@ -402,7 +447,13 @@ docker compose ps -a
 sudo systemctl status inbaid
 ```
 
-Docker must start at boot, so `docker` must be enabled. If a container is stopped because someone stopped it, run `docker compose up -d`. If Stalwart is stopped and nobody stopped it, an interrupted `init` may have left it in recovery mode. Run `inbai init` again with the same domain and `--public` to finish the setup. A flag you leave out keeps its stored value. The unit does not wait for the containers to be ready. If PostgreSQL does not answer within 10 seconds of `inbaid` starting, `inbaid` exits with an error, and systemd starts it again every 5 seconds until PostgreSQL answers, so you do not need to restart it. If it keeps failing, read why with `journalctl -u inbaid -e`.
+What to do with each result:
+
+- Docker must start at boot, so `docker` must be enabled.
+- If a container is stopped because someone stopped it, run `docker compose up -d`.
+- If Stalwart is stopped and nobody stopped it, an interrupted `init` may have left it in recovery mode. Run `inbai init` again with the same domain and `--public` to finish the setup. A flag you leave out keeps its stored value.
+
+The unit does not wait for the containers to be ready. If PostgreSQL does not answer within 10 seconds of `inbaid` starting, `inbaid` exits with an error, and systemd starts it again every 5 seconds until PostgreSQL answers, so you do not need to restart it. If it keeps failing, read why with `journalctl -u inbaid -e`.
 
 An install made by an older `inbai` has no restart policy. Run `inbai init` again with the same domain and `--public` to add it. A flag you leave out keeps its stored value. A flag you give changes it, and `init` says so.
 
@@ -411,11 +462,22 @@ An install made by an older `inbai` has no restart policy. Run `inbai init` agai
 Read the **Upgrade:** lines in the [changelog](../../CHANGELOG.md) for every version you skip.
 
 1. Back up first. See [Back up an install made by `inbai init`](backup.md#back-up-an-install-made-by-inbai-init).
-2. Upgrade the programs as in [Install](install.md#upgrade), and run `inbai init --public --domain agents.example.com` again with the same domain. You do not need to repeat `--hostname`, `--api-host`, or a port flag: a flag you leave out keeps its stored value. A flag you give changes it, and `init` prints one line that says what changes, such as `init: mail host name changes from mx.agents.example.com to mail.agents.example.com`.
+2. Upgrade the programs as in [Install](install.md#upgrade), and run `inbai init --public --domain agents.example.com` again with the same domain.
+
+   You do not need to repeat `--hostname`, `--api-host`, or a port flag: a flag you leave out keeps its stored value. A flag you give changes it, and `init` prints one line that says what changes, such as `init: mail host name changes from mx.agents.example.com to mail.agents.example.com`.
 
 If the new version does not work, see [Roll back an upgrade](backup.md#roll-back-an-upgrade).
 
-A public install made by an earlier version of `inbai` published Stalwart's HTTPS on port 443 of every interface. Running `init` again with `--public` and the same domain fixes that. It rewrites `<config-dir>/stack`, moves Stalwart's HTTPS to `127.0.0.1:8443`, starts Caddy on ports 80 and 443, and writes `stalwartUrl` and `publicUrl` into `config.json`. It keeps the domain, accounts, passwords, API key, operator token, retention, and the `postgres` and `stalwart` volumes. Then publish the `A` record it prints, open port 80, restart `inbaid`, and run `inbai doctor`. Anything Stalwart served on port 443, such as an MTA-STS policy, is no longer reachable from outside; see [Ports and MTA-STS](domain-setup.md#ports-and-mta-sts).
+A public install made by an earlier version of `inbai` published Stalwart's HTTPS on port 443 of every interface. Running `init` again with `--public` and the same domain fixes that. The new run:
+
+- rewrites `<config-dir>/stack`
+- moves Stalwart's HTTPS to `127.0.0.1:8443`
+- starts Caddy on ports 80 and 443
+- writes `stalwartUrl` and `publicUrl` into `config.json`
+
+It keeps the domain, accounts, passwords, API key, operator token, retention, and the `postgres` and `stalwart` volumes. Then publish the `A` record it prints, open port 80, restart `inbaid`, and run `inbai doctor`.
+
+Anything Stalwart served on port 443, such as an MTA-STS policy, is no longer reachable from outside; see [Ports and MTA-STS](domain-setup.md#ports-and-mta-sts).
 
 ### Upgrade Stalwart
 
@@ -449,7 +511,18 @@ So an upgrade or a repair that forgets `--public` cannot take the server offline
 inbai init --domain agents.example.com --local
 ```
 
-It rewrites the stack without the `public` profile, so Stalwart's SMTP port goes back to `127.0.0.1:2525` and mail from outside no longer arrives. It stops and removes the Caddy container, so ports 80 and 443 are free and the API host is no longer served. It removes `publicUrl` from `config.json` when it is the URL `--public` wrote, `https://` and the host in `<config-dir>/stack/Caddyfile`. A `publicUrl` you set by hand for your own reverse proxy stays. The systemd service for `inbaid` stays installed. Restart it with `sudo systemctl restart inbaid` so it reads the new `config.json`, or remove it with `inbai service uninstall`. `init` lists each of these when it is done, and with `--json` it adds a `switchedToLocal` object with `smtpBind`, `caddy` (`removed`, `none`, or `failed`), `publicUrl` (`value`, `cleared`, `detail`), and `service` (`removed`, `detail`).
+It rewrites the stack without the `public` profile, so Stalwart's SMTP port goes back to `127.0.0.1:2525` and mail from outside no longer arrives. It stops and removes the Caddy container, so ports 80 and 443 are free and the API host is no longer served.
+
+It removes `publicUrl` from `config.json` when it is the URL `--public` wrote, `https://` and the host in `<config-dir>/stack/Caddyfile`. A `publicUrl` you set by hand for your own reverse proxy stays.
+
+The systemd service for `inbaid` stays installed. Restart it with `sudo systemctl restart inbaid` so it reads the new `config.json`, or remove it with `inbai service uninstall`.
+
+`init` lists each of these when it is done. With `--json` it adds a `switchedToLocal` object with these fields:
+
+- `smtpBind`
+- `caddy` (`removed`, `none`, or `failed`)
+- `publicUrl` (`value`, `cleared`, `detail`)
+- `service` (`removed`, `detail`)
 
 If Docker cannot remove the Caddy container, `init` prints a warning and carries on. Then run `docker compose -f "<config-dir>/stack/compose.yaml" --profile public rm --stop --force caddy` yourself.
 
@@ -466,3 +539,10 @@ docker compose -f "<config-dir>/stack/compose.yaml" down
 Add `-v` to delete the `postgres`, `stalwart`, and `caddy` volumes too. That deletes all mail, inboxes, accounts, and inbAI state, and the stored certificate. After `down -v`, `inbai init` can be run again with the same domain: it sees that the new Stalwart refuses the saved API key and saves a new one. Restart `inbaid` afterwards.
 
 To decommission the host, also remove `<config-dir>/config.json`, and the service as described under [Uninstall](install.md#uninstall).
+
+## Next steps
+
+- [Connect code](agents.md#connect-code)
+- [Deliverability](domain-setup.md#deliverability)
+- [Backup](backup.md)
+- [`inbai doctor`](troubleshooting.md#inbai-doctor)
