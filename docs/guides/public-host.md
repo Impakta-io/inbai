@@ -194,6 +194,8 @@ The `inbaid` row follows the API URL that `init` stores. With `--public`, when t
 
 Caddy proxies `/mcp`, `/v1/*`, `/oauth/*`, `/.well-known/*`, and `/healthz`, and answers `404` for every other path. That keeps `/metrics`, `/readyz`, and `/v1/hooks/ingest` reachable from the host only. `/healthz` is public and returns a fixed answer. Caddy's admin API is off, so restart the `caddy` container after you edit `<config-dir>/stack/Caddyfile`. A rerun of `init` replaces that file.
 
+Caddy writes an access log line for each request to the container log. Read it with `docker compose -f "<config-dir>/stack/compose.yaml" logs caddy`. Docker keeps at most five files of 10 MB each. Caddy writes the `Authorization` and `Cookie` headers as `REDACTED`. Each line holds the caller's IP address, so the log holds personal data. `inbaid` writes the same address in the `client` field of its [request log](troubleshooting.md#request-logs).
+
 ## 5. Publish the mail DNS records
 
 Publish the records under `Required DNS records` that `inbai init` printed at the end of step 4. Mail does not work without them: the MX record, the two SPF records, the DKIM records, and DMARC. The `Optional` line names records that help but are not needed, such as the TLS report address. The records that are not needed on this host are for mail clients and MTA-STS. inbAI agents do not use them.

@@ -16,8 +16,14 @@ import (
 const registerBodyLimit = 4 << 10
 
 // register is POST /v1/register. The body is {"code", "label"}. Any other field is ignored,
-// so nothing a caller sends can name the agent.
+// so nothing a caller sends can name the agent. A refused code counts as a failure of the
+// client address, and an address with too many failures is refused before the body is read.
 func (s *Server) register(w http.ResponseWriter, r *http.Request) {
+	client := clientAddress(r)
+	if s.failures.blocked(client) {
+		writeTooManyFailures(w)
+		return
+	}
 	var body struct {
 		Code  string `json:"code"`
 		Label string `json:"label"`
@@ -33,6 +39,9 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	got, err := s.Service.Register(r.Context(), s.keys(), body.Code, body.Label)
+	if errors.Is(err, service.ErrUnauthorized) {
+		s.failures.fail(client)
+	}
 	if err != nil {
 		writeServiceError(w, err)
 		return

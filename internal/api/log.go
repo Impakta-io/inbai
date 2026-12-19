@@ -8,13 +8,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"net/netip"
 	"time"
 	"unicode"
 )
 
 // logged writes one JSON line for each request. The line has no headers and no body.
-// It has the error text of a failure the caller was not shown, so an operator
-// can find the cause by the request id in the response.
+// It has the client address, see clientAddress, and the error text of a failure the
+// caller was not shown, so an operator can find the cause by the request id in the response.
 func (s *Server) logged(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := requestID(r.Header.Get("X-Request-Id"))
@@ -22,7 +23,7 @@ func (s *Server) logged(next http.Handler) http.Handler {
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK, id: id}
 		start := time.Now()
 		next.ServeHTTP(rec, r)
-		s.writeRequest(start, id, r.Method, r.URL.Path, rec.status, rec.err)
+		s.writeRequest(start, id, clientAddress(r), r.Method, r.URL.Path, rec.status, rec.err)
 	})
 }
 
@@ -37,13 +38,18 @@ func logError(w http.ResponseWriter, err error) string {
 	return rec.id
 }
 
-func (s *Server) writeRequest(start time.Time, id, method, path string, status int, failure string) {
+func (s *Server) writeRequest(start time.Time, id string, client netip.Addr, method, path string, status int, failure string) {
 	if s == nil || s.Log == nil {
 		return
+	}
+	var clientText string
+	if client.IsValid() {
+		clientText = client.String()
 	}
 	line, err := json.Marshal(struct {
 		Time       string `json:"time"`
 		RequestID  string `json:"requestId"`
+		Client     string `json:"client,omitempty"`
 		Method     string `json:"method"`
 		Path       string `json:"path"`
 		Status     int    `json:"status"`
@@ -52,6 +58,7 @@ func (s *Server) writeRequest(start time.Time, id, method, path string, status i
 	}{
 		Time:       start.UTC().Format(time.RFC3339Nano),
 		RequestID:  id,
+		Client:     clientText,
 		Method:     method,
 		Path:       path,
 		Status:     status,

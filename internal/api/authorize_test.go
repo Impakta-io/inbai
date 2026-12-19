@@ -433,3 +433,40 @@ func TestAuthorizationServerMetadataForSignIn(t *testing.T) {
 		t.Fatalf("resource %+v", resource)
 	}
 }
+
+// submitFrom posts the sign-in form as the proxy on this host does for a client at from.
+func submitFrom(t *testing.T, base, from string, form url.Values) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPost, base+"/oauth/authorize", strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("X-Forwarded-For", from)
+	res, err := browser.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+// Wrong codes on the sign-in page count per client address, as on POST /v1/register.
+func TestWrongSignInCodesAreLimited(t *testing.T) {
+	db, _ := openSignInDB(t)
+	srv := signInServer(t, db, nil, nil)
+	code := rotateCode(t, srv.URL)
+	_, challenge := pkce("a")
+	client := registerClient(t, srv.URL, `{"redirect_uris":["`+claudeRedirect+`"]}`)
+	form := formOf(t, readBody(t, getPage(t, srv.URL, authorizeQuery(srv.URL, client, challenge, nil))))
+	form.Set("code", otherCodeOf(code))
+	for range failureLimit {
+		expectPage(t, submitFrom(t, srv.URL, "203.0.113.80", form), http.StatusBadRequest, "That code is not right", "wrong code")
+	}
+	form.Set("code", code)
+	res := submitFrom(t, srv.URL, "203.0.113.80", form)
+	if res.Header.Get("Retry-After") != "60" {
+		t.Fatalf("Retry-After %q", res.Header.Get("Retry-After"))
+	}
+	expectPage(t, res, http.StatusTooManyRequests, "Too many failed attempts", "limited address")
+	expectContinue(t, submitFrom(t, srv.URL, "203.0.113.81", form), srv.URL, "other address")
+}
